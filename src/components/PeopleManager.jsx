@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import Avatar from './Avatar';
 import AvatarPreviewModal from './AvatarPreviewModal';
+import { formatSpaceOptionLabel } from '../utils/preferences';
 import './SettingsManager.css';
 
 export default function PeopleManager() {
@@ -144,7 +145,7 @@ export default function PeopleManager() {
           >
             <option value="">Select space</option>
             {spaces.map((space) => (
-              <option key={space.id} value={space.id}>{space.icon} {space.name}</option>
+              <option key={space.id} value={space.id}>{formatSpaceOptionLabel(space)}</option>
             ))}
           </select>
 

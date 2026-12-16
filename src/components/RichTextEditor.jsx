@@ -7,6 +7,11 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Placeholder from '@tiptap/extension-placeholder';
 import { apiGetLinkCandidates, apiUploadMedia } from '../api';
+import {
+  dequalifyHtmlMediaUrls,
+  resolveMediaUrl,
+  rewriteHtmlMediaUrls,
+} from '../utils/nativeMobile';
 import './RichTextEditor.css';
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
@@ -90,10 +95,11 @@ export default function RichTextEditor({
     setUploading(true);
     try {
       const { url } = await apiUploadMedia(file);
+      const displayUrl = resolveMediaUrl(url);
       if (isImg) {
-        activeEditor.chain().focus().setImage({ src: url }).run();
+        activeEditor.chain().focus().setImage({ src: displayUrl }).run();
       } else {
-        activeEditor.chain().focus().insertContent({ type: 'audio', attrs: { src: url } }).run();
+        activeEditor.chain().focus().insertContent({ type: 'audio', attrs: { src: displayUrl } }).run();
       }
     } catch (err) {
       setUploadError(err.message || 'Media upload failed.');
@@ -118,9 +124,9 @@ export default function RichTextEditor({
       AudioNode,
       Placeholder.configure({ placeholder }),
     ],
-    content: content || '',
+    content: rewriteHtmlMediaUrls(content || ''),
     onUpdate: ({ editor: currentEditor }) => {
-      onChange(currentEditor.getHTML());
+      onChange(dequalifyHtmlMediaUrls(currentEditor.getHTML()));
     },
     editorProps: {
       handlePaste(_view, event) {
@@ -155,7 +161,7 @@ export default function RichTextEditor({
 
   useEffect(() => {
     if (!editor) return;
-    const nextContent = content || '';
+    const nextContent = rewriteHtmlMediaUrls(content || '');
     if (nextContent !== editor.getHTML()) {
       editor.commands.setContent(nextContent, false);
     }
@@ -412,8 +418,12 @@ export default function RichTextEditor({
           onClick={() => editor.chain().focus().toggleTaskList().run()}
           className={editor.isActive('taskList') ? 'active' : ''}
           title="Interactive checklist"
+          aria-label="Interactive checklist"
         >
-          ☑
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="3" />
+            <path d="m8 12 3 3 5-6" />
+          </svg>
         </button>
         <button
           type="button"
@@ -447,8 +457,12 @@ export default function RichTextEditor({
           onClick={openLinkEditor}
           className={editor.isActive('link') || linkOpen ? 'active' : ''}
           title="Insert link"
+          aria-label="Insert link"
         >
-          🔗
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
         </button>
         <button
           type="button"
@@ -483,8 +497,13 @@ export default function RichTextEditor({
             onClick={startVoiceRecording}
             disabled={uploading}
             title="Record voice memo"
+            aria-label="Record voice memo"
           >
-            🎙️
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
           </button>
         ) : (
           <button

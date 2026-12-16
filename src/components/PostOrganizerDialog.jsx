@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiCreateTag, apiGetSpaces, apiGetTags, apiUpdatePost } from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { formatSpaceOptionLabel } from '../utils/preferences';
 import TagPill from './TagPill';
 import './PostOrganizerDialog.css';
 
@@ -129,7 +130,7 @@ export default function PostOrganizerDialog({ post, tags = [], onClose, onSaved 
               <option value="">Private only</option>
               {spaces.map((space) => (
                 <option key={space.id} value={space.id}>
-                  {space.icon} {space.name}
+                  {formatSpaceOptionLabel(space)}
                 </option>
               ))}
             </select>

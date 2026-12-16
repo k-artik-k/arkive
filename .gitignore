@@ -54,3 +54,17 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# Android / Capacitor build & signing artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/
+android/local.properties
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+release/

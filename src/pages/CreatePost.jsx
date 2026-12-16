@@ -11,10 +11,11 @@ import { useAuth } from '../contexts/AuthContext';
 import RichTextEditor from '../components/RichTextEditor';
 import TagPill from '../components/TagPill';
 import PassphraseDialog from '../components/PassphraseDialog';
+import { MoodIcon, SpaceIcon } from '../components/MetaGlyphs';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
 import { lockPostBody } from '../utils/postCrypto';
-import { MOOD_OPTIONS } from '../utils/preferences';
+import { formatSpaceOptionLabel, MOOD_OPTIONS } from '../utils/preferences';
 import { BUILTIN_TEMPLATES } from '../utils/postTemplates';
 import { resolveVanishAt, VANISH_PRESETS } from '../utils/vanishHelpers';
 import './CreatePost.css';
@@ -414,7 +415,7 @@ export default function CreatePost() {
               <option value="">Private only</option>
               {allSpaces.map((space) => (
                 <option key={space.id} value={space.id}>
-                  {space.icon} {space.name}{space.my_role === 'contributor' ? ' (Contributor)' : ''}
+                  {formatSpaceOptionLabel(space, space.my_role === 'contributor' ? ' (Contributor)' : '')}
                 </option>
               ))}
             </select>
@@ -563,7 +564,7 @@ export default function CreatePost() {
 
         {selectedSpace && (
           <div className="create-post-space-banner">
-            <span>{selectedSpace.icon}</span>
+            <SpaceIcon icon={selectedSpace.icon} size={14} />
             <span>{selectedSpace.name}</span>
           </div>
         )}
@@ -634,7 +635,7 @@ export default function CreatePost() {
               className={`create-post-mood-pill ${mood === m.value ? 'active' : ''}`}
               onClick={() => setMood((prev) => (prev === m.value ? '' : m.value))}
             >
-              <span>{m.emoji}</span>
+              <MoodIcon mood={m.value} size={13} />
               <span>{m.label}</span>
             </button>
           ))}

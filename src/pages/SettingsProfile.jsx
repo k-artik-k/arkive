@@ -18,6 +18,9 @@ export default function SettingsProfile() {
   const {
     user,
     profile,
+    biometricAvailable,
+    biometricEnabled,
+    toggleBiometricLock,
     updateProfile,
     updateUsername,
     updatePassword,
@@ -239,6 +242,26 @@ export default function SettingsProfile() {
     setRemState({
       error: '',
       success: `Preview banner phrase: "${phrase}" (Enable browser notifications if you also want desktop popups.)`,
+      saving: false,
+    });
+  }
+
+  const isLockConfigured = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
+
+  async function handleToggleBiometric(checked) {
+    setPinState({ error: '', success: '', saving: true });
+    const { error } = await toggleBiometricLock(checked);
+    if (error) {
+      setPinState({
+        error: error.message || 'Biometric verification cancelled.',
+        success: '',
+        saving: false,
+      });
+      return;
+    }
+    setPinState({
+      error: '',
+      success: checked ? 'Fingerprint / biometric unlock enabled on this device.' : 'Fingerprint / biometric unlock disabled.',
       saving: false,
     });
   }
@@ -684,15 +707,33 @@ export default function SettingsProfile() {
       <section className="settings-card">
         <h2 className="settings-card-title">App Lock PIN &amp; Sessions</h2>
         <div className="settings-badge-row">
-          <span className={`settings-status-badge ${profile?.has_app_pin ? 'active' : ''}`}>
-            {profile?.has_app_pin ? 'App Lock PIN Active' : 'App Lock Off'}
+          <span className={`settings-status-badge ${isLockConfigured ? 'active' : ''}`}>
+            {profile?.has_app_pin && biometricEnabled
+              ? 'PIN + Biometric Active'
+              : profile?.has_app_pin
+                ? 'App Lock PIN Active'
+                : biometricEnabled
+                  ? 'Biometric Lock Active'
+                  : 'App Lock Off'}
           </span>
-          {profile?.has_app_pin && (
+          {isLockConfigured && (
             <button type="button" className="btn btn-ghost" onClick={lockApp}>
               Lock now
             </button>
           )}
         </div>
+
+        {biometricAvailable && (
+          <label className="settings-check-row" style={{ marginTop: 0, marginBottom: 14 }}>
+            <input
+              type="checkbox"
+              checked={biometricEnabled}
+              onChange={(e) => handleToggleBiometric(e.target.checked)}
+              disabled={pinState.saving}
+            />
+            <span>Unlock with Fingerprint / Device Biometrics</span>
+          </label>
+        )}
 
         <form onSubmit={handleSavePin}>
           <div className="settings-form-grid">

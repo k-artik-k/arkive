@@ -11,10 +11,12 @@ import {
 } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
+import { hasEmojiChars } from '../utils/preferences';
+import { SpaceIcon } from './MetaGlyphs';
 import SettingsItemMenu from './SettingsItemMenu';
 import './SettingsManager.css';
 
-const DEFAULT_SPACE_ICON = '\uD83D\uDCC1';
+const DEFAULT_SPACE_ICON = '';
 
 export default function SpaceManager() {
   const navigate = useNavigate();
@@ -129,7 +131,7 @@ export default function SpaceManager() {
   function startEdit(space) {
     setEditingId(space.id);
     setName(space.name);
-    setIcon(space.icon);
+    setIcon(hasEmojiChars(space.icon) ? '' : space.icon || '');
     setTagId(space.tag_id || '');
     setShowInMenu(space.show_in_menu);
     setFeedback({ type: '', text: '' });
@@ -229,7 +231,10 @@ export default function SpaceManager() {
           <div key={space.id} className="settings-tool-item">
             <div className="settings-tool-main">
               <div className="settings-tool-title-row">
-                <span className="settings-tool-name">{space.icon} {space.name}</span>
+                <span className="settings-tool-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <SpaceIcon icon={space.icon} size={14} />
+                  <span>{space.name}</span>
+                </span>
                 {!space.show_in_menu && <span className="settings-tool-chip">Hidden</span>}
               </div>
               {space.tags?.name && (
@@ -260,7 +265,10 @@ export default function SpaceManager() {
           {hiddenShared.map((space) => (
             <div key={space.id} className="settings-tool-item">
               <div className="settings-tool-main">
-                <span className="settings-tool-name">{space.icon} {space.name}</span>
+                <span className="settings-tool-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <SpaceIcon icon={space.icon} size={14} />
+                  <span>{space.name}</span>
+                </span>
               </div>
               <div className="settings-tool-item-actions">
                 <button type="button" className="settings-tool-link" onClick={() => handleUnhideShared(space.id)}>

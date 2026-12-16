@@ -13,17 +13,24 @@ export const DEFAULT_PREFERENCES = {
 };
 
 export const MOOD_OPTIONS = [
-  { value: 'happy', emoji: '😊', label: 'Happy' },
-  { value: 'calm', emoji: '😌', label: 'Calm' },
-  { value: 'grateful', emoji: '🙏', label: 'Grateful' },
-  { value: 'reflective', emoji: '🤔', label: 'Reflective' },
-  { value: 'excited', emoji: '✨', label: 'Excited' },
-  { value: 'tired', emoji: '😴', label: 'Tired' },
-  { value: 'anxious', emoji: '😟', label: 'Anxious' },
-  { value: 'sad', emoji: '😔', label: 'Sad' },
+  { value: 'happy', label: 'Happy' },
+  { value: 'calm', label: 'Calm' },
+  { value: 'grateful', label: 'Grateful' },
+  { value: 'reflective', label: 'Reflective' },
+  { value: 'excited', label: 'Excited' },
+  { value: 'tired', label: 'Tired' },
+  { value: 'anxious', label: 'Anxious' },
+  { value: 'sad', label: 'Sad' },
 ];
 
-export const REACTION_EMOJIS = ['❤️', '👏', '😂', '😮', '😢', '🙏'];
+export const REACTION_OPTIONS = [
+  { key: 'heart', label: 'Love' },
+  { key: 'clap', label: 'Appreciate' },
+  { key: 'smile', label: 'Smile' },
+  { key: 'insight', label: 'Insightful' },
+  { key: 'bookmark', label: 'Save' },
+  { key: 'star', label: 'Notable' },
+];
 
 export function getMoodOption(value) {
   if (!value) return null;
@@ -61,4 +68,17 @@ export function applyPreferencesToDocument(rawPrefs) {
 export function clearDocumentPreferences() {
   if (typeof document === 'undefined') return;
   applyPreferencesToDocument(DEFAULT_PREFERENCES);
+}
+
+const EMOJI_CHAR_RE = /[\u{1F000}-\u{1FAFF}\u{2300}-\u{27BF}]/u;
+
+export function hasEmojiChars(value = '') {
+  return typeof value === 'string' && EMOJI_CHAR_RE.test(value);
+}
+
+export function formatSpaceOptionLabel(space, suffix = '') {
+  if (!space) return '';
+  const cleaned = typeof space.icon === 'string' ? space.icon.trim() : '';
+  const prefix = cleaned && !hasEmojiChars(cleaned) ? `${cleaned.slice(0, 4)} ` : '';
+  return `${prefix}${space.name || 'Space'}${suffix}`;
 }

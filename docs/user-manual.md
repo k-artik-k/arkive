@@ -7,8 +7,8 @@ This guide explains every feature in **arKive** and how to use it day-to-day.
 ## 1. Accounts & Sign-In
 
 - **Email & Password:** Open `/register`, enter a unique username (`2–30` characters: letters, numbers, `.`, `_`, `-`), email address, and password (`6–128` characters).
-- **Google Sign-In:** Click **Continue with Google** on `/login` or `/register` to create or access your account with a verified Google email.
-- **Sessions & Revocation:** Authentication uses an `HttpOnly` cookie valid for 30 days. You stay signed in across reloads until you click **Sign out**. Under **Profile -> App Lock PIN & Sessions**, click **Sign out all other devices** to invalidate every other logged-in browser while staying signed in on your current device.
+- **Google Sign-In:** Click **Continue with Google** on `/login` or `/register` to create or access your account with a verified Google email. On the Android app, Google Sign-In opens via Chrome Custom Tabs and returns cleanly to the app via `arkive://auth-callback`.
+- **Sessions & Cross-Device Sync:** Web browsers use an `HttpOnly` cookie valid for 30 days; the Android app persists an encrypted bearer session token in Capacitor `Preferences`, automatically syncing entries, spaces, profile photos, and settings against `arkive-3jb.pages.dev` whenever opened or resumed. Under **Profile -> App Lock PIN & Sessions**, click **Sign out all other devices** to invalidate every other logged-in browser or device while staying signed in on your current device.
 
 ---
 
@@ -41,8 +41,8 @@ Under **Profile -> Daily Writing Reminder**:
 - **Auto-Save Drafts:** Unsaved composer text is backed up automatically in local storage. If a tab closes unexpectedly, arKive offers a **Restore draft** banner when you return.
 
 ### Rich Editor Features
-- **Formatting:** Bold, Italic, Strikethrough, Underline, `H1–H3`, bullet lists, numbered lists (`1.`), blockquotes, code blocks (`</>`), horizontal dividers, hyperlinks (`🔗`), and **interactive checklists (`☑`)**.
-- **Voice Memos (`🎙️`):** Record audio directly from your microphone (or upload audio files) to embed an inline playable `<audio controls>` player inside your entry.
+- **Formatting:** Bold, Italic, Strikethrough, Underline, `H1–H3`, bullet lists, numbered lists (`1.`), blockquotes, code blocks (`</>`), horizontal dividers, hyperlinks, and **interactive checklists**.
+- **Voice Memos:** Record audio directly from your microphone (or upload audio files) to embed an inline playable `<audio controls>` player inside your entry.
 - **Images & Drag/Paste:** Upload images from the toolbar or paste/drop images straight into the editor — pasted/dropped image files upload directly to media storage instead of bloating entry text.
 - **Entry Linking (`[[]]`) & Backlinks:** Click `[[]]` in the toolbar to search and insert a clickable link (`[[Entry Title]]`) to another entry. Any entry referenced by another entry displays a **Referenced in** backlinks section at the bottom when reading.
 - **Word & Character Counter:** Live word and character counts display cleanly below the editor.
@@ -79,9 +79,10 @@ Under **Profile -> Daily Writing Reminder**:
 - Click **Lock** when creating or editing a post to encrypt its body in your browser with `AES-256-GCM` before upload.
 - **Forgot passphrase?** Open the locked post -> **Unlock** -> **Forgot passphrase?**, and verify ownership with your **account password**, **backup recovery code** (`ARK-...` generated under **Profile -> Post Lock Recovery**), or **Google verification**.
 
-### App Lock PIN & Security Log
+### App Lock PIN, Fingerprint / Biometrics & Security Log
 - Under **Profile -> App Lock PIN & Sessions**, set a **4–12 character App PIN** and choose an inactivity auto-lock timer (`Manual`, `1`, `5`, `15`, or `30` minutes).
-- Opening a new tab, idling past the timer, or clicking **Lock app** in the profile menu hides all diary content behind a full-screen PIN lock overlay.
+- **Fingerprint / Biometric Unlock (Android APK):** On mobile devices with fingerprint, face unlock, or a screen lock configured, enable **Unlock with Fingerprint / Device Biometrics** under **Profile -> App Lock PIN & Sessions**. It can work alongside your App PIN or on its own to guard the app on launch, after inactivity, or whenever **Lock now** is tapped.
+- Opening a fresh launch/tab, idling past the timer, or clicking **Lock app** in the profile menu hides all diary content behind the lock screen until unlocked via PIN or biometrics.
 - Open **View security log** to review recent sign-ins, password/PIN updates, post recoveries, invite link resets, and exports.
 
 ---
@@ -92,7 +93,7 @@ Under **Profile -> Daily Writing Reminder**:
 - **Roles (`Reader` vs `Contributor`):** Under **Profile -> People**, choose whether an added user is a **Reader** (view-only) or **Contributor** (can publish their own entries inside that space). You can switch roles anytime.
 - **Unread Badges & Divider:** Shared spaces display unread post counts in parenthesis in the sidebar (e.g. `Dinacharya (2)`). When opening a space with new entries, a **New posts above · Previously read below** divider marks where you last caught up.
 - **Mute / Hide:** On any shared space, use **Mute** to silence unread count badges or **Hide** to remove it from your sidebar (restore anytime under **Profile -> Spaces -> Hidden Shared Spaces**).
-- **Reactions, Replies & Gallery:** Readers and members can react with emoji and post replies/comments at the bottom of published space entries, search inside the space, or switch to the **Gallery** tab to browse photos across entries.
+- **Reactions, Replies & Gallery:** Readers and members can react with clean vector icons (Love, Appreciate, Smile, Insightful, Save, Notable) and post replies/comments at the bottom of published space entries, search inside the space, or switch to the **Gallery** tab to browse photos across entries.
 - **Regenerate Invite Link:** Owners can click **New link** on a space (or **Regenerate link** in **Profile -> Spaces**) to invalidate old share URLs immediately.
 
 ---

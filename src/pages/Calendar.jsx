@@ -3,6 +3,7 @@ import { apiGetCalendarPosts } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import CalendarGrid from '../components/CalendarGrid';
+import { MoodIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import './Calendar.css';
 
@@ -103,7 +104,7 @@ export default function Calendar() {
             <option value="">All moods</option>
             {MOOD_OPTIONS.map((m) => (
               <option key={m.value} value={m.value}>
-                {m.emoji} {m.label}
+                {m.label}
               </option>
             ))}
           </select>
@@ -129,7 +130,7 @@ export default function Calendar() {
                 className={`calendar-mood-chip ${active ? 'active' : ''}`}
                 onClick={() => setMoodFilter((prev) => (prev === moodKey ? '' : moodKey))}
               >
-                <span>{info.emoji}</span>
+                <MoodIcon mood={moodKey} size={13} />
                 <span>{info.label}</span>
                 <strong>{count}</strong>
               </button>

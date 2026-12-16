@@ -1,7 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import {
   apiDeleteAccount,
   apiGenerateRecoveryCode,
+  apiGetMobileGoogleAuthUrl,
   apiGetProfile,
   apiLogin,
   apiLogout,
@@ -13,6 +17,15 @@ import {
   apiVerifyAppPin,
   getGoogleAuthUrl,
 } from '../api';
+import { checkBiometricAvailability, promptBiometricUnlock } from '../utils/biometrics';
+import {
+  clearNativeToken,
+  hydrateNativeToken,
+  isBiometricLockEnabledForUser,
+  isNativeApp,
+  setBiometricLockEnabledForUser,
+  setNativeToken,
+} from '../utils/nativeMobile';
 import { applyPreferencesToDocument, clearDocumentPreferences } from '../utils/preferences';
 
 const AuthContext = createContext({});
@@ -47,24 +60,42 @@ function setPinSessionUnlocked(userId, unlocked) {
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthProvider({ children }) {
+  const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [appLocked, setAppLocked] = useState(false);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const backgroundedAtRef = useRef(0);
 
   const loadSession = useCallback(async () => {
     try {
-      const data = await apiGetProfile();
+      await hydrateNativeToken();
+      const [data, bioInfo] = await Promise.all([
+        apiGetProfile(),
+        checkBiometricAvailability(),
+      ]);
       const nextUser = data.user || (data.profile ? { id: data.profile.id, email: '' } : null);
       const nextProfile = data.profile || null;
+      const canUseBiometric = Boolean(bioInfo?.isAvailable);
+      const bioOn =
+        canUseBiometric && nextProfile?.id
+          ? await isBiometricLockEnabledForUser(nextProfile.id)
+          : false;
+      setBiometricAvailable(canUseBiometric);
+      setBiometricEnabled(bioOn);
       setUser(nextUser);
       setProfile(nextProfile);
-      if (nextProfile?.has_app_pin && nextProfile?.id) {
+      if ((nextProfile?.has_app_pin || bioOn) && nextProfile?.id) {
         setAppLocked(!isPinUnlockedInSession(nextProfile.id));
       } else {
         setAppLocked(false);
       }
     } catch {
+      const bioInfo = await checkBiometricAvailability().catch(() => ({ isAvailable: false }));
+      setBiometricAvailable(Boolean(bioInfo?.isAvailable));
+      setBiometricEnabled(false);
       setUser(null);
       setProfile(null);
       setAppLocked(false);
@@ -86,10 +117,11 @@ export function AuthProvider({ children }) {
   }, [profile]);
 
   const lockApp = useCallback(() => {
-    if (!profile?.has_app_pin) return;
+    const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
+    if (!hasAnyLock || !profile?.id) return;
     setPinSessionUnlocked(profile.id, false);
     setAppLocked(true);
-  }, [profile?.has_app_pin, profile?.id]);
+  }, [profile?.has_app_pin, profile?.id, biometricAvailable, biometricEnabled]);
 
   const unlockApp = useCallback(
     async (pin) => {
@@ -100,10 +132,38 @@ export function AuthProvider({ children }) {
     [profile?.id]
   );
 
-  // Auto-lock after configured inactivity period when App PIN is active
+  const unlockWithBiometrics = useCallback(async () => {
+    await promptBiometricUnlock('Verify fingerprint or device biometric to unlock arKive');
+    if (profile?.id) setPinSessionUnlocked(profile.id, true);
+    setAppLocked(false);
+  }, [profile?.id]);
+
+  const toggleBiometricLock = useCallback(
+    async (enabled) => {
+      if (!profile?.id) return { error: { message: 'Sign in first.' } };
+      try {
+        if (enabled) {
+          await promptBiometricUnlock('Confirm your fingerprint or device biometric to enable lock');
+          await setBiometricLockEnabledForUser(profile.id, true);
+          setPinSessionUnlocked(profile.id, true);
+          setBiometricEnabled(true);
+        } else {
+          await setBiometricLockEnabledForUser(profile.id, false);
+          setBiometricEnabled(false);
+        }
+        return { error: null };
+      } catch (err) {
+        return { error: err };
+      }
+    },
+    [profile?.id]
+  );
+
+  // Auto-lock after configured inactivity period when PIN or Biometric Lock is active
   useEffect(() => {
+    const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
     const minutes = Number(profile?.preferences?.autoLockMinutes || 0);
-    if (!profile?.has_app_pin || minutes <= 0 || appLocked) return undefined;
+    if (!hasAnyLock || minutes <= 0 || appLocked) return undefined;
 
     const timeoutMs = minutes * 60 * 1000;
     let timerId;
@@ -127,7 +187,76 @@ export function AuthProvider({ children }) {
         window.removeEventListener(ev, resetTimer);
       }
     };
-  }, [profile?.has_app_pin, profile?.preferences?.autoLockMinutes, appLocked, lockApp]);
+  }, [profile?.has_app_pin, biometricAvailable, biometricEnabled, profile?.preferences?.autoLockMinutes, appLocked, lockApp]);
+
+  // Native Capacitor foreground resume sync, background inactivity enforcement & OAuth deep links
+  useEffect(() => {
+    if (!isNativeApp()) return undefined;
+    let urlListenerPromise;
+    let stateListenerPromise;
+
+    urlListenerPromise = CapacitorApp.addListener('appUrlOpen', async ({ url }) => {
+      if (!url || !url.startsWith('arkive://auth-callback')) return;
+      Browser.close().catch(() => {});
+      try {
+        const parsed = new URL(url);
+        const errorParam = parsed.searchParams.get('error');
+        const tokenParam = parsed.searchParams.get('token');
+        const recoverTokenParam = parsed.searchParams.get('recover_token');
+        const recoverErrorParam = parsed.searchParams.get('recover_error');
+        const rawRedirect = parsed.searchParams.get('redirect') || '/';
+        const safeRedirect =
+          rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
+
+        if (errorParam) {
+          navigate(`/login?error=${encodeURIComponent(errorParam)}`, { replace: true });
+          return;
+        }
+        if (recoverErrorParam) {
+          const sep = safeRedirect.includes('?') ? '&' : '?';
+          navigate(`${safeRedirect}${sep}recover_error=${encodeURIComponent(recoverErrorParam)}`, { replace: true });
+          return;
+        }
+        if (recoverTokenParam) {
+          const sep = safeRedirect.includes('?') ? '&' : '?';
+          navigate(`${safeRedirect}${sep}recover_token=${encodeURIComponent(recoverTokenParam)}`, { replace: true });
+          return;
+        }
+        if (tokenParam) {
+          await setNativeToken(tokenParam);
+          await loadSession();
+          navigate(safeRedirect, { replace: true });
+        }
+      } catch {
+        // ignore malformed deep link
+      }
+    });
+
+    stateListenerPromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive) {
+        backgroundedAtRef.current = Date.now();
+        return;
+      }
+      const minutes = Number(profile?.preferences?.autoLockMinutes || 0);
+      const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
+      if (
+        hasAnyLock &&
+        minutes > 0 &&
+        backgroundedAtRef.current > 0 &&
+        Date.now() - backgroundedAtRef.current >= minutes * 60 * 1000
+      ) {
+        lockApp();
+      }
+      backgroundedAtRef.current = 0;
+      loadSession();
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+    });
+
+    return () => {
+      urlListenerPromise?.then((h) => h.remove()).catch(() => {});
+      stateListenerPromise?.then((h) => h.remove()).catch(() => {});
+    };
+  }, [navigate, loadSession, lockApp, profile?.has_app_pin, profile?.preferences?.autoLockMinutes, biometricAvailable, biometricEnabled]);
 
   async function updateProfile(updates) {
     try {
@@ -157,6 +286,7 @@ export function AuthProvider({ children }) {
       const data = await apiRegister(email, password, nextUsername);
       setUser(data.user);
       setProfile(data.profile);
+      setBiometricEnabled(false);
       setAppLocked(false);
       return { data, error: null };
     } catch (error) {
@@ -167,9 +297,14 @@ export function AuthProvider({ children }) {
   async function signIn(email, password) {
     try {
       const data = await apiLogin(email, password);
+      const bioOn =
+        biometricAvailable && data.profile?.id
+          ? await isBiometricLockEnabledForUser(data.profile.id)
+          : false;
       setUser(data.user);
       setProfile(data.profile);
-      if (data.profile?.has_app_pin && data.profile?.id) {
+      setBiometricEnabled(bioOn);
+      if ((data.profile?.has_app_pin || bioOn) && data.profile?.id) {
         setPinSessionUnlocked(data.profile.id, true);
       }
       setAppLocked(false);
@@ -180,7 +315,25 @@ export function AuthProvider({ children }) {
   }
 
   function signInWithGoogle(redirectPath = '/') {
-    window.location.assign(getGoogleAuthUrl(redirectPath));
+    const authUrl = getGoogleAuthUrl(redirectPath);
+    if (isNativeApp()) {
+      Browser.open({ url: authUrl }).catch(() => {
+        window.location.assign(authUrl);
+      });
+      return;
+    }
+    window.location.assign(authUrl);
+  }
+
+  async function recoverWithGoogle(redirectPath = '/') {
+    if (!isNativeApp()) {
+      window.location.assign(getGoogleAuthUrl(redirectPath, 'recover'));
+      return;
+    }
+    const { url } = await apiGetMobileGoogleAuthUrl(redirectPath, 'recover');
+    if (url) {
+      await Browser.open({ url });
+    }
   }
 
   async function signOut() {
@@ -188,9 +341,10 @@ export function AuthProvider({ children }) {
     try {
       await apiLogout();
     } catch {
-      // ignore network error on sign out
+      await clearNativeToken();
     }
     if (prevId) setPinSessionUnlocked(prevId, false);
+    setBiometricEnabled(false);
     setUser(null);
     setProfile(null);
     setAppLocked(false);
@@ -201,6 +355,7 @@ export function AuthProvider({ children }) {
       const res = await apiLogoutAll({ includeCurrent });
       if (includeCurrent) {
         if (profile?.id) setPinSessionUnlocked(profile.id, false);
+        setBiometricEnabled(false);
         setUser(null);
         setProfile(null);
         setAppLocked(false);
@@ -249,7 +404,11 @@ export function AuthProvider({ children }) {
     const prevId = profile?.id;
     try {
       const data = await apiDeleteAccount();
-      if (prevId) setPinSessionUnlocked(prevId, false);
+      if (prevId) {
+        setPinSessionUnlocked(prevId, false);
+        await setBiometricLockEnabledForUser(prevId, false);
+      }
+      setBiometricEnabled(false);
       setUser(null);
       setProfile(null);
       setAppLocked(false);
@@ -264,12 +423,17 @@ export function AuthProvider({ children }) {
     profile,
     loading,
     appLocked,
+    biometricAvailable,
+    biometricEnabled,
     lockApp,
     unlockApp,
+    unlockWithBiometrics,
+    toggleBiometricLock,
     setAppPin,
     signUp,
     signIn,
     signInWithGoogle,
+    recoverWithGoogle,
     signOut,
     signOutAllDevices,
     updatePassword,

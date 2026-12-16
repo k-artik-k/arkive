@@ -1,7 +1,8 @@
 import DOMPurify from 'dompurify';
+import { rewriteHtmlMediaUrls } from './nativeMobile';
 
 export function sanitizeHTML(dirty) {
-  return DOMPurify.sanitize(dirty || '', {
+  const clean = DOMPurify.sanitize(dirty || '', {
     ALLOWED_TAGS: [
       'p', 'br', 'strong', 'em', 'u', 's', 'del', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
       'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'img', 'audio', 'source',
@@ -13,6 +14,7 @@ export function sanitizeHTML(dirty) {
     ],
     ALLOW_DATA_ATTR: false,
   });
+  return rewriteHtmlMediaUrls(clean);
 }
 
 export function sanitizeText(text) {

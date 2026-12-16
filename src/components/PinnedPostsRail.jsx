@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom';
+import { SpaceIcon } from './MetaGlyphs';
 import { stripHTML } from '../utils/sanitize';
 import { getRelativeTime } from '../utils/dateHelpers';
 import './PinnedPostsRail.css';
@@ -33,8 +34,9 @@ export default function PinnedPostsRail({ posts = [], createPath = '', createLab
                 </svg>
               </span>
               {post.spaces && (
-                <span className="pinned-post-card-space">
-                  {post.spaces.icon} {post.spaces.name}
+                <span className="pinned-post-card-space" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <SpaceIcon icon={post.spaces.icon} size={11} />
+                  <span>{post.spaces.name}</span>
                 </span>
               )}
             </div>

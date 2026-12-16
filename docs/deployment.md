@@ -85,7 +85,22 @@ npm run deploy
 
 ---
 
-## 6. CLI Helpers
+## 6. Android APK Build (Capacitor)
+
+The mobile app bundles the built React SPA (`dist/`) inside a Capacitor Android container and connects to the live Cloudflare API origin (`https://arkive-3jb.pages.dev` by default, overrideable with `VITE_API_ORIGIN`).
+
+```powershell
+npm run build
+npx cap sync android
+cd android
+.\gradlew assembleRelease
+```
+
+Sign the unsigned release APK using Android build-tools `apksigner` and a release keystore before distributing on GitHub Releases or sideloading onto Android devices.
+
+---
+
+## 7. CLI Helpers
 
 - **Emergency Password Reset:**
   ```powershell

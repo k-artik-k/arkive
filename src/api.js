@@ -1,11 +1,25 @@
 // arKive API Client — communicates with Cloudflare Pages Functions (/api)
 // Session authentication uses an HttpOnly SameSite=Lax cookie managed by the server.
 
-const API = '/api';
+import {
+  clearNativeToken,
+  getApiBaseUrl,
+  getNativeToken,
+  isNativeApp,
+  setNativeToken,
+} from './utils/nativeMobile';
 
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   const timeoutMs = Number(options.timeoutMs) || 25000;
+
+  if (isNativeApp()) {
+    headers['X-Arkive-Client'] = 'mobile';
+    const token = getNativeToken();
+    if (token && !headers.Authorization) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
 
   let body = options.body;
   if (body !== undefined && !(body instanceof FormData)) {
@@ -17,8 +31,8 @@ async function request(path, options = {}) {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   let res;
   try {
-    res = await fetch(`${API}${path}`, {
-      credentials: 'same-origin',
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
+      credentials: isNativeApp() ? 'omit' : 'same-origin',
       ...options,
       headers,
       body,
@@ -64,28 +78,42 @@ async function request(path, options = {}) {
 // ── Auth ──
 
 export async function apiRegister(email, password, username) {
-  return request('/auth/register', {
+  const data = await request('/auth/register', {
     method: 'POST',
     body: { email, password, username },
   });
+  if (data?.token) await setNativeToken(data.token);
+  return data;
 }
 
 export async function apiLogin(email, password) {
-  return request('/auth/login', {
+  const data = await request('/auth/login', {
     method: 'POST',
     body: { email, password },
   });
+  if (data?.token) await setNativeToken(data.token);
+  return data;
 }
 
 export async function apiLogout() {
-  return request('/auth/logout', { method: 'POST' });
+  try {
+    return await request('/auth/logout', { method: 'POST' });
+  } finally {
+    await clearNativeToken();
+  }
 }
 
 export async function apiLogoutAll({ includeCurrent = false } = {}) {
-  return request('/auth/logout-all', {
+  const data = await request('/auth/logout-all', {
     method: 'POST',
     body: { include_current: includeCurrent },
   });
+  if (includeCurrent) {
+    await clearNativeToken();
+  } else if (data?.token) {
+    await setNativeToken(data.token);
+  }
+  return data;
 }
 
 export async function apiUpdatePassword(password) {
@@ -95,11 +123,21 @@ export async function apiUpdatePassword(password) {
 export function getGoogleAuthUrl(redirect = '/', mode = 'login') {
   const params = new URLSearchParams({ redirect });
   if (mode && mode !== 'login') params.set('mode', mode);
-  return `${API}/auth/google?${params.toString()}`;
+  if (isNativeApp()) params.set('client', 'mobile');
+  return `${getApiBaseUrl()}/auth/google?${params.toString()}`;
+}
+
+export async function apiGetMobileGoogleAuthUrl(redirect = '/', mode = 'login') {
+  return request('/auth/google/mobile-url', {
+    method: 'POST',
+    body: { redirect, mode },
+  });
 }
 
 export async function apiDeleteAccount() {
-  return request('/auth/account', { method: 'DELETE' });
+  const data = await request('/auth/account', { method: 'DELETE' });
+  await clearNativeToken();
+  return data;
 }
 
 // ── Profile & Security ──

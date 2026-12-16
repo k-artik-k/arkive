@@ -62,6 +62,33 @@
   width: 100%;
 }
 
+.app-lock-biometric-btn {
+  margin-top: 18px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.app-lock-biometric-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.app-lock-biometric-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .app-lock-signout {
   margin-top: 16px;
   font-size: 12px;

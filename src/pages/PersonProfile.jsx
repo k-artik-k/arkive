@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
+import { SpaceIcon } from '../components/MetaGlyphs';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchOwnedSpacePerson } from '../utils/peopleDirectory';
 import './PersonProfile.css';
@@ -135,7 +136,9 @@ export default function PersonProfile() {
                 className="person-profile-space-item"
                 onClick={() => navigate(`/space/${space.id}`)}
               >
-                <span className="person-profile-space-icon">{space.icon || ' '}</span>
+                <span className="person-profile-space-icon">
+                  <SpaceIcon icon={space.icon} size={14} />
+                </span>
                 <span className="person-profile-space-name">{space.name}</span>
               </button>
             ))}

@@ -19,7 +19,7 @@ export default function CalendarGrid({ year, posts = [] }) {
         const key = `${parsed.year}-${parsed.month}-${parsed.day}`;
         if (!map[key]) map[key] = [];
         const moodInfo = getMoodOption(post.mood);
-        const prefix = moodInfo ? `${moodInfo.emoji} ` : '';
+        const prefix = moodInfo ? `[${moodInfo.label}] ` : '';
         map[key].push({ title: `${prefix}${post.title || 'Untitled'}`, id: post.id });
       }
     });

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">arKive</string>
+    <string name="title_activity_main">arKive</string>
+    <string name="package_name">app.arkive.diary</string>
+    <string name="custom_url_scheme">app.arkive.diary</string>
+</resources>

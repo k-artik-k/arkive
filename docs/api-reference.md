@@ -12,9 +12,10 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 | `POST` | `/api/auth/register` | Public (rate-limited) | Create account & profile, initialize recovery keypair, set session cookie |
 | `POST` | `/api/auth/login` | Public (rate-limited) | Verify credentials, log sign-in activity, set session cookie |
 | `POST` | `/api/auth/logout` | Public | Clear `arkive_session` cookie |
-| `POST` | `/api/auth/logout-all` | Required | Increment `token_version` to revoke other sessions (`{ include_current?: boolean }`) |
-| `GET` | `/api/auth/google` | Public | Start Google OAuth PKCE flow (`?redirect=...&mode=login\|recover`) |
-| `GET` | `/api/auth/google/callback` | Public | Exchange code; creates/matches user or issues `?recover_token=...` in `recover` mode |
+| `POST` | `/api/auth/logout-all` | Required | Increment `token_version` to revoke other sessions (`{ include_current?: boolean }`), returning refreshed mobile bearer `token` when applicable |
+| `GET` | `/api/auth/google` | Public | Start Google OAuth PKCE flow (`?redirect=...&mode=login\|recover&client=mobile`) |
+| `POST` | `/api/auth/google/mobile-url` | Required | Issue pre-authenticated Google OAuth recovery/sign-in launch URL for mobile Custom Tabs (`{ redirect, mode }`) |
+| `GET` | `/api/auth/google/callback` | Public | Exchange code; sets `arkive_session` or redirects to `arkive://auth-callback` for mobile (`client=mobile`) |
 | `PUT` | `/api/auth/password` | Required | Set or update account password and log activity |
 | `DELETE` | `/api/auth/account` | Required | Delete account, owned R2/D1 media, spaces, posts, tags, and memberships |
 
@@ -54,7 +55,7 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 | `POST` | `/api/posts/:id/restore` | Required | Restore trashed entry (`deleted_at = NULL`) |
 | `POST` | `/api/posts/:id/recover` | Required | Owner-only recovery of a `v3` locked post using `{ password }`, `{ recovery_code }`, or `{ recover_token }` |
 | `DELETE` | `/api/posts/:id` | Required | Soft-delete to Trash by default (`?permanent=1` hard-deletes & cleans exclusive media; space owners detach contributor posts) |
-| `POST` | `/api/posts/:id/reactions` | Required | Toggle emoji reaction (`{ emoji }`) on published space entries |
+| `POST` | `/api/posts/:id/reactions` | Required | Toggle reaction (`{ emoji }`, key or label) on published space entries |
 | `POST` | `/api/posts/:id/comments` | Required | Add reply (`{ body }`) on published space entries |
 | `DELETE` | `/api/posts/:id/comments/:commentId` | Required | Delete reply (author, post owner, or space owner) |
 | `GET` / `POST` / `DELETE` | `/api/templates`, `/api/templates/:id` | Required | List, save (max 30), and delete custom writing templates |

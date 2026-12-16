@@ -8,8 +8,8 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 
 | Layer | Technology | Responsibility |
 |---|---|---|
-| Frontend SPA | React 19 + Vite + React Router + TipTap v3 | Code-split pages, checklists/audio/wiki-link editor, DOMPurify sanitization, client-side Web Crypto encryption, CSS theme/font customization |
-| API / Backend | Cloudflare Pages Functions + Hono (`/api/*`) | JWT session auth + `token_version`, Google OAuth PKCE, D1 SQL queries, HTTP Range media streaming, reactions/comments, trash, export/import |
+| Frontend SPA & Mobile | React 19 + Vite + React Router + TipTap v3 + Capacitor 9 Android | Code-split pages, checklists/audio/wiki-link editor, DOMPurify sanitization, client-side Web Crypto encryption, CSS theme/font customization, native Android shell with biometric unlock & live cloud sync |
+| API / Backend | Cloudflare Pages Functions + Hono (`/api/*`) | JWT session auth (`HttpOnly` cookie on web + `Authorization: Bearer` on mobile) + `token_version`, Capacitor CORS allowlist, Google OAuth PKCE (+ `arkive://auth-callback` deep links), D1 SQL queries, HTTP Range media streaming, reactions/comments, trash, export/import |
 | Database | Cloudflare D1 (SQLite) | `users`, `profiles`, `posts`, `spaces`, `tags`, `space_members`, `space_reads`, `post_reactions`, `post_comments`, `post_templates`, `activity_logs`, `media`, `media_chunks`, `auth_rate_limits` |
 | Media Storage | D1 (`media` / `media_chunks`) + optional R2 (`IMAGES`) | Stores uploaded post images, voice memos (`audio/*`), and custom profile photos |
 
@@ -18,16 +18,16 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 ## 2. Authentication, Multi-Device Revocation & App Lock PIN
 
 1. **Password Auth:** Passwords use PBKDF2-SHA256 (`100,000` iterations, random 16-byte salt) and constant-time comparison.
-2. **JWT Cookies & `token_version`:**
+2. **JWT Auth, Mobile Bearer Tokens & `token_version`:**
    - Every user row maintains `users.token_version` (default `1`).
-   - `signJwt` embeds `{ sub, ver, iat, exp }` inside the HS256 JWT stored in `arkive_session` (`HttpOnly; SameSite=Lax; Secure`).
-   - `requireAuth` checks `payload.ver === user.token_version` on every request. Calling `POST /api/auth/logout-all` increments `token_version`, revoking all other logged-in browsers immediately (while optionally issuing a fresh cookie for the current caller).
-3. **Google OAuth 2.0 (PKCE):**
-   - `/api/auth/google` signs `{ state, codeVerifier, redirect, mode }` into a short-lived `HttpOnly` cookie (`arkive_oauth`).
-   - `/api/auth/google/callback` verifies state and exchanges the authorization code server-side. In `mode=recover`, it checks that the active session matches that Google user before issuing a 5-minute `recover_token`.
-4. **App Lock PIN:**
+   - `signJwt` embeds `{ sub, ver, iat, exp }` inside the HS256 JWT stored in `arkive_session` (`HttpOnly; SameSite=Lax; Secure`) on web browsers, or persisted in Capacitor `Preferences` (`Authorization: Bearer <jwt>`) for Android APK clients when `X-Arkive-Client: mobile` is sent.
+   - `requireAuth` checks `payload.ver === user.token_version` on every request. Calling `POST /api/auth/logout-all` increments `token_version`, revoking all other logged-in browsers/devices immediately (while optionally issuing a fresh cookie or mobile bearer token for the current caller).
+3. **Google OAuth 2.0 (PKCE) & Mobile Deep Links:**
+   - `/api/auth/google` signs `{ state, codeVerifier, redirect, mode, mobile, expectedUserId }` into a short-lived `HttpOnly` cookie (`arkive_oauth`).
+   - `/api/auth/google/callback` verifies state and exchanges the authorization code server-side. Web logins set `arkive_session`; mobile logins (`client=mobile`) redirect cleanly via `arkive://auth-callback?token=...`. In `mode=recover`, `/api/auth/google/mobile-url` pre-authenticates `expectedUserId` for mobile Chrome Custom Tabs while web requests check `arkive_session` before issuing a 5-minute `recover_token`.
+4. **App Lock PIN & Device Biometrics:**
    - `PUT /api/profile/pin` hashes the optional 4–12 char PIN with PBKDF2-SHA256 into `profiles.app_pin_hash` (never returned to the client; only `has_app_pin: boolean` is exposed).
-   - `AuthContext` checks `sessionStorage` on new tabs and attaches an inactivity timer based on `preferences.autoLockMinutes`; when locked, `ProtectedRoute` renders `AppLockOverlay` instead of mounting protected pages until verified via `POST /api/profile/pin/verify` (rate-limited).
+   - On Android devices, `AuthContext` integrates `@aparajita/capacitor-biometric-auth` (`checkBiometry` / `authenticate` with fingerprint or device credential fallback) alongside inactivity/resume tracking via `@capacitor/app` (`appStateChange`). Both PIN and Biometric Lock enforce locking before `ProtectedRoute` renders diary content in `AppLockOverlay`.
 5. **Rate Limiting & Pruning:** `checkAuthRateLimit` caps `login`, `register`, and `pin` verification at `10` attempts per `15` minutes and prunes expired `auth_rate_limits` rows cleanly on lookup.
 
 ---
@@ -37,7 +37,7 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 - **Upload Pipeline (`POST /api/media` & `/api/images`):** Accepts `PNG/JPEG/WebP/GIF/AVIF` images and `WebM/M4A/MP3/OGG/WAV` audio (`<= 2 MB` chunked in `200 KB` D1 segments, or `<= 5 MB` in R2). Returns `/api/images/serve/<userId>/<uuid>.<ext>`.
 - **HTTP Range Streaming:** `GET /api/images/serve/*` parses `Range: bytes=start-end` and serves `206 Partial Content` + `Accept-Ranges: bytes` for both R2 and D1-stored media so browser `<audio controls>` players scrub cleanly.
 - **CSP & Permissions:** `public/_headers` sets `microphone=(self)` and `media-src 'self' blob:;` to permit browser voice recording and playback while maintaining strict CSP.
-- **Orphan Media Cleanup:** Replacing an avatar, updating an unlocked post's body (diffing `/api/images/serve/<userId>/...` references before vs after), permanently deleting a post, or emptying Trash calls `cleanupUnusedOwnedImage` — deleting the file from R2/D1 only when no remaining post (including Trash) or profile still references it. Soft-deleted posts in Trash preserve their media until permanently purged.
+- **Orphan Media & Mobile Asset Resolution:** `src/utils/nativeMobile.js` resolves `/api/images/serve/...` URLs against the Cloudflare API origin (`https://arkive-3jb.pages.dev`) when rendering inside Capacitor's local WebView, and `RichTextEditor` normalizes paths back to `/api/images/serve/...` on update so entries stay portable across Web and Android. Replacing an avatar, updating an unlocked post's body (diffing `/api/images/serve/<userId>/...` references before vs after), permanently deleting a post, or emptying Trash calls `cleanupUnusedOwnedImage` — deleting the file from R2/D1 only when no remaining post (including Trash) or profile still references it. Soft-deleted posts in Trash preserve their media until permanently purged.
 - **Identicons:** Seeded from `profile.id` so every user looks identical on all devices and never changes when renaming usernames.
 
 ---
@@ -59,7 +59,7 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 ## 5. Spaces, Roles, Interactions & Unread Tracking
 
 - **Authorization (`getSpaceAccess`):** Distinguishes `owner`, `contributor`, and `reader` roles via `space_members.role`. Owners and contributors can publish posts into the space (`POST /api/posts`); contributors own and manage their own posts, while owners can detach posts from their space without destroying the contributor's underlying entry.
-- **Reactions & Comments:** `post_reactions` (unique per `(post_id, user_id, emoji)`) and `post_comments` allow published space posts to host emoji toggles and threaded replies visible to all authorized space members.
+- **Reactions & Comments:** `post_reactions` (unique per `(post_id, user_id, emoji)`) and `post_comments` allow published space posts to host clean icon toggles (love, appreciate, smile, insightful, save, notable) and threaded replies visible to all authorized space members.
 - **Unread Tracking, Mute & Hide:** `space_reads` tracks `(space_id, user_id, last_read_at, hidden, muted)`. Muted spaces zero out `unread_count` badges; hidden spaces stay hidden from the sidebar while remaining recoverable in **Settings -> Spaces**.
 - **Feed Pinned De-duplication & Pagination:** Unfiltered feed requests pass `exclude_pinned=1`, returning up to `20` non-pinned entries per page below the top `Pinned` rail cleanly with zero duplicates.
 

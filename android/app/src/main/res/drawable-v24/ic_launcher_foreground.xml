@@ -1,0 +1,84 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Bottom volume (3D isometric wireframe) -->
+    <path
+        android:fillColor="#171B20"
+        android:strokeColor="#DFE4EA"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M29.95,61.4 L54,50.67 L78.05,61.4 L54,72.13 Z" />
+    <path
+        android:fillColor="#13171B"
+        android:strokeColor="#DFE4EA"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M29.95,61.4 V69.73 L54,80.46 V72.13" />
+    <path
+        android:strokeColor="#DFE4EA"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M54,80.46 L78.05,69.73 V61.4" />
+    <path
+        android:strokeColor="#8A94A0"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M58.07,74.91 L75.28,67.14" />
+
+    <!-- Terracotta bookmark tail -->
+    <path
+        android:fillColor="#B94D3F"
+        android:pathData="M62.33,76.02 V83.60 L65.10,81.57 L67.88,83.60 V73.43 Z" />
+
+    <!-- Middle volume -->
+    <path
+        android:fillColor="#191E24"
+        android:strokeColor="#DFE4EA"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M33.28,50.67 L54,41.42 L74.72,50.67 L54,59.92 Z" />
+    <path
+        android:fillColor="#14181C"
+        android:strokeColor="#DFE4EA"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M33.28,50.67 V57.89 L54,67.14 V59.92" />
+    <path
+        android:strokeColor="#DFE4EA"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M54,67.14 L74.72,57.89 V50.67" />
+    <path
+        android:strokeColor="#B94D3F"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round"
+        android:pathData="M38.28,56.96 L47.53,61.12" />
+
+    <!-- Top compact journal -->
+    <path
+        android:fillColor="#20262E"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:pathData="M36.43,40.31 L54,32.54 L71.58,40.31 L54,48.08 Z" />
+    <path
+        android:fillColor="#161B20"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:pathData="M36.43,40.31 V46.60 L54,54.37 V48.08" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineJoin="round"
+        android:pathData="M54,54.37 L71.58,46.60 V40.31" />
+    <path
+        android:strokeColor="#9EA7B2"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:pathData="M45.68,40.31 L54,36.61 L62.33,40.31 L54,44.01 Z" />
+
+</vector>

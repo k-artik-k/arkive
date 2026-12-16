@@ -22,6 +22,55 @@ import {
 
 const app = new Hono().basePath('/api');
 
+const ALLOWED_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://127.0.0.1:8788',
+  'http://127.0.0.1:8799',
+  'https://arkive-3jb.pages.dev',
+]);
+
+function resolveAllowedOrigin(origin) {
+  if (!origin) return null;
+  if (ALLOWED_ORIGINS.has(origin)) return origin;
+  if (/^https:\/\/[a-z0-9-]+\.arkive-3jb\.pages\.dev$/i.test(origin)) return origin;
+  return null;
+}
+
+app.use('*', async (c, next) => {
+  const origin = c.req.header('Origin') || '';
+  const allowedOrigin = resolveAllowedOrigin(origin);
+  if (c.req.method === 'OPTIONS') {
+    const headers = new Headers({
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Arkive-Client',
+      'Access-Control-Max-Age': '86400',
+    });
+    if (allowedOrigin) {
+      headers.set('Access-Control-Allow-Origin', allowedOrigin);
+      headers.set('Access-Control-Allow-Credentials', 'true');
+      headers.set('Vary', 'Origin');
+    }
+    return new Response(null, { status: 204, headers });
+  }
+  await next();
+  if (allowedOrigin) {
+    try {
+      c.res.headers.set('Access-Control-Allow-Origin', allowedOrigin);
+      c.res.headers.set('Access-Control-Allow-Credentials', 'true');
+      c.res.headers.append('Vary', 'Origin');
+    } catch {
+      const cloned = new Response(c.res.body, c.res);
+      cloned.headers.set('Access-Control-Allow-Origin', allowedOrigin);
+      cloned.headers.set('Access-Control-Allow-Credentials', 'true');
+      cloned.headers.append('Vary', 'Origin');
+      c.res = cloned;
+    }
+  }
+});
+
 const PAGE_SIZE = 20;
 const JWT_EXPIRY_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const PBKDF2_ITERATIONS = 100000;
@@ -169,6 +218,35 @@ async function signRecoverToken(userId, secret) {
   const key = await getHmacKey(secret, 'sign');
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payloadB64));
   return `${payloadB64}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+async function signOAuthInitToken(userId, secret) {
+  const now = Math.floor(Date.now() / 1000);
+  const payloadB64 = toBase64Url(
+    new TextEncoder().encode(JSON.stringify({ sub: userId, purpose: 'oauth_init', exp: now + 180 }))
+  );
+  const key = await getHmacKey(secret, 'sign');
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payloadB64));
+  return `${payloadB64}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+async function verifyOAuthInitToken(token, secret) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const key = await getHmacKey(secret, 'verify');
+  const valid = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    fromBase64Url(sigB64),
+    new TextEncoder().encode(payloadB64)
+  );
+  if (!valid) return null;
+  const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadB64)));
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.purpose !== 'oauth_init' || !payload.sub || payload.exp <= now) return null;
+  return payload.sub;
 }
 
 async function verifyRecoverToken(token, secret, expectedUserId) {
@@ -948,6 +1026,7 @@ app.post('/auth/register', async (c) => {
   await logActivity(db, userId, 'register', 'Account created');
   const isHttps = new URL(c.req.url).protocol === 'https:';
   c.header('Set-Cookie', buildSessionCookie(token, isHttps));
+  const includeToken = c.req.header('X-Arkive-Client') === 'mobile';
   return c.json(
     {
       user: { id: userId, email },
@@ -965,6 +1044,7 @@ app.post('/auth/register', async (c) => {
         },
         { password_hash: passwordHash }
       ),
+      ...(includeToken ? { token } : {}),
     },
     201
   );
@@ -1021,10 +1101,12 @@ app.post('/auth/login', async (c) => {
   await logActivity(db, userRow.id, 'login', 'Signed in with email & password');
   const isHttps = new URL(c.req.url).protocol === 'https:';
   c.header('Set-Cookie', buildSessionCookie(token, isHttps));
+  const includeToken = c.req.header('X-Arkive-Client') === 'mobile';
 
   return c.json({
     user: { id: userRow.id, email: userRow.email },
     profile: formatProfileForClient(profile, userRow),
+    ...(includeToken ? { token } : {}),
   });
 });
 
@@ -1056,13 +1138,20 @@ app.post('/auth/logout-all', requireAuth, async (c) => {
   );
 
   const isHttps = new URL(c.req.url).protocol === 'https:';
+  const includeToken = c.req.header('X-Arkive-Client') === 'mobile';
+  let refreshedToken = null;
   if (includeCurrent || !secret) {
     c.header('Set-Cookie', buildSessionCookie('', isHttps, 0));
   } else {
-    const freshToken = await signJwt(userId, secret, nextVersion);
-    c.header('Set-Cookie', buildSessionCookie(freshToken, isHttps));
+    refreshedToken = await signJwt(userId, secret, nextVersion);
+    c.header('Set-Cookie', buildSessionCookie(refreshedToken, isHttps));
   }
-  return c.json({ ok: true, token_version: nextVersion, signed_out_current: includeCurrent });
+  return c.json({
+    ok: true,
+    token_version: nextVersion,
+    signed_out_current: includeCurrent,
+    ...(includeToken && refreshedToken ? { token: refreshedToken } : {}),
+  });
 });
 
 function sanitizeRedirect(raw) {
@@ -1121,18 +1210,42 @@ function buildOAuthCookie(value, isHttps, maxAge = 600) {
   return parts.join('; ');
 }
 
-function redirectWithOAuthError(origin, message, clearCookieHeader = null) {
+function redirectWithOAuthError(origin, message, clearCookieHeader = null, mobile = false) {
+  const targetLocation = mobile
+    ? `arkive://auth-callback?error=${encodeURIComponent(message)}`
+    : `${origin}/login?error=${encodeURIComponent(message)}`;
   const headers = new Headers({
-    Location: `${origin}/login?error=${encodeURIComponent(message)}`,
+    Location: targetLocation,
   });
   if (clearCookieHeader) headers.append('Set-Cookie', clearCookieHeader);
   return new Response(null, { status: 302, headers });
 }
 
+app.post('/auth/google/mobile-url', requireAuth, async (c) => {
+  const secret = c.env?.JWT_SECRET;
+  if (!secret) {
+    return c.json({ error: 'Server misconfigured: JWT_SECRET secret is not set.' }, 500);
+  }
+  const userId = c.get('userId');
+  const body = await c.req.json().catch(() => ({}));
+  const redirectPath = sanitizeRedirect(body.redirect || '/');
+  const mode = body.mode === 'recover' ? 'recover' : 'login';
+  const initToken = await signOAuthInitToken(userId, secret);
+  const reqOrigin = new URL(c.req.url).origin;
+  const params = new URLSearchParams({
+    redirect: redirectPath,
+    client: 'mobile',
+  });
+  if (mode !== 'login') params.set('mode', mode);
+  if (mode === 'recover') params.set('init_token', initToken);
+  return c.json({ url: `${reqOrigin}/api/auth/google?${params.toString()}` });
+});
+
 app.get('/auth/google', async (c) => {
   const reqUrl = new URL(c.req.url);
   const origin = reqUrl.origin;
   const isHttps = reqUrl.protocol === 'https:';
+  const isMobile = c.req.query('client') === 'mobile';
   const clientId = c.env?.GOOGLE_CLIENT_ID;
   const clientSecret = c.env?.GOOGLE_CLIENT_SECRET;
   const jwtSecret = c.env?.JWT_SECRET;
@@ -1140,12 +1253,17 @@ app.get('/auth/google', async (c) => {
   if (!clientId || !clientSecret || !jwtSecret) {
     return redirectWithOAuthError(
       origin,
-      'Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare Pages secrets.'
+      'Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare Pages secrets.',
+      null,
+      isMobile
     );
   }
 
   const redirectPath = sanitizeRedirect(c.req.query('redirect') || '/');
   const mode = c.req.query('mode') === 'recover' ? 'recover' : 'login';
+  const initToken = c.req.query('init_token') || '';
+  const expectedUserId =
+    mode === 'recover' && initToken ? await verifyOAuthInitToken(initToken, jwtSecret).catch(() => null) : null;
   const state = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
   const codeVerifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const challengeBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
@@ -1157,6 +1275,8 @@ app.get('/auth/google', async (c) => {
       codeVerifier,
       redirect: redirectPath,
       mode,
+      mobile: isMobile,
+      expectedUserId,
       exp: Math.floor(Date.now() / 1000) + 600,
     },
     jwtSecret
@@ -1187,20 +1307,22 @@ app.get('/auth/google/callback', async (c) => {
   const isHttps = reqUrl.protocol === 'https:';
   const clearCookie = buildOAuthCookie('', isHttps, 0);
 
+  const cookies = parseCookies(c.req.header('Cookie') || '');
+  const stateData = await verifyOAuthState(cookies.arkive_oauth, c.env?.JWT_SECRET).catch(() => null);
+  const isMobile = Boolean(stateData?.mobile);
+
   const oauthError = c.req.query('error');
   if (oauthError) {
-    return redirectWithOAuthError(origin, 'Google sign-in was cancelled.', clearCookie);
+    return redirectWithOAuthError(origin, 'Google sign-in was cancelled.', clearCookie, isMobile);
   }
 
   const clientId = c.env?.GOOGLE_CLIENT_ID;
   const clientSecret = c.env?.GOOGLE_CLIENT_SECRET;
   const jwtSecret = c.env?.JWT_SECRET;
   if (!clientId || !clientSecret || !jwtSecret) {
-    return redirectWithOAuthError(origin, 'Google sign-in is not configured on the server.', clearCookie);
+    return redirectWithOAuthError(origin, 'Google sign-in is not configured on the server.', clearCookie, isMobile);
   }
 
-  const cookies = parseCookies(c.req.header('Cookie') || '');
-  const stateData = await verifyOAuthState(cookies.arkive_oauth, jwtSecret).catch(() => null);
   const returnedState = c.req.query('state') || '';
   const code = c.req.query('code') || '';
 
@@ -1209,7 +1331,7 @@ app.get('/auth/google/callback', async (c) => {
     !code ||
     !constantTimeEqual(new TextEncoder().encode(stateData.state), new TextEncoder().encode(returnedState))
   ) {
-    return redirectWithOAuthError(origin, 'Google sign-in session expired. Please try again.', clearCookie);
+    return redirectWithOAuthError(origin, 'Google sign-in session expired. Please try again.', clearCookie, isMobile);
   }
 
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
@@ -1226,25 +1348,25 @@ app.get('/auth/google/callback', async (c) => {
   });
 
   if (!tokenRes.ok) {
-    return redirectWithOAuthError(origin, 'Could not complete Google sign-in.', clearCookie);
+    return redirectWithOAuthError(origin, 'Could not complete Google sign-in.', clearCookie, isMobile);
   }
 
   const tokenData = await tokenRes.json().catch(() => null);
   if (!tokenData?.access_token) {
-    return redirectWithOAuthError(origin, 'Could not complete Google sign-in.', clearCookie);
+    return redirectWithOAuthError(origin, 'Could not complete Google sign-in.', clearCookie, isMobile);
   }
 
   const userInfoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
   });
   if (!userInfoRes.ok) {
-    return redirectWithOAuthError(origin, 'Could not verify your Google profile.', clearCookie);
+    return redirectWithOAuthError(origin, 'Could not verify your Google profile.', clearCookie, isMobile);
   }
 
   const userInfo = await userInfoRes.json().catch(() => null);
   const email = typeof userInfo?.email === 'string' ? userInfo.email.trim().toLowerCase() : '';
   if (!email || !userInfo?.email_verified) {
-    return redirectWithOAuthError(origin, 'A verified Google email address is required.', clearCookie);
+    return redirectWithOAuthError(origin, 'A verified Google email address is required.', clearCookie, isMobile);
   }
 
   const db = c.env.DB;
@@ -1258,8 +1380,18 @@ app.get('/auth/google/callback', async (c) => {
     const reqCookies = parseCookies(c.req.header('Cookie') || '');
     const sessionToken = reqCookies[SESSION_COOKIE] || '';
     const sessionPayload = sessionToken ? await verifyJwt(sessionToken, jwtSecret).catch(() => null) : null;
-    if (!sessionPayload?.userId || !userId || sessionPayload.userId !== userId) {
-      const targetRedirect = sanitizeRedirect(stateData.redirect);
+    const expectedRecoverUserId = stateData.expectedUserId || sessionPayload?.userId || null;
+    const targetRedirect = sanitizeRedirect(stateData.redirect);
+    if (!expectedRecoverUserId || !userId || expectedRecoverUserId !== userId) {
+      if (isMobile) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: `arkive://auth-callback?redirect=${encodeURIComponent(targetRedirect)}&recover_error=${encodeURIComponent('Sign in with the Google account that owns this diary.')}`,
+            'Set-Cookie': clearCookie,
+          },
+        });
+      }
       const sep = targetRedirect.includes('?') ? '&' : '?';
       return new Response(null, {
         status: 302,
@@ -1271,7 +1403,15 @@ app.get('/auth/google/callback', async (c) => {
     }
 
     const recoverToken = await signRecoverToken(userId, jwtSecret);
-    const targetRedirect = sanitizeRedirect(stateData.redirect);
+    if (isMobile) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: `arkive://auth-callback?redirect=${encodeURIComponent(targetRedirect)}&recover_token=${encodeURIComponent(recoverToken)}`,
+          'Set-Cookie': clearCookie,
+        },
+      });
+    }
     const sep = targetRedirect.includes('?') ? '&' : '?';
     return new Response(null, {
       status: 302,
@@ -1327,8 +1467,18 @@ app.get('/auth/google/callback', async (c) => {
   const tokenVersion = Number(userRow?.token_version) || 1;
   const jwt = await signJwt(userId, jwtSecret, tokenVersion);
   await logActivity(db, userId, 'login', 'Signed in with Google');
+  const nextRedirect = sanitizeRedirect(stateData.redirect);
+  if (isMobile) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: `arkive://auth-callback?token=${encodeURIComponent(jwt)}&redirect=${encodeURIComponent(nextRedirect)}`,
+        'Set-Cookie': clearCookie,
+      },
+    });
+  }
   const headers = new Headers({
-    Location: `${origin}${sanitizeRedirect(stateData.redirect)}`,
+    Location: `${origin}${nextRedirect}`,
   });
   headers.append('Set-Cookie', clearCookie);
   headers.append('Set-Cookie', buildSessionCookie(jwt, isHttps));
@@ -2874,7 +3024,7 @@ app.post('/spaces', requireAuth, async (c) => {
 
   const id = crypto.randomUUID();
   const shareLink = crypto.randomUUID();
-  const icon = typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim() : '📁';
+  const icon = typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim() : '';
   const showInMenu = body.show_in_menu === undefined ? 1 : body.show_in_menu ? 1 : 0;
   const createdAt = nowIso();
 
@@ -3013,7 +3163,7 @@ app.put('/spaces/:id', requireAuth, async (c) => {
     body.icon !== undefined
       ? typeof body.icon === 'string' && body.icon.trim()
         ? body.icon.trim()
-        : '📁'
+        : ''
       : existing.icon;
   const tagId = body.tag_id !== undefined ? body.tag_id || null : existing.tag_id;
   if (tagId) {
@@ -3651,7 +3801,7 @@ app.post('/data/import', requireAuth, async (c) => {
           newId,
           userId,
           name,
-          space.icon || '📁',
+          space.icon || '',
           mappedTagId,
           space.show_in_menu === false || space.show_in_menu === 0 ? 0 : 1,
           crypto.randomUUID(),

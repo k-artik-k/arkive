@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CloseIcon } from './MetaGlyphs';
 import './ToastBanner.css';
 
 export default function ToastBanner() {
@@ -31,7 +32,7 @@ export default function ToastBanner() {
             onClick={() => setToasts((prev) => prev.filter((t) => t.id !== item.id))}
             aria-label="Dismiss message"
           >
-            ✕
+            <CloseIcon size={13} />
           </button>
         </div>
       ))}

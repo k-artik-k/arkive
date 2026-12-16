@@ -3,10 +3,11 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { apiCreateSpace, apiGetPeople, apiGetSpaces } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import Avatar from './Avatar';
+import { SpaceIcon } from './MetaGlyphs';
 import { notifyError } from '../utils/toast';
 import './Sidebar.css';
 
-const DEFAULT_SPACE_ICON = '📁';
+const DEFAULT_SPACE_ICON = '';
 
 export default function Sidebar({
   collapsed,
@@ -119,9 +120,7 @@ export default function Sidebar({
         }
       >
         <span className="sidebar-item-icon">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-          </svg>
+          <SpaceIcon icon={space.icon} size={15} />
           {unreadCount > 0 && <span className="sidebar-item-unread-dot" aria-hidden="true" />}
         </span>
         <span className="sidebar-item-content">
@@ -254,8 +253,10 @@ export default function Sidebar({
                     type="text"
                     value={newSpaceIcon}
                     onChange={(e) => setNewSpaceIcon(e.target.value)}
+                    placeholder="Label"
+                    maxLength={4}
                     style={{ width: 60, fontSize: 12 }}
-                    title="Space icon"
+                    title="Optional short label"
                   />
                   <button className="btn btn-primary" style={{ flex: 1, fontSize: 12, padding: '4px 8px' }} onClick={handleCreateSpace}>
                     Create

@@ -6,6 +6,7 @@ import TagPill from './TagPill';
 import ConfirmDialog from './ConfirmDialog';
 import PostActionsMenu from './PostActionsMenu';
 import PostOrganizerDialog from './PostOrganizerDialog';
+import { MoodIcon, SealedIcon, SpaceIcon } from './MetaGlyphs';
 import { stripHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
 import { getMoodOption } from '../utils/preferences';
@@ -137,8 +138,9 @@ export default function PostCard({
             )}
             {currentPost.is_draft && <span className="post-card-draft">Draft</span>}
             {currentPost.is_time_locked && (
-              <span className="post-card-timelock" title={`Unlocks on ${formatDate(currentPost.unlock_at)}`}>
-                ⏳ Sealed
+              <span className="post-card-timelock" title={`Unlocks on ${formatDate(currentPost.unlock_at)}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <SealedIcon size={11} />
+                <span>Sealed</span>
               </span>
             )}
             {currentPost.passphrase_hash && (
@@ -180,8 +182,9 @@ export default function PostCard({
         ) : null}
         <div className="post-card-footer">
           {moodOption && (
-            <span className="post-card-mood" title={`Mood: ${moodOption.label}`}>
-              {moodOption.emoji} {moodOption.label}
+            <span className="post-card-mood" title={`Mood: ${moodOption.label}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <MoodIcon mood={currentPost.mood} size={12} />
+              <span>{moodOption.label}</span>
             </span>
           )}
           {currentTags.map((tag) => (
@@ -201,8 +204,9 @@ export default function PostCard({
             />
           ))}
           {currentPost.spaces && (
-            <span className="post-card-space">
-              {currentPost.spaces.icon} {currentPost.spaces.name}
+            <span className="post-card-space" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <SpaceIcon icon={currentPost.spaces.icon} size={11} />
+              <span>{currentPost.spaces.name}</span>
             </span>
           )}
           {showAuthor && currentPost.author && (

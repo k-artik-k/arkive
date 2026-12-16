@@ -14,9 +14,10 @@ import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { ClockArchiveIcon, MoodIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import { formatLocalDateTag } from '../utils/dateHelpers';
-import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
+import { formatSpaceOptionLabel, getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize';
 import { notifyError } from '../utils/toast';
@@ -389,7 +390,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         <option value="">All moods</option>
         {MOOD_OPTIONS.map((m) => (
           <option key={m.value} value={m.value}>
-            {m.emoji} {m.label}
+            {m.label}
           </option>
         ))}
       </select>
@@ -438,7 +439,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         <option value="">Mood</option>
         {MOOD_OPTIONS.map((m) => (
           <option key={m.value} value={m.value}>
-            {m.emoji} {m.label}
+            {m.label}
           </option>
         ))}
       </select>
@@ -451,7 +452,10 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const onThisDayCard = onThisDayPosts.length > 0 && !isFiltering && (
     <div className="home-otd-card">
       <div className="home-otd-header">
-        <span>🕰️ On this day in past years</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <ClockArchiveIcon size={14} />
+          <span>On this day in past years</span>
+        </span>
       </div>
       <div className="home-otd-list">
         {onThisDayPosts.map((item) => {
@@ -460,9 +464,9 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
           return (
             <Link key={item.id} to={`/post/${item.id}`} className="home-otd-item">
               <span className="home-otd-year">{itemYear}</span>
-              <span className="home-otd-title">
-                {moodInfo ? `${moodInfo.emoji} ` : ''}
-                {item.title || 'Untitled'}
+              <span className="home-otd-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                {moodInfo && <MoodIcon mood={item.mood} size={12} />}
+                <span>{item.title || 'Untitled'}</span>
               </span>
             </Link>
           );
@@ -495,7 +499,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
           <option value="__none__">Private (no space)</option>
           {allSpaces.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.icon} {s.name}
+              {formatSpaceOptionLabel(s)}
             </option>
           ))}
         </select>

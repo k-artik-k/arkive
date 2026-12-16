@@ -9,7 +9,6 @@ import {
   apiRecoverPost,
   apiToggleReaction,
   apiUpdatePost,
-  getGoogleAuthUrl,
 } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import Avatar from '../components/Avatar';
@@ -19,10 +18,17 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import PassphraseDialog from '../components/PassphraseDialog';
 import PostActionsMenu from '../components/PostActionsMenu';
 import PostOrganizerDialog from '../components/PostOrganizerDialog';
+import {
+  CloseIcon,
+  MoodIcon,
+  ReactionIcon,
+  SealedIcon,
+  SpaceIcon,
+} from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
-import { getMoodOption, MOOD_OPTIONS, REACTION_EMOJIS } from '../utils/preferences';
+import { getMoodOption, MOOD_OPTIONS, REACTION_OPTIONS } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
 import { notifyError } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
@@ -32,7 +38,7 @@ import './ReadPost.css';
 
 export default function ReadPost() {
   const { id } = useParams();
-  const { user, profile } = useAuth();
+  const { user, profile, recoverWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const shouldStartEditing = searchParams.get('edit') === '1';
@@ -509,7 +515,7 @@ export default function ReadPost() {
           />
         </div>
         <div className="read-post-locked">
-          <div style={{ fontSize: 34, marginBottom: 10 }}>⏳</div>
+          <div style={{ marginBottom: 10 }}><SealedIcon size={34} /></div>
           <h2>{post.title}</h2>
           <p style={{ marginTop: 8 }}>
             Time-locked letter sealed until <strong>{new Date(post.unlock_at).toLocaleString()}</strong>
@@ -617,7 +623,7 @@ export default function ReadPost() {
           hasRecoveryCode={Boolean(profile?.has_recovery_code)}
           onSubmit={handleDecrypt}
           onRecoverCredentials={handleRecoverWithCredentials}
-          onRecoverWithGoogle={() => window.location.assign(getGoogleAuthUrl(`/post/${post.id}`, 'recover'))}
+          onRecoverWithGoogle={() => recoverWithGoogle(`/post/${post.id}`)}
           onCancel={() => setShowPassphrase(false)}
         />
       </div>
@@ -632,7 +638,25 @@ export default function ReadPost() {
     ? formatDate(new Date(parsedDateTag.year, parsedDateTag.month, parsedDateTag.day))
     : formatDate(post.created_at);
 
-  const reactionMap = new Map((reactions || []).map((r) => [r.emoji, r]));
+  const LEGACY_REACTION_TO_KEY = {
+    '\u2764\uFE0F': 'heart',
+    '\u2764': 'heart',
+    '\uD83D\uDC4F': 'clap',
+    '\uD83D\uDE0A': 'smile',
+    '\uD83D\uDCA1': 'insight',
+    '\uD83D\uDD16': 'bookmark',
+    '\uD83C\uDF1F': 'star',
+  };
+  const reactionMap = new Map();
+  for (const r of reactions || []) {
+    const canonical = LEGACY_REACTION_TO_KEY[r.emoji] || r.emoji;
+    const prev = reactionMap.get(canonical);
+    reactionMap.set(canonical, {
+      emoji: canonical,
+      count: (prev?.count || 0) + Number(r.count || 0),
+      mine: Boolean(prev?.mine || r.mine),
+    });
+  }
 
   return (
     <div className="read-post-page">
@@ -738,8 +762,10 @@ export default function ReadPost() {
                 type="button"
                 className={`read-post-mood-btn ${editMood === m.value ? 'active' : ''}`}
                 onClick={() => setEditMood((prev) => (prev === m.value ? '' : m.value))}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
               >
-                {m.emoji} {m.label}
+                <MoodIcon mood={m.value} size={13} />
+                <span>{m.label}</span>
               </button>
             ))}
           </div>
@@ -850,8 +876,9 @@ export default function ReadPost() {
           {post.subtitle && <div className="read-post-subtitle">{post.subtitle}</div>}
           <div className="read-post-meta">
             {moodOption && (
-              <span className="read-post-mood-badge">
-                {moodOption.emoji} {moodOption.label}
+              <span className="read-post-mood-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <MoodIcon mood={post.mood} size={12} />
+                <span>{moodOption.label}</span>
               </span>
             )}
             {tags.map((tag) => (
@@ -864,8 +891,9 @@ export default function ReadPost() {
               />
             ))}
             {post.spaces && (
-              <span className="read-post-space">
-                {post.spaces.icon} {post.spaces.name}
+              <span className="read-post-space" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <SpaceIcon icon={post.spaces.icon} size={12} />
+                <span>{post.spaces.name}</span>
               </span>
             )}
             {!isOwner && post.author && (
@@ -922,16 +950,18 @@ export default function ReadPost() {
           {post.can_interact && !post.is_draft && (
             <section className="read-post-social">
               <div className="read-post-reactions">
-                {REACTION_EMOJIS.map((emoji) => {
-                  const info = reactionMap.get(emoji);
+                {REACTION_OPTIONS.map((item) => {
+                  const info = reactionMap.get(item.key);
                   return (
                     <button
-                      key={emoji}
+                      key={item.key}
                       type="button"
                       className={`read-post-reaction-btn ${info?.mine ? 'active' : ''}`}
-                      onClick={() => handleToggleReaction(emoji)}
+                      onClick={() => handleToggleReaction(item.key)}
+                      title={item.label}
+                      aria-label={item.label}
                     >
-                      <span>{emoji}</span>
+                      <ReactionIcon kind={item.key} size={14} />
                       {info?.count > 0 && <span className="read-post-reaction-count">{info.count}</span>}
                     </button>
                   );
@@ -1014,7 +1044,7 @@ export default function ReadPost() {
             onClick={() => setLightboxSrc('')}
             aria-label="Close preview"
           >
-            ✕
+            <CloseIcon size={18} />
           </button>
           <img
             src={lightboxSrc}

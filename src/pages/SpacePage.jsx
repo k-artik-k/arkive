@@ -12,8 +12,10 @@ import PinnedPostsRail from '../components/PinnedPostsRail';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
 import SearchSyntaxHelp from '../components/SearchSyntaxHelp';
+import { SpaceIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import { getSharedSpaceUrl } from '../utils/appLinks';
+import { resolveMediaUrl } from '../utils/nativeMobile';
 import { MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import './SpacePage.css';
@@ -26,7 +28,7 @@ function extractPhotoItems(postsList) {
     if (!post?.body || post.passphrase_hash || post.is_time_locked) continue;
     let m;
     while ((m = re.exec(post.body)) !== null) {
-      const src = m[1];
+      const src = resolveMediaUrl(m[1]);
       if (!src || seen.has(`${post.id}:${src}`)) continue;
       seen.add(`${post.id}:${src}`);
       items.push({
@@ -381,7 +383,10 @@ export default function SpacePage() {
           </button>
 
           <div className="space-page-heading-copy">
-            <h1 className="space-page-title">{space?.icon} {space?.name || 'Space'}</h1>
+            <h1 className="space-page-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <SpaceIcon icon={space?.icon} size={20} />
+              <span>{space?.name || 'Space'}</span>
+            </h1>
             <div className="space-page-meta">
               <span className="space-page-chip">{displayedCount} {displayedCount === 1 ? 'post' : 'posts'}</span>
               <span className="space-page-chip">
@@ -460,7 +465,7 @@ export default function SpacePage() {
               className="space-page-search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search space (&&, ||, !, /regex/)"
+              placeholder="Search space"
             />
             <div className="space-page-search-help">
               <SearchSyntaxHelp onInsert={(sample) => setSearchInput(sample)} />
@@ -476,7 +481,7 @@ export default function SpacePage() {
             <option value="">All moods</option>
             {MOOD_OPTIONS.map((m) => (
               <option key={m.value} value={m.value}>
-                {m.emoji} {m.label}
+                {m.label}
               </option>
             ))}
           </select>
