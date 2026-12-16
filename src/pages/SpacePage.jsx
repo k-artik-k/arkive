@@ -18,6 +18,7 @@ export default function SpacePage() {
   const [posts, setPosts] = useState([]);
   const [pinnedPosts, setPinnedPosts] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [newSinceVisit, setNewSinceVisit] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -57,7 +58,13 @@ export default function SpacePage() {
     try {
       const [
         { space: spaceData },
-        { posts: postData = [], pinnedPosts: pinnedData = [], hasMore: more = false, totalCount: count },
+        {
+          posts: postData = [],
+          pinnedPosts: pinnedData = [],
+          hasMore: more = false,
+          totalCount: count,
+          unreadCount = 0,
+        },
       ] = await Promise.all([
         apiGetSpace(id),
         apiGetSpacePosts(id, { page: 0, tag: activeTagId }),
@@ -68,8 +75,12 @@ export default function SpacePage() {
       setPosts(postData);
       setPinnedPosts(sortPostsByCreatedAt(pinnedData));
       setTotalCount(typeof count === 'number' ? count : postData.length);
+      setNewSinceVisit(Number(unreadCount || 0));
       hasMoreRef.current = more;
       setHasMore(more);
+      if (spaceData && spaceData.user_id !== user.id) {
+        window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+      }
     } catch {
       if (queryKeyRef.current !== key) return;
       setError('This space is not available to your account.');
@@ -236,6 +247,9 @@ export default function SpacePage() {
             <div className="space-page-meta">
               <span className="space-page-chip">{displayedCount} {displayedCount === 1 ? 'post' : 'posts'}</span>
               <span className="space-page-chip">{isOwner ? 'Owner' : 'Shared'}</span>
+              {!isOwner && newSinceVisit > 0 && (
+                <span className="space-page-chip space-page-chip-unread">{newSinceVisit} new</span>
+              )}
             </div>
           </div>
         </div>

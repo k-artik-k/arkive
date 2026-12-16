@@ -88,6 +88,7 @@ If you forget the passphrase to a post you locked:
 - **Managing Spaces:** Create spaces from the sidebar **+** button or **Profile -> Spaces** (choose an emoji icon, optional auto-tag, and whether to show the space in your sidebar).
 - **Infinite Loading:** Spaces load 20 entries per page and automatically fetch more as you scroll down (with a **Load more** button at the bottom).
 - **Sharing:** Go to **Profile -> People**, pick a space, enter your friend's exact username, and click **Add**, then share the space link (**Copy link**). Only added usernames can access the space; your drafts remain private.
+- **Unread Shared Updates:** Whenever a space owner adds or updates a non-draft post in a shared space, members see the unread count in parenthesis beside the space name under **Shared With You** (for example `Dinacharya (2)`) plus an unread dot when the sidebar or mobile menu is collapsed. Opening the space marks those updates as read across all devices.
 
 ---
 

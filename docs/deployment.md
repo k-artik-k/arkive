@@ -28,6 +28,7 @@ Guide for running **arKive** locally, applying Cloudflare D1 migrations, configu
    npx wrangler d1 execute arkive-db --local --file=migrations/0002_media_chunks.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0003_rate_limits.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0004_vanish_and_recovery.sql
+   npx wrangler d1 execute arkive-db --local --file=migrations/0005_space_reads.sql
    ```
 4. Build and start the full-stack local server (frontend + Pages Functions + local D1):
    ```powershell
@@ -55,16 +56,17 @@ npx wrangler pages secret put GOOGLE_CLIENT_SECRET
 Apply migrations to the remote D1 database (skip migrations already applied to an existing DB):
 
 ```powershell
-npx wrangler d1 execute arkive-db --remote --file=migrations/0004_vanish_and_recovery.sql
+npx wrangler d1 execute arkive-db --remote --file=migrations/0005_space_reads.sql
 ```
 
-For a brand-new database, run `0001` through `0004` in order:
+For a brand-new database, run `0001` through `0005` in order:
 
 ```powershell
 npx wrangler d1 execute arkive-db --remote --file=migrations/0001_schema.sql
 npx wrangler d1 execute arkive-db --remote --file=migrations/0002_media_chunks.sql
 npx wrangler d1 execute arkive-db --remote --file=migrations/0003_rate_limits.sql
 npx wrangler d1 execute arkive-db --remote --file=migrations/0004_vanish_and_recovery.sql
+npx wrangler d1 execute arkive-db --remote --file=migrations/0005_space_reads.sql
 ```
 
 Build and deploy to Cloudflare Pages:

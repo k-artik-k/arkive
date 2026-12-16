@@ -295,6 +295,7 @@ function formatSpace(row) {
     show_in_menu: Boolean(row.show_in_menu),
     share_link: row.share_link,
     created_at: row.created_at,
+    unread_count: Number(row.unread_count || 0),
     ...(row.tag_name ? { tags: { name: row.tag_name } } : {}),
   };
 }
@@ -1825,14 +1826,23 @@ app.get('/spaces', requireAuth, async (c) => {
   if (username) {
     const { results } = await db
       .prepare(
-        `SELECT s.*, t.name AS tag_name
+        `SELECT s.*, t.name AS tag_name,
+           (
+             SELECT COUNT(*)
+             FROM posts p
+             WHERE p.space_id = s.id
+               AND p.is_draft = 0
+               AND p.user_id != ?
+               AND COALESCE(p.updated_at, p.created_at) > COALESCE(sr.last_read_at, sm.created_at)
+           ) AS unread_count
          FROM spaces s
          LEFT JOIN tags t ON t.id = s.tag_id
          JOIN space_members sm ON sm.space_id = s.id
+         LEFT JOIN space_reads sr ON sr.space_id = s.id AND sr.user_id = ?
          WHERE LOWER(sm.member_username) = LOWER(?) AND s.user_id != ?
          ORDER BY s.created_at ASC`
       )
-      .bind(username, userId)
+      .bind(userId, userId, username, userId)
       .all();
     sharedRows = results || [];
   }
@@ -2012,13 +2022,75 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
   const posts = await enrichPosts(db, postRows.slice(0, PAGE_SIZE));
 
   let pinnedPosts = [];
+  let unreadCount = 0;
+  let lastReadAt = null;
   if (page === 0) {
     const pinnedSql = `SELECT * FROM posts WHERE ${baseWhere} AND is_pinned = 1 ORDER BY created_at DESC`;
     const { results: pinnedRows } = await db.prepare(pinnedSql).bind(...baseParams).all();
     pinnedPosts = await enrichPosts(db, pinnedRows || []);
+
+    if (space.user_id !== userId) {
+      const username = await getMyUsername(db, userId);
+      const [readRow, memberRow] = await Promise.all([
+        db.prepare('SELECT last_read_at FROM space_reads WHERE space_id = ? AND user_id = ?').bind(spaceId, userId).first(),
+        username
+          ? db
+              .prepare('SELECT created_at FROM space_members WHERE space_id = ? AND LOWER(member_username) = LOWER(?)')
+              .bind(spaceId, username)
+              .first()
+          : Promise.resolve(null),
+      ]);
+      lastReadAt = readRow?.last_read_at || memberRow?.created_at || null;
+      if (lastReadAt) {
+        const unreadRow = await db
+          .prepare(
+            `SELECT COUNT(*) AS unread
+             FROM posts
+             WHERE space_id = ?
+               AND is_draft = 0
+               AND user_id != ?
+               AND COALESCE(updated_at, created_at) > ?`
+          )
+          .bind(spaceId, userId, lastReadAt)
+          .first();
+        unreadCount = Number(unreadRow?.unread || 0);
+      }
+      const readTs = nowIso();
+      await db
+        .prepare(
+          `INSERT INTO space_reads (space_id, user_id, last_read_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(space_id, user_id) DO UPDATE SET last_read_at = excluded.last_read_at`
+        )
+        .bind(spaceId, userId, readTs)
+        .run();
+    }
   }
 
-  return c.json({ posts, pinnedPosts, hasMore, totalCount });
+  return c.json({ posts, pinnedPosts, hasMore, totalCount, unreadCount, lastReadAt });
+});
+
+app.post('/spaces/:id/read', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const spaceId = c.req.param('id');
+  const db = c.env.DB;
+
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(spaceId).first();
+  if (!(await canAccessSpace(db, space, userId))) {
+    return c.json({ error: 'Space not available' }, 404);
+  }
+
+  const readTs = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO space_reads (space_id, user_id, last_read_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(space_id, user_id) DO UPDATE SET last_read_at = excluded.last_read_at`
+    )
+    .bind(spaceId, userId, readTs)
+    .run();
+
+  return c.json({ ok: true, last_read_at: readTs });
 });
 
 app.get('/spaces/:id/members', requireAuth, async (c) => {

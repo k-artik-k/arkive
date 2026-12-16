@@ -66,6 +66,7 @@
 }
 
 .header-menu-btn {
+  position: relative;
   display: none;
   width: 38px;
   height: 38px;
@@ -76,6 +77,17 @@
   border-radius: 50%;
   background: var(--bg-elevated);
   color: var(--text-secondary);
+}
+
+.header-menu-unread-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1.5px solid var(--bg-elevated);
 }
 
 .header-menu-btn:hover {

@@ -31,9 +31,13 @@ export default function Sidebar({
         apiGetSpaces(),
         apiGetPeople(),
       ]);
-      setOwnedSpaces(owned.filter((space) => space.show_in_menu));
-      setSharedSpaces(shared.filter((space) => space.show_in_menu));
+      const visibleOwned = owned.filter((space) => space.show_in_menu);
+      const visibleShared = shared.filter((space) => space.show_in_menu || space.unread_count > 0);
+      setOwnedSpaces(visibleOwned);
+      setSharedSpaces(visibleShared);
       setPeople(peopleData);
+      const totalUnread = visibleShared.reduce((sum, space) => sum + Number(space.unread_count || 0), 0);
+      window.dispatchEvent(new CustomEvent('arkive:unread-spaces', { detail: { totalUnread } }));
     } catch {
       // Non-fatal sidebar load error
     }
@@ -47,8 +51,22 @@ export default function Sidebar({
       loadSidebarData();
     }
 
+    function handleVisibility() {
+      if (document.visibilityState === 'visible') {
+        loadSidebarData();
+      }
+    }
+
+    const pollTimer = window.setInterval(loadSidebarData, 45000);
     window.addEventListener('arkive:sidebar-refresh', handleRefresh);
-    return () => window.removeEventListener('arkive:sidebar-refresh', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(pollTimer);
+      window.removeEventListener('arkive:sidebar-refresh', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [loadSidebarData]);
 
   function navigateTo(path) {
@@ -85,20 +103,33 @@ export default function Sidebar({
   }
 
   function renderSpaceItem(space, isShared = false) {
+    const unreadCount = isShared ? Number(space.unread_count || 0) : 0;
     return (
       <button
         key={space.id}
-        className={`sidebar-item ${isActive(`/space/${space.id}`) ? 'active' : ''}`}
+        className={`sidebar-item ${isActive(`/space/${space.id}`) ? 'active' : ''} ${unreadCount > 0 ? 'has-unread' : ''}`}
         onClick={() => navigateTo(`/space/${space.id}`)}
-        title={isShared ? `${space.name} (shared with you)` : space.name}
+        title={
+          isShared
+            ? `${space.name}${unreadCount > 0 ? ` (${unreadCount} new)` : ''} (shared with you)`
+            : space.name
+        }
       >
         <span className="sidebar-item-icon">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
           </svg>
+          {unreadCount > 0 && <span className="sidebar-item-unread-dot" aria-hidden="true" />}
         </span>
         <span className="sidebar-item-content">
-          <span className="sidebar-item-label">{space.name}</span>
+          <span className="sidebar-item-label-group">
+            <span className="sidebar-item-label">{space.name}</span>
+            {unreadCount > 0 && (
+              <span className="sidebar-item-unread-count" aria-label={`${unreadCount} unread`}>
+                ({unreadCount})
+              </span>
+            )}
+          </span>
           {isShared && <span className="sidebar-item-badge">shared</span>}
         </span>
       </button>

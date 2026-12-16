@@ -65,6 +65,8 @@ export default function ReadPost() {
     async function loadPost() {
       setLoading(true);
       setPost(null);
+      setIsOwner(false);
+      setEditing(false);
       setDecryptedBody(null);
       setUnlockedPassphrase(null);
       setRecoveredViaAccount(false);
@@ -87,7 +89,6 @@ export default function ReadPost() {
         setTags(data.post_tags?.map((item) => item.tags).filter(Boolean) || []);
         const owner = data.user_id === user?.id;
         setIsOwner(owner);
-        setEditing(owner && shouldStartEditing);
       } catch {
         if (!cancelled) {
           setPost(null);
@@ -101,7 +102,13 @@ export default function ReadPost() {
     return () => {
       cancelled = true;
     };
-  }, [id, user?.id, shouldStartEditing, recoverErrorParam]);
+  }, [id, user?.id, recoverErrorParam]);
+
+  useEffect(() => {
+    if (isOwner && shouldStartEditing) {
+      setEditing(true);
+    }
+  }, [isOwner, shouldStartEditing]);
 
   useEffect(() => {
     if (!recoverToken || !post || !isOwner || !post.passphrase_hash) return;

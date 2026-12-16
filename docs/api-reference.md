@@ -50,12 +50,13 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/spaces` | Required | List `{ owned, shared }` spaces |
+| `GET` | `/api/spaces` | Required | List `{ owned, shared }` spaces (`shared` includes `unread_count` per space) |
 | `POST` | `/api/spaces` | Required | Create space (enforces case-insensitive unique space name per user) |
 | `GET` | `/api/spaces/:id` | Required | Get space metadata (owner or member) |
 | `PUT` | `/api/spaces/:id` | Required | Owner-only update (enforces case-insensitive unique space name per user) |
 | `DELETE` | `/api/spaces/:id` | Required | Owner-only delete |
-| `GET` | `/api/spaces/:id/posts` | Required | Paginated space posts + `pinnedPosts` + `hasMore` + `totalCount` (`?page=0&tag=`) |
+| `GET` | `/api/spaces/:id/posts` | Required | Paginated space posts + `pinnedPosts` + `hasMore` + `totalCount` + `unreadCount` (marks shared space read on page 0) |
+| `POST` | `/api/spaces/:id/read` | Required | Mark a shared space as read for the current user |
 | `GET` | `/api/spaces/:id/members` | Required | Owner-only member list with `profile_id`, `display_name`, `avatar_url` |
 | `POST` | `/api/spaces/:id/members` | Required | Owner-only add member by existing username |
 | `DELETE` | `/api/spaces/:id/members/:username` | Required | Owner-only remove member |

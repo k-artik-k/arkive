@@ -182,6 +182,10 @@ export async function apiGetSpacePosts(spaceId, { page = 0, tag = '' } = {}) {
   return request(`/spaces/${encodeURIComponent(spaceId)}/posts${qs ? `?${qs}` : ''}`);
 }
 
+export async function apiMarkSpaceRead(spaceId) {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/read`, { method: 'POST' });
+}
+
 export async function apiGetSpaceMembers(spaceId) {
   return request(`/spaces/${encodeURIComponent(spaceId)}/members`);
 }

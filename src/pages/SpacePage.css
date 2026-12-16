@@ -67,6 +67,12 @@
   color: var(--text-muted);
 }
 
+.space-page-chip-unread {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
 .space-page-actions {
   display: flex;
   flex-wrap: wrap;
