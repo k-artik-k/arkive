@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiAddSpaceMember, apiGetSpaceMembers, apiGetSpaces, apiRemoveSpaceMember } from '../api';
+import {
+  apiAddSpaceMember,
+  apiGetSpaceMembers,
+  apiGetSpaces,
+  apiRemoveSpaceMember,
+  apiUpdateSpaceMemberRole,
+} from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import Avatar from './Avatar';
@@ -14,6 +20,7 @@ export default function PeopleManager() {
   const [selectedSpace, setSelectedSpace] = useState('');
   const [members, setMembers] = useState([]);
   const [newUsername, setNewUsername] = useState('');
+  const [newRole, setNewRole] = useState('reader');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [previewMember, setPreviewMember] = useState(null);
@@ -77,13 +84,25 @@ export default function PeopleManager() {
     setError('');
 
     try {
-      await apiAddSpaceMember(selectedSpace, username);
+      await apiAddSpaceMember(selectedSpace, username, newRole);
       setNewUsername('');
-      setMessage('Person added.');
+      setMessage(`Person added as ${newRole}.`);
       await fetchMembers();
       window.dispatchEvent(new Event('arkive:sidebar-refresh'));
     } catch (insertError) {
       setError(insertError.message || 'Could not add this person.');
+    }
+  }
+
+  async function handleRoleChange(memberUsername, role) {
+    setError('');
+    setMessage('');
+    try {
+      await apiUpdateSpaceMemberRole(selectedSpace, memberUsername, role);
+      setMessage(`Updated ${memberUsername} to ${role}.`);
+      await fetchMembers();
+    } catch (err) {
+      setError(err.message || 'Could not update role.');
     }
   }
 
@@ -141,7 +160,7 @@ export default function PeopleManager() {
             <input
               className="settings-tool-input"
               type="text"
-              placeholder="Username"
+              placeholder="Exact username"
               value={newUsername}
               onChange={(event) => {
                 setNewUsername(event.target.value);
@@ -150,6 +169,16 @@ export default function PeopleManager() {
               }}
               onKeyDown={(event) => event.key === 'Enter' && handleAdd()}
             />
+            <select
+              className="settings-tool-input"
+              style={{ maxWidth: 165 }}
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value)}
+              aria-label="Member permission role"
+            >
+              <option value="reader">Reader (view only)</option>
+              <option value="contributor">Contributor (can post)</option>
+            </select>
             <button className="btn btn-primary" onClick={handleAdd}>Add</button>
           </div>
         )}
@@ -193,6 +222,16 @@ export default function PeopleManager() {
                 </div>
               </div>
               <div className="settings-tool-item-actions">
+                <select
+                  className="settings-tool-input"
+                  style={{ padding: '4px 8px', fontSize: 12 }}
+                  value={member.role === 'contributor' ? 'contributor' : 'reader'}
+                  onChange={(e) => handleRoleChange(member.member_username, e.target.value)}
+                  aria-label={`Role for ${displayName}`}
+                >
+                  <option value="reader">Reader</option>
+                  <option value="contributor">Contributor</option>
+                </select>
                 <button
                   type="button"
                   className="settings-tool-link"

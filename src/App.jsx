@@ -1,6 +1,7 @@
 import { Suspense, lazy, useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import AppLockOverlay from './components/AppLockOverlay';
 import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
 
@@ -17,6 +18,7 @@ const SettingsSpaces = lazy(() => import('./pages/SettingsSpaces'));
 const SettingsPeople = lazy(() => import('./pages/SettingsPeople'));
 const SettingsTags = lazy(() => import('./pages/SettingsTags'));
 const PersonProfile = lazy(() => import('./pages/PersonProfile'));
+const Trash = lazy(() => import('./pages/Trash'));
 const ErrorPage = lazy(() => import('./pages/ErrorPage'));
 
 function PageLoader() {
@@ -28,12 +30,15 @@ function PageLoader() {
 }
 
 function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, appLocked } = useAuth();
   const location = useLocation();
   if (loading) return <PageLoader />;
   if (!user) {
     const redirect = `${location.pathname}${location.search}`;
     return <Navigate to={`/login?redirect=${encodeURIComponent(redirect)}`} replace />;
+  }
+  if (appLocked) {
+    return <AppLockOverlay />;
   }
   return children;
 }
@@ -51,6 +56,7 @@ function PublicRoute({ children }) {
 function HomeRoute() {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlQuery = searchParams.get('q') || '';
+  const urlTag = searchParams.get('tag') || '';
   const [searchQuery, setSearchQuery] = useState(urlQuery);
 
   useEffect(() => {
@@ -60,13 +66,15 @@ function HomeRoute() {
   function handleSearchChange(value) {
     setSearchQuery(value);
     if (urlQuery && !value) {
-      setSearchParams({}, { replace: true });
+      const next = new URLSearchParams(searchParams);
+      next.delete('q');
+      setSearchParams(next, { replace: true });
     }
   }
 
   return (
     <Layout onSearch={handleSearchChange} initialSearch={searchQuery}>
-      <Home searchQuery={searchQuery} />
+      <Home searchQuery={searchQuery} initialTagId={urlTag} />
     </Layout>
   );
 }
@@ -108,6 +116,13 @@ function AppRoutes() {
           <ProtectedRoute>
             <Layout>
               <SpacePage />
+            </Layout>
+          </ProtectedRoute>
+        } />
+        <Route path="/trash" element={
+          <ProtectedRoute>
+            <Layout>
+              <Trash />
             </Layout>
           </ProtectedRoute>
         } />

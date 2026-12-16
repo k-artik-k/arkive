@@ -1,14 +1,18 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  apiAddComment,
+  apiDeleteComment,
   apiDeletePost,
   apiGetPost,
   apiGetPostIds,
   apiRecoverPost,
+  apiToggleReaction,
   apiUpdatePost,
   getGoogleAuthUrl,
 } from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import Avatar from '../components/Avatar';
 import RichTextEditor from '../components/RichTextEditor';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -17,7 +21,8 @@ import PostActionsMenu from '../components/PostActionsMenu';
 import PostOrganizerDialog from '../components/PostOrganizerDialog';
 import ErrorPage from './ErrorPage';
 import { sanitizeHTML } from '../utils/sanitize';
-import { formatDate, parseDateTag } from '../utils/dateHelpers';
+import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
+import { getMoodOption, MOOD_OPTIONS, REACTION_EMOJIS } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
 import { getPostShareUrl } from '../utils/appLinks';
 import { lockPostBody, unlockPostBody, unlockPostBodyWithCek } from '../utils/postCrypto';
@@ -42,6 +47,7 @@ export default function ReadPost() {
   const [editTitle, setEditTitle] = useState('');
   const [editSubtitle, setEditSubtitle] = useState('');
   const [editBody, setEditBody] = useState('');
+  const [editMood, setEditMood] = useState('');
   const [editDateTag, setEditDateTag] = useState('');
   const [editVanishMode, setEditVanishMode] = useState('keep');
   const [editVanishCustom, setEditVanishCustom] = useState('');
@@ -59,6 +65,16 @@ export default function ReadPost() {
   const [isOwner, setIsOwner] = useState(false);
   const [allPostIds, setAllPostIds] = useState([]);
 
+  // Image lightbox
+  const [lightboxSrc, setLightboxSrc] = useState('');
+
+  // Space reactions & replies
+  const [reactions, setReactions] = useState([]);
+  const [comments, setComments] = useState([]);
+  const [commentInput, setCommentInput] = useState('');
+  const [commentSaving, setCommentSaving] = useState(false);
+  const [interactionError, setInteractionError] = useState('');
+
   useEffect(() => {
     let cancelled = false;
 
@@ -73,6 +89,8 @@ export default function ReadPost() {
       setNextPassphrase(undefined);
       setShowPassphrase(false);
       setShowSetPassphrase(false);
+      setLightboxSrc('');
+      setInteractionError('');
       setSaveError(recoverErrorParam || '');
 
       try {
@@ -80,9 +98,12 @@ export default function ReadPost() {
         if (cancelled || !data) return;
 
         setPost(data);
+        setReactions(data.reactions || []);
+        setComments(data.comments || []);
         setEditTitle(data.title);
         setEditSubtitle(data.subtitle || '');
         setEditBody(data.body || '');
+        setEditMood(data.mood || '');
         setEditDateTag(data.date_tag || '');
         setEditVanishMode(data.vanish_at ? 'keep' : 'off');
         setEditVanishCustom(toLocalDateTimeInput(data.vanish_at));
@@ -105,10 +126,19 @@ export default function ReadPost() {
   }, [id, user?.id, recoverErrorParam]);
 
   useEffect(() => {
-    if (isOwner && shouldStartEditing) {
+    if (isOwner && shouldStartEditing && post && !post.is_time_locked) {
       setEditing(true);
     }
-  }, [isOwner, shouldStartEditing]);
+  }, [isOwner, shouldStartEditing, post]);
+
+  useEffect(() => {
+    if (!lightboxSrc) return undefined;
+    function onKey(e) {
+      if (e.key === 'Escape') setLightboxSrc('');
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [lightboxSrc]);
 
   useEffect(() => {
     if (!recoverToken || !post || !isOwner || !post.passphrase_hash) return;
@@ -155,7 +185,7 @@ export default function ReadPost() {
 
   useEffect(() => {
     function handleKey(e) {
-      if (editing) return;
+      if (editing || lightboxSrc) return;
       const target = e.target;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
 
@@ -171,7 +201,7 @@ export default function ReadPost() {
 
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [allPostIds, id, navigate, editing]);
+  }, [allPostIds, id, navigate, editing, lightboxSrc]);
 
   function openPicker(ref) {
     const input = ref?.current;
@@ -228,7 +258,7 @@ export default function ReadPost() {
           recovery_key_wrap: locked.recoveryKeyWrap,
           body: '',
         });
-        if (data) setPost(data);
+        if (data) setPost((prev) => ({ ...prev, ...data }));
         setUnlockedPassphrase(newPassphrase);
       } else {
         const { post: data } = await apiUpdatePost(id, {
@@ -237,7 +267,7 @@ export default function ReadPost() {
           recovery_key_wrap: null,
           body: currentHtml,
         });
-        if (data) setPost(data);
+        if (data) setPost((prev) => ({ ...prev, ...data }));
         setUnlockedPassphrase(null);
       }
       setRecoveredViaAccount(false);
@@ -278,6 +308,7 @@ export default function ReadPost() {
       const payload = {
         title: editTitle.trim(),
         subtitle: editSubtitle.trim(),
+        mood: editMood || null,
         date_tag: editDateTag || null,
         vanish_at: nextVanishAt,
         is_markdown: false,
@@ -305,9 +336,10 @@ export default function ReadPost() {
 
       const { post: data } = await apiUpdatePost(id, payload);
       if (data) {
-        setPost(data);
+        setPost((prev) => ({ ...prev, ...data }));
         setTags(data.post_tags?.map((item) => item.tags).filter(Boolean) || []);
         setEditDateTag(data.date_tag || '');
+        setEditMood(data.mood || '');
         setEditVanishMode(data.vanish_at ? 'keep' : 'off');
         setEditVanishCustom(toLocalDateTimeInput(data.vanish_at));
         if (activePassphrase) {
@@ -333,7 +365,7 @@ export default function ReadPost() {
   async function handleDelete() {
     try {
       await apiDeletePost(id);
-      navigate('/');
+      navigate(post?.space_id ? `/space/${post.space_id}` : '/');
     } catch (err) {
       setShowDelete(false);
       setSaveError(err?.message || 'Could not delete post.');
@@ -374,8 +406,62 @@ export default function ReadPost() {
   }
 
   function handlePostUpdated(updatedPost, updatedTags) {
-    setPost(updatedPost);
+    setPost((prev) => ({ ...prev, ...updatedPost }));
     setTags(updatedTags);
+  }
+
+  function handleBodyClick(e) {
+    const img = e.target.closest('img');
+    if (img && img.src) {
+      e.preventDefault();
+      setLightboxSrc(img.src);
+      return;
+    }
+    const anchor = e.target.closest('a');
+    if (anchor) {
+      const href = anchor.getAttribute('href') || '';
+      if (href.startsWith('/post/') || href.startsWith('/space/')) {
+        e.preventDefault();
+        navigate(href);
+      }
+    }
+  }
+
+  async function handleToggleReaction(emoji) {
+    setInteractionError('');
+    try {
+      const res = await apiToggleReaction(post.id, emoji);
+      setReactions(res.reactions || []);
+    } catch (err) {
+      setInteractionError(err.message || 'Could not update reaction.');
+    }
+  }
+
+  async function handleAddComment(e) {
+    e.preventDefault();
+    const trimmed = commentInput.trim();
+    if (!trimmed) return;
+    setCommentSaving(true);
+    setInteractionError('');
+    try {
+      const res = await apiAddComment(post.id, trimmed);
+      setComments(res.comments || []);
+      setCommentInput('');
+    } catch (err) {
+      setInteractionError(err.message || 'Could not post comment.');
+    } finally {
+      setCommentSaving(false);
+    }
+  }
+
+  async function handleDeleteComment(commentId) {
+    setInteractionError('');
+    try {
+      const res = await apiDeleteComment(post.id, commentId);
+      setComments(res.comments || []);
+    } catch (err) {
+      setInteractionError(err.message || 'Could not delete comment.');
+    }
   }
 
   if (loading) {
@@ -394,6 +480,68 @@ export default function ReadPost() {
         title="Post unavailable"
         description="This post is private, deleted, or unavailable to your account."
       />
+    );
+  }
+
+  if (post.is_time_locked) {
+    return (
+      <div className="read-post-page">
+        <div className="read-post-nav">
+          <button className="read-post-nav-btn" onClick={() => navigate(-1)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
+          </button>
+          <div className="read-post-nav-spacer" />
+          <PostActionsMenu
+            postId={post.id}
+            shareUrl={getPostShareUrl(post)}
+            canManage={isOwner}
+            isDraft={post.is_draft}
+            isPinned={post.is_pinned}
+            onOrganize={() => setShowOrganizer(true)}
+            onTogglePin={handleTogglePin}
+            onToggleDraft={handleToggleDraft}
+            onDelete={() => setShowDelete(true)}
+          />
+        </div>
+        <div className="read-post-locked">
+          <div style={{ fontSize: 34, marginBottom: 10 }}>⏳</div>
+          <h2>{post.title}</h2>
+          <p style={{ marginTop: 8 }}>
+            Time-locked letter sealed until <strong>{new Date(post.unlock_at).toLocaleString()}</strong>
+          </p>
+          {tags.length > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 6, flexWrap: 'wrap', marginTop: 14 }}>
+              {tags.map((tag) => (
+                <TagPill
+                  key={tag.id}
+                  name={tag.name}
+                  pillColor={tag.pill_color}
+                  textColor={tag.text_color}
+                  onClick={() => navigate(`/?tag=${encodeURIComponent(tag.id)}`)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        {showDelete && (
+          <ConfirmDialog
+            title="Move to Trash"
+            message="Move this time-locked post to Trash? You can restore it from Trash within 30 days."
+            onConfirm={handleDelete}
+            onCancel={() => setShowDelete(false)}
+            confirmText="Move to Trash"
+            danger
+          />
+        )}
+        {showOrganizer && isOwner && (
+          <PostOrganizerDialog
+            post={post}
+            tags={tags}
+            onClose={() => setShowOrganizer(false)}
+            onSaved={handlePostUpdated}
+          />
+        )}
+      </div>
     );
   }
 
@@ -433,11 +581,11 @@ export default function ReadPost() {
         </div>
         {showDelete && (
           <ConfirmDialog
-            title="Delete Post"
-            message="Are you sure you want to delete this post? This action cannot be undone."
+            title="Move to Trash"
+            message="Move this post to Trash? You can restore it from Trash within 30 days."
             onConfirm={handleDelete}
             onCancel={() => setShowDelete(false)}
-            confirmText="Delete"
+            confirmText="Move to Trash"
             danger
           />
         )}
@@ -473,10 +621,13 @@ export default function ReadPost() {
 
   const displayBody = decryptedBody !== null ? decryptedBody : post.body;
   const vanishBadge = formatVanishBadge(post.vanish_at);
+  const moodOption = getMoodOption(post.mood);
   const parsedDateTag = parseDateTag(post.date_tag);
   const displayDateLabel = parsedDateTag
     ? formatDate(new Date(parsedDateTag.year, parsedDateTag.month, parsedDateTag.day))
     : formatDate(post.created_at);
+
+  const reactionMap = new Map((reactions || []).map((r) => [r.emoji, r]));
 
   return (
     <div className="read-post-page">
@@ -520,6 +671,7 @@ export default function ReadPost() {
                   setNextPassphrase(undefined);
                   setEditTitle(post.title);
                   setEditSubtitle(post.subtitle || '');
+                  setEditMood(post.mood || '');
                   setEditDateTag(post.date_tag || '');
                   setEditVanishMode(post.vanish_at ? 'keep' : 'off');
                   setEditVanishCustom(toLocalDateTimeInput(post.vanish_at));
@@ -572,6 +724,20 @@ export default function ReadPost() {
         <>
           <input className="read-post-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} placeholder="Title" />
           <input className="read-post-subtitle" value={editSubtitle} onChange={(e) => setEditSubtitle(e.target.value)} placeholder="Subtitle (optional)" />
+
+          <div className="read-post-edit-mood-row">
+            <span className="read-post-edit-label">Mood</span>
+            {MOOD_OPTIONS.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                className={`read-post-mood-btn ${editMood === m.value ? 'active' : ''}`}
+                onClick={() => setEditMood((prev) => (prev === m.value ? '' : m.value))}
+              >
+                {m.emoji} {m.label}
+              </button>
+            ))}
+          </div>
 
           <div className="read-post-edit-meta">
             <div className="read-post-edit-field">
@@ -678,18 +844,27 @@ export default function ReadPost() {
           <h1 className="read-post-title" style={{ cursor: isOwner ? 'text' : 'default' }}>{post.title}</h1>
           {post.subtitle && <div className="read-post-subtitle">{post.subtitle}</div>}
           <div className="read-post-meta">
+            {moodOption && (
+              <span className="read-post-mood-badge">
+                {moodOption.emoji} {moodOption.label}
+              </span>
+            )}
             {tags.map((tag) => (
               <TagPill
                 key={tag.id}
                 name={tag.name}
                 pillColor={tag.pill_color}
                 textColor={tag.text_color}
+                onClick={() => navigate(`/?tag=${encodeURIComponent(tag.id)}`)}
               />
             ))}
             {post.spaces && (
               <span className="read-post-space">
                 {post.spaces.icon} {post.spaces.name}
               </span>
+            )}
+            {!isOwner && post.author && (
+              <span className="read-post-author-pill">by @{post.author.username}</span>
             )}
             {post.is_pinned && (
               <span className="read-post-pin" title="Pinned" aria-label="Pinned">
@@ -712,8 +887,136 @@ export default function ReadPost() {
               </span>
             )}
           </div>
-          <div className="read-post-body" dangerouslySetInnerHTML={{ __html: sanitizeHTML(displayBody) }} />
+          <div
+            className="read-post-body"
+            onClick={handleBodyClick}
+            dangerouslySetInnerHTML={{ __html: sanitizeHTML(displayBody) }}
+          />
+
+          {post.backlinks && post.backlinks.length > 0 && (
+            <section className="read-post-backlinks">
+              <h3 className="read-post-section-heading">Referenced in</h3>
+              <div className="read-post-backlinks-list">
+                {post.backlinks.map((bl) => (
+                  <button
+                    key={bl.id}
+                    type="button"
+                    className="read-post-backlink-item"
+                    onClick={() => navigate(`/post/${bl.id}`)}
+                  >
+                    <span>{bl.title || 'Untitled'}</span>
+                    <span className="read-post-backlink-date">
+                      {bl.date_tag || (bl.created_at || '').slice(0, 10)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {post.can_interact && !post.is_draft && (
+            <section className="read-post-social">
+              <div className="read-post-reactions">
+                {REACTION_EMOJIS.map((emoji) => {
+                  const info = reactionMap.get(emoji);
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className={`read-post-reaction-btn ${info?.mine ? 'active' : ''}`}
+                      onClick={() => handleToggleReaction(emoji)}
+                    >
+                      <span>{emoji}</span>
+                      {info?.count > 0 && <span className="read-post-reaction-count">{info.count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {interactionError && <p className="read-post-interaction-error">{interactionError}</p>}
+
+              <div className="read-post-comments">
+                <h3 className="read-post-section-heading">
+                  Replies ({comments.length})
+                </h3>
+
+                <form className="read-post-comment-form" onSubmit={handleAddComment}>
+                  <input
+                    type="text"
+                    value={commentInput}
+                    onChange={(e) => setCommentInput(e.target.value)}
+                    placeholder="Write a reply..."
+                    maxLength={1000}
+                    disabled={commentSaving}
+                  />
+                  <button type="submit" className="btn btn-primary" disabled={commentSaving || !commentInput.trim()}>
+                    {commentSaving ? 'Sending...' : 'Reply'}
+                  </button>
+                </form>
+
+                {comments.length > 0 && (
+                  <div className="read-post-comment-list">
+                    {comments.map((comment) => {
+                      const canDel =
+                        comment.user_id === user?.id || isOwner || post.space_role === 'owner';
+                      return (
+                        <div key={comment.id} className="read-post-comment-item">
+                          <Avatar
+                            avatarUrl={comment.author?.avatar_url}
+                            identiconValue={comment.author?.id || comment.user_id}
+                            size={28}
+                            alt={comment.author?.username || 'User'}
+                          />
+                          <div className="read-post-comment-body">
+                            <div className="read-post-comment-header">
+                              <strong>@{comment.author?.username || 'user'}</strong>
+                              <span>{getRelativeTime(comment.created_at)}</span>
+                              {canDel && (
+                                <button
+                                  type="button"
+                                  className="read-post-comment-del"
+                                  onClick={() => handleDeleteComment(comment.id)}
+                                  title="Delete reply"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                            <p>{comment.body}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </>
+      )}
+
+      {lightboxSrc && (
+        <div
+          className="read-post-lightbox"
+          onClick={() => setLightboxSrc('')}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image preview"
+        >
+          <button
+            type="button"
+            className="read-post-lightbox-close"
+            onClick={() => setLightboxSrc('')}
+            aria-label="Close preview"
+          >
+            ✕
+          </button>
+          <img
+            src={lightboxSrc}
+            alt="Full size preview"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
       )}
 
       {showSetPassphrase && (
@@ -733,11 +1036,11 @@ export default function ReadPost() {
 
       {showDelete && (
         <ConfirmDialog
-          title="Delete Post"
-          message="Are you sure you want to delete this post? This action cannot be undone."
+          title="Move to Trash"
+          message="Move this post to Trash? You can restore it from Trash within 30 days."
           onConfirm={handleDelete}
           onCancel={() => setShowDelete(false)}
-          confirmText="Delete"
+          confirmText="Move to Trash"
           danger
         />
       )}

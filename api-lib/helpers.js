@@ -1,0 +1,246 @@
+export const VALID_MOODS = new Set([
+  'happy',
+  'calm',
+  'grateful',
+  'reflective',
+  'anxious',
+  'sad',
+  'excited',
+  'tired',
+]);
+
+export const ALLOWED_IMAGE_TYPES = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/avif': 'avif',
+};
+
+export const ALLOWED_AUDIO_TYPES = {
+  'audio/webm': 'webm',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+};
+
+export const ALLOWED_MEDIA_TYPES = {
+  ...ALLOWED_IMAGE_TYPES,
+  ...ALLOWED_AUDIO_TYPES,
+};
+
+export const DEFAULT_PREFERENCES = {
+  theme: 'slate',
+  readingFont: 'sans',
+  readingWidth: 'standard',
+  autoLockMinutes: 5,
+  reminder: {
+    enabled: false,
+    time: '22:00',
+    phrase: 'diary rayu bro',
+    skipIfPostedToday: true,
+    browserNotifications: false,
+  },
+};
+
+const VALID_THEMES = new Set(['slate', 'oled']);
+const VALID_FONTS = new Set(['sans', 'serif', 'mono']);
+const VALID_WIDTHS = new Set(['standard', 'wide']);
+const VALID_LOCK_MINUTES = new Set([0, 1, 5, 15, 30]);
+const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function normalizeMimeType(rawType) {
+  if (typeof rawType !== 'string') return '';
+  return rawType.split(';')[0].trim().toLowerCase();
+}
+
+export function sanitizePreferences(input, base = DEFAULT_PREFERENCES) {
+  const safeBase = base && typeof base === 'object' ? base : DEFAULT_PREFERENCES;
+  const src = input && typeof input === 'object' ? input : {};
+  const baseRem = safeBase.reminder && typeof safeBase.reminder === 'object'
+    ? safeBase.reminder
+    : DEFAULT_PREFERENCES.reminder;
+  const srcRem = src.reminder && typeof src.reminder === 'object' ? src.reminder : {};
+
+  const theme = VALID_THEMES.has(src.theme)
+    ? src.theme
+    : VALID_THEMES.has(safeBase.theme)
+      ? safeBase.theme
+      : DEFAULT_PREFERENCES.theme;
+
+  const readingFont = VALID_FONTS.has(src.readingFont)
+    ? src.readingFont
+    : VALID_FONTS.has(safeBase.readingFont)
+      ? safeBase.readingFont
+      : DEFAULT_PREFERENCES.readingFont;
+
+  const readingWidth = VALID_WIDTHS.has(src.readingWidth)
+    ? src.readingWidth
+    : VALID_WIDTHS.has(safeBase.readingWidth)
+      ? safeBase.readingWidth
+      : DEFAULT_PREFERENCES.readingWidth;
+
+  const rawMinutes = src.autoLockMinutes !== undefined ? Number(src.autoLockMinutes) : Number(safeBase.autoLockMinutes);
+  const autoLockMinutes = VALID_LOCK_MINUTES.has(rawMinutes)
+    ? rawMinutes
+    : DEFAULT_PREFERENCES.autoLockMinutes;
+
+  const rawTime = typeof srcRem.time === 'string' ? srcRem.time.trim() : '';
+  const time = TIME_RE.test(rawTime)
+    ? rawTime
+    : TIME_RE.test(baseRem.time || '')
+      ? baseRem.time
+      : DEFAULT_PREFERENCES.reminder.time;
+
+  let phrase = DEFAULT_PREFERENCES.reminder.phrase;
+  if (typeof srcRem.phrase === 'string') {
+    phrase = srcRem.phrase.trim().slice(0, 120) || DEFAULT_PREFERENCES.reminder.phrase;
+  } else if (typeof baseRem.phrase === 'string' && baseRem.phrase.trim()) {
+    phrase = baseRem.phrase.trim().slice(0, 120);
+  }
+
+  return {
+    theme,
+    readingFont,
+    readingWidth,
+    autoLockMinutes,
+    reminder: {
+      enabled: srcRem.enabled !== undefined ? Boolean(srcRem.enabled) : Boolean(baseRem.enabled),
+      time,
+      phrase,
+      skipIfPostedToday:
+        srcRem.skipIfPostedToday !== undefined
+          ? Boolean(srcRem.skipIfPostedToday)
+          : baseRem.skipIfPostedToday !== undefined
+            ? Boolean(baseRem.skipIfPostedToday)
+            : true,
+      browserNotifications:
+        srcRem.browserNotifications !== undefined
+          ? Boolean(srcRem.browserNotifications)
+          : Boolean(baseRem.browserNotifications),
+    },
+  };
+}
+
+export function parsePreferences(rawText) {
+  if (!rawText || typeof rawText !== 'string') {
+    return sanitizePreferences(DEFAULT_PREFERENCES);
+  }
+  try {
+    const parsed = JSON.parse(rawText);
+    return sanitizePreferences(parsed, DEFAULT_PREFERENCES);
+  } catch {
+    return sanitizePreferences(DEFAULT_PREFERENCES);
+  }
+}
+
+export function validateMood(raw) {
+  if (raw === undefined || raw === null || raw === '') return { value: null };
+  if (typeof raw !== 'string') return { error: 'Invalid mood value' };
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return { value: null };
+  if (!VALID_MOODS.has(cleaned)) {
+    return { error: 'Unsupported mood selection' };
+  }
+  return { value: cleaned };
+}
+
+export function parseIsoTimestampInput(raw, label = 'date/time') {
+  if (raw === null || raw === '') return { value: null };
+  if (typeof raw !== 'string') return { error: `Invalid ${label}` };
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    return { error: `Invalid ${label}` };
+  }
+  return { value: parsed.toISOString() };
+}
+
+export function extractOwnedMediaKeys(bodyText, userId) {
+  if (!bodyText || typeof bodyText !== 'string' || !userId) return [];
+  const keys = new Set();
+  const prefix = `/api/images/serve/${userId}/`;
+  const re = /\/api\/images\/serve\/([^"'\s)<>]+)/g;
+  let match;
+  while ((match = re.exec(bodyText)) !== null) {
+    const full = match[1];
+    if (full && `/api/images/serve/${full}`.startsWith(prefix)) {
+      keys.add(full);
+    }
+  }
+  return [...keys];
+}
+
+export function normalizePostRow(row, spaceMap, tagsByPost, authorMap, nowTimestamp) {
+  const isTimeLocked = Boolean(row.unlock_at && nowTimestamp && row.unlock_at > nowTimestamp);
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    title: row.title,
+    subtitle: isTimeLocked ? '' : row.subtitle || '',
+    body: isTimeLocked ? '' : row.body || '',
+    is_markdown: Boolean(row.is_markdown),
+    is_draft: Boolean(row.is_draft),
+    is_pinned: Boolean(row.is_pinned),
+    passphrase_hash: row.passphrase_hash || null,
+    encrypted_body: isTimeLocked ? null : row.encrypted_body || null,
+    recovery_key_wrap: isTimeLocked ? null : row.recovery_key_wrap || null,
+    has_recovery: Boolean(row.recovery_key_wrap),
+    date_tag: row.date_tag || null,
+    vanish_at: row.vanish_at || null,
+    unlock_at: row.unlock_at || null,
+    is_time_locked: isTimeLocked,
+    mood: row.mood || null,
+    deleted_at: row.deleted_at || null,
+    space_id: row.space_id || null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    spaces: row.space_id ? spaceMap.get(row.space_id) || null : null,
+    post_tags: tagsByPost.get(row.id) || [],
+    author: authorMap?.get(row.user_id) || null,
+  };
+}
+
+export function computeCalendarStats(posts) {
+  const list = posts || [];
+  const daySet = new Set();
+  const moodCounts = {};
+
+  for (const post of list) {
+    const effectiveDay = post.effective_date || post.date_tag || (post.created_at || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(effectiveDay)) {
+      daySet.add(effectiveDay);
+    }
+    if (post.mood && VALID_MOODS.has(post.mood)) {
+      moodCounts[post.mood] = (moodCounts[post.mood] || 0) + 1;
+    }
+  }
+
+  const sortedDays = [...daySet].sort();
+  let longestStreak = 0;
+  let currentStreak = 0;
+  let prevTime = null;
+
+  for (const dayStr of sortedDays) {
+    const dayTime = Date.UTC(
+      Number(dayStr.slice(0, 4)),
+      Number(dayStr.slice(5, 7)) - 1,
+      Number(dayStr.slice(8, 10))
+    );
+    if (prevTime !== null && dayTime - prevTime === 86400000) {
+      currentStreak += 1;
+    } else {
+      currentStreak = 1;
+    }
+    if (currentStreak > longestStreak) longestStreak = currentStreak;
+    prevTime = dayTime;
+  }
+
+  return {
+    totalEntries: list.length,
+    activeDays: daySet.size,
+    longestStreak,
+    moodCounts,
+  };
+}

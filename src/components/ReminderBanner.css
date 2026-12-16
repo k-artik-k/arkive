@@ -1,0 +1,52 @@
+.reminder-banner {
+  margin: 12px auto 0;
+  width: min(calc(100% - 32px), var(--page-shell-max));
+  padding: 10px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(185, 77, 63, 0.45);
+  background: linear-gradient(90deg, rgba(185, 77, 63, 0.14), var(--bg-surface));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.reminder-banner-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.reminder-banner-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.reminder-banner-text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reminder-banner-time {
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.reminder-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reminder-write-btn,
+.reminder-dismiss-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}

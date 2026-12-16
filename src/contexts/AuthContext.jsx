@@ -1,17 +1,47 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   apiDeleteAccount,
   apiGenerateRecoveryCode,
   apiGetProfile,
   apiLogin,
   apiLogout,
+  apiLogoutAll,
   apiRegister,
+  apiSetAppPin,
   apiUpdatePassword,
   apiUpdateProfile,
+  apiVerifyAppPin,
   getGoogleAuthUrl,
 } from '../api';
+import { applyPreferencesToDocument, clearDocumentPreferences } from '../utils/preferences';
 
 const AuthContext = createContext({});
+
+function getPinSessionKey(userId) {
+  return `arkive_pin_unlocked:${userId}`;
+}
+
+function isPinUnlockedInSession(userId) {
+  if (!userId || typeof window === 'undefined') return true;
+  try {
+    return sessionStorage.getItem(getPinSessionKey(userId)) === '1';
+  } catch {
+    return true;
+  }
+}
+
+function setPinSessionUnlocked(userId, unlocked) {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    if (unlocked) {
+      sessionStorage.setItem(getPinSessionKey(userId), '1');
+    } else {
+      sessionStorage.removeItem(getPinSessionKey(userId));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);
@@ -20,23 +50,84 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [appLocked, setAppLocked] = useState(false);
 
-  async function loadSession() {
+  const loadSession = useCallback(async () => {
     try {
       const data = await apiGetProfile();
-      setUser(data.user || (data.profile ? { id: data.profile.id, email: '' } : null));
-      setProfile(data.profile || null);
+      const nextUser = data.user || (data.profile ? { id: data.profile.id, email: '' } : null);
+      const nextProfile = data.profile || null;
+      setUser(nextUser);
+      setProfile(nextProfile);
+      if (nextProfile?.has_app_pin && nextProfile?.id) {
+        setAppLocked(!isPinUnlockedInSession(nextProfile.id));
+      } else {
+        setAppLocked(false);
+      }
     } catch {
       setUser(null);
       setProfile(null);
+      setAppLocked(false);
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     loadSession();
-  }, []);
+  }, [loadSession]);
+
+  useEffect(() => {
+    if (profile?.preferences) {
+      applyPreferencesToDocument(profile.preferences);
+    } else {
+      clearDocumentPreferences();
+    }
+  }, [profile]);
+
+  const lockApp = useCallback(() => {
+    if (!profile?.has_app_pin) return;
+    setPinSessionUnlocked(profile.id, false);
+    setAppLocked(true);
+  }, [profile?.has_app_pin, profile?.id]);
+
+  const unlockApp = useCallback(
+    async (pin) => {
+      await apiVerifyAppPin(pin);
+      if (profile?.id) setPinSessionUnlocked(profile.id, true);
+      setAppLocked(false);
+    },
+    [profile?.id]
+  );
+
+  // Auto-lock after configured inactivity period when App PIN is active
+  useEffect(() => {
+    const minutes = Number(profile?.preferences?.autoLockMinutes || 0);
+    if (!profile?.has_app_pin || minutes <= 0 || appLocked) return undefined;
+
+    const timeoutMs = minutes * 60 * 1000;
+    let timerId;
+
+    const resetTimer = () => {
+      clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        lockApp();
+      }, timeoutMs);
+    };
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    for (const ev of events) {
+      window.addEventListener(ev, resetTimer, { passive: true });
+    }
+    resetTimer();
+
+    return () => {
+      clearTimeout(timerId);
+      for (const ev of events) {
+        window.removeEventListener(ev, resetTimer);
+      }
+    };
+  }, [profile?.has_app_pin, profile?.preferences?.autoLockMinutes, appLocked, lockApp]);
 
   async function updateProfile(updates) {
     try {
@@ -66,6 +157,7 @@ export function AuthProvider({ children }) {
       const data = await apiRegister(email, password, nextUsername);
       setUser(data.user);
       setProfile(data.profile);
+      setAppLocked(false);
       return { data, error: null };
     } catch (error) {
       return { data: null, error };
@@ -77,6 +169,10 @@ export function AuthProvider({ children }) {
       const data = await apiLogin(email, password);
       setUser(data.user);
       setProfile(data.profile);
+      if (data.profile?.has_app_pin && data.profile?.id) {
+        setPinSessionUnlocked(data.profile.id, true);
+      }
+      setAppLocked(false);
       return { data, error: null };
     } catch (error) {
       return { data: null, error };
@@ -88,13 +184,31 @@ export function AuthProvider({ children }) {
   }
 
   async function signOut() {
+    const prevId = profile?.id;
     try {
       await apiLogout();
     } catch {
       // ignore network error on sign out
     }
+    if (prevId) setPinSessionUnlocked(prevId, false);
     setUser(null);
     setProfile(null);
+    setAppLocked(false);
+  }
+
+  async function signOutAllDevices({ includeCurrent = false } = {}) {
+    try {
+      const res = await apiLogoutAll({ includeCurrent });
+      if (includeCurrent) {
+        if (profile?.id) setPinSessionUnlocked(profile.id, false);
+        setUser(null);
+        setProfile(null);
+        setAppLocked(false);
+      }
+      return { data: res, error: null };
+    } catch (error) {
+      return { data: null, error };
+    }
   }
 
   async function updatePassword(newPassword) {
@@ -102,6 +216,20 @@ export function AuthProvider({ children }) {
       const data = await apiUpdatePassword(newPassword);
       setProfile((prev) => (prev ? { ...prev, has_password: true } : prev));
       return { data, error: null };
+    } catch (error) {
+      return { data: null, error };
+    }
+  }
+
+  async function setAppPin(payload) {
+    try {
+      const { profile: updated } = await apiSetAppPin(payload);
+      setProfile(updated);
+      if (updated?.has_app_pin && updated?.id) {
+        setPinSessionUnlocked(updated.id, true);
+      }
+      setAppLocked(false);
+      return { data: updated, error: null };
     } catch (error) {
       return { data: null, error };
     }
@@ -118,10 +246,13 @@ export function AuthProvider({ children }) {
   }
 
   async function deleteAccount() {
+    const prevId = profile?.id;
     try {
       const data = await apiDeleteAccount();
+      if (prevId) setPinSessionUnlocked(prevId, false);
       setUser(null);
       setProfile(null);
+      setAppLocked(false);
       return { data, error: null };
     } catch (error) {
       return { data: null, error };
@@ -132,10 +263,15 @@ export function AuthProvider({ children }) {
     user,
     profile,
     loading,
+    appLocked,
+    lockApp,
+    unlockApp,
+    setAppPin,
     signUp,
     signIn,
     signInWithGoogle,
     signOut,
+    signOutAllDevices,
     updatePassword,
     deleteAccount,
     updateProfile,

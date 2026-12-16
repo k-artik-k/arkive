@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getDaysInMonth, getFirstDayOfMonth, MONTH_ABBR, parseDateTag } from '../utils/dateHelpers';
+import { getMoodOption } from '../utils/preferences';
 import './CalendarGrid.css';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -17,7 +18,9 @@ export default function CalendarGrid({ year, posts = [] }) {
       if (parsed) {
         const key = `${parsed.year}-${parsed.month}-${parsed.day}`;
         if (!map[key]) map[key] = [];
-        map[key].push({ title: post.title || 'Untitled', id: post.id });
+        const moodInfo = getMoodOption(post.mood);
+        const prefix = moodInfo ? `${moodInfo.emoji} ` : '';
+        map[key].push({ title: `${prefix}${post.title || 'Untitled'}`, id: post.id });
       }
     });
     return map;

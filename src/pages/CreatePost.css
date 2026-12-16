@@ -45,7 +45,7 @@
 
 .create-post-meta-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 14px;
   margin-bottom: 14px;
 }
@@ -324,4 +324,95 @@
   .create-post-actions {
     flex-wrap: wrap;
   }
+}
+
+.create-post-template-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.create-post-template-select {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.create-post-save-tpl-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.create-post-template-bar,
+.create-post-draft-banner {
+  width: min(100%, 980px);
+  margin: 0 auto 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.create-post-template-bar input {
+  flex: 1;
+  min-width: 180px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.create-post-template-msg {
+  width: min(100%, 980px);
+  margin: 0 auto 10px;
+  font-size: 12px;
+  color: var(--success);
+}
+
+.create-post-draft-banner-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.create-post-mood-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.create-post-mood-label {
+  font-size: 12px;
+  opacity: 0.72;
+  margin-right: 4px;
+}
+
+.create-post-mood-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 12px;
+  opacity: 0.78;
+  transition: border-color var(--transition), opacity var(--transition), background var(--transition);
+}
+
+.create-post-mood-pill:hover {
+  opacity: 1;
+  border-color: var(--text-muted);
+}
+
+.create-post-mood-pill.active {
+  opacity: 1;
+  border-color: var(--accent);
+  background: var(--accent-dim);
 }

@@ -1,10 +1,10 @@
 # arKive Documentation
 
-Welcome to the documentation for **arKive** — a quiet, private diary and personal knowledge space running on Cloudflare Pages, Workers (Hono), and D1.
+Welcome to the documentation for **arKive** — a quiet, private diary and shared reflection space running on Cloudflare Pages, Workers (Hono), and D1.
 
 ## Contents
 
-- **[User Manual](user-manual.md)** — Complete walkthrough for writing entries, subtitles, dates, vanish mode, locking & recovering posts, tags, spaces, sharing with people, calendar view, searching, profile photos, and range exports/imports.
-- **[How It Works](how-it-works.md)** — Deep dive into arKive's architecture, authentication, client-side encryption & post recovery (`v3` CEK + RSA-OAEP), vanish mode lifecycle, media chunking in D1/R2, and data import deduplication.
+- **[User Manual](user-manual.md)** — Complete walkthrough for writing entries, templates, voice memos, checklists, moods, time-locked letters, vanish mode, locking & recovering posts, customizable reminders, App Lock PIN, shared spaces with roles/reactions/replies/gallery, calendar streaks, search, Trash, and JSON/Markdown/Printable exports.
+- **[How It Works](how-it-works.md)** — Deep dive into arKive's architecture, JWT `token_version` revocation, client-side encryption & post recovery (`v3` CEK + RSA-OAEP), server-side time-lock sealing, media chunking & HTTP Range streaming, soft delete, and import deduplication.
 - **[API Reference](api-reference.md)** — Full REST API specification for `/api/*`.
-- **[Deployment & Operations](deployment.md)** — Local development, D1 migrations, secrets, Cloudflare Pages deployment, and maintenance scripts.
+- **[Deployment & Operations](deployment.md)** — Local development, D1 migrations (`0001`–`0006`), secrets, Cloudflare Pages deployment, and maintenance scripts.

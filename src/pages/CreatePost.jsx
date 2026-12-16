@@ -1,6 +1,12 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { apiCreatePost, apiGetSpaces, apiGetTags } from '../api';
+import {
+  apiCreatePost,
+  apiCreateTemplate,
+  apiGetSpaces,
+  apiGetTags,
+  apiGetTemplates,
+} from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import RichTextEditor from '../components/RichTextEditor';
 import TagPill from '../components/TagPill';
@@ -8,8 +14,14 @@ import PassphraseDialog from '../components/PassphraseDialog';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
 import { lockPostBody } from '../utils/postCrypto';
+import { MOOD_OPTIONS } from '../utils/preferences';
+import { BUILTIN_TEMPLATES } from '../utils/postTemplates';
 import { resolveVanishAt, VANISH_PRESETS } from '../utils/vanishHelpers';
 import './CreatePost.css';
+
+function getDraftStorageKey(userId) {
+  return `arkive_draft:${userId || 'anon'}:new`;
+}
 
 export default function CreatePost() {
   const { user, profile } = useAuth();
@@ -19,11 +31,13 @@ export default function CreatePost() {
   const tagDropdownRef = useRef(null);
   const dateInputRef = useRef(null);
   const vanishInputRef = useRef(null);
+  const unlockInputRef = useRef(null);
   const appliedSpaceRef = useRef('');
 
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [body, setBody] = useState('');
+  const [mood, setMood] = useState('');
   const [selectedTags, setSelectedTags] = useState([]);
   const [allTags, setAllTags] = useState([]);
   const [allSpaces, setAllSpaces] = useState([]);
@@ -32,10 +46,21 @@ export default function CreatePost() {
   const [dateTag, setDateTag] = useState('');
   const [vanishMode, setVanishMode] = useState('off');
   const [vanishCustom, setVanishCustom] = useState('');
+  const [unlockAtInput, setUnlockAtInput] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [passphrase, setPassphrase] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+
+  // Templates
+  const [customTemplates, setCustomTemplates] = useState([]);
+  const [showTemplateInput, setShowTemplateInput] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState('');
+  const [templateMsg, setTemplateMsg] = useState('');
+
+  // Local draft auto-save recovery
+  const [pendingLocalDraft, setPendingLocalDraft] = useState(null);
+  const draftCheckDoneRef = useRef(false);
 
   useEffect(() => {
     if (!user) return;
@@ -43,13 +68,16 @@ export default function CreatePost() {
 
     async function loadMeta() {
       try {
-        const [{ tags = [] }, { owned = [] }] = await Promise.all([
+        const [{ tags = [] }, { owned = [], shared = [] }, { templates = [] }] = await Promise.all([
           apiGetTags(),
           apiGetSpaces(),
+          apiGetTemplates().catch(() => ({ templates: [] })),
         ]);
         if (cancelled) return;
         setAllTags([...tags].sort((a, b) => a.name.localeCompare(b.name)));
-        setAllSpaces(owned);
+        const writableShared = (shared || []).filter((s) => s.my_role === 'contributor');
+        setAllSpaces([...owned, ...writableShared]);
+        setCustomTemplates(templates || []);
       } catch {
         // ignore metadata load error
       }
@@ -60,6 +88,50 @@ export default function CreatePost() {
       cancelled = true;
     };
   }, [user]);
+
+  // Check for previously auto-saved unsaved draft on mount
+  useEffect(() => {
+    if (!user?.id || draftCheckDoneRef.current) return;
+    draftCheckDoneRef.current = true;
+    try {
+      const raw = localStorage.getItem(getDraftStorageKey(user.id));
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && (parsed.title || parsed.subtitle || parsed.body)) {
+        setPendingLocalDraft(parsed);
+      }
+    } catch {
+      // ignore corrupt storage
+    }
+  }, [user?.id]);
+
+  // Auto-save draft changes locally (debounced)
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    const hasContent = Boolean(title.trim() || subtitle.trim() || (body && body !== '<p></p>'));
+    if (!hasContent) return undefined;
+
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          getDraftStorageKey(user.id),
+          JSON.stringify({
+            title,
+            subtitle,
+            body,
+            mood,
+            dateTag,
+            selectedSpaceId,
+            unlockAtInput,
+            savedAt: new Date().toISOString(),
+          })
+        );
+      } catch {
+        // ignore storage quota error
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [user?.id, title, subtitle, body, mood, dateTag, selectedSpaceId, unlockAtInput]);
 
   useEffect(() => {
     if (!selectedSpaceId || allTags.length === 0 || allSpaces.length === 0) return;
@@ -77,8 +149,8 @@ export default function CreatePost() {
 
   useEffect(() => {
     if (!selectedSpaceId || allSpaces.length === 0) return;
-    const stillOwned = allSpaces.some((space) => space.id === selectedSpaceId);
-    if (!stillOwned) {
+    const stillWritable = allSpaces.some((space) => space.id === selectedSpaceId);
+    if (!stillWritable) {
       setSelectedSpaceId('');
     }
   }, [allSpaces, selectedSpaceId]);
@@ -98,6 +170,66 @@ export default function CreatePost() {
     () => allSpaces.find((space) => space.id === selectedSpaceId) || null,
     [allSpaces, selectedSpaceId]
   );
+
+  const allTemplates = useMemo(
+    () => [...BUILTIN_TEMPLATES, ...customTemplates],
+    [customTemplates]
+  );
+
+  function restoreLocalDraft() {
+    if (!pendingLocalDraft) return;
+    setTitle(pendingLocalDraft.title || '');
+    setSubtitle(pendingLocalDraft.subtitle || '');
+    setBody(pendingLocalDraft.body || '');
+    setMood(pendingLocalDraft.mood || '');
+    setDateTag(pendingLocalDraft.dateTag || '');
+    if (pendingLocalDraft.selectedSpaceId) setSelectedSpaceId(pendingLocalDraft.selectedSpaceId);
+    setUnlockAtInput(pendingLocalDraft.unlockAtInput || '');
+    setPendingLocalDraft(null);
+  }
+
+  function discardLocalDraft() {
+    if (user?.id) {
+      try {
+        localStorage.removeItem(getDraftStorageKey(user.id));
+      } catch {
+        // ignore
+      }
+    }
+    setPendingLocalDraft(null);
+  }
+
+  function applyTemplate(templateId) {
+    if (!templateId) return;
+    const tpl = allTemplates.find((t) => t.id === templateId);
+    if (!tpl) return;
+    if (!subtitle.trim() && tpl.subtitle) setSubtitle(tpl.subtitle);
+    if (tpl.mood) setMood(tpl.mood);
+    if (tpl.body) setBody(tpl.body);
+    setTemplateMsg(`Applied "${tpl.name}" template.`);
+  }
+
+  async function handleSaveCustomTemplate(e) {
+    e.preventDefault();
+    const trimmedName = newTemplateName.trim();
+    if (!trimmedName) return;
+    try {
+      const { template } = await apiCreateTemplate({
+        name: trimmedName,
+        subtitle: subtitle.trim(),
+        body: sanitizeHTML(body),
+        mood,
+      });
+      if (template) {
+        setCustomTemplates((prev) => [template, ...prev]);
+        setTemplateMsg(`Saved "${template.name}" to your templates.`);
+      }
+      setNewTemplateName('');
+      setShowTemplateInput(false);
+    } catch (err) {
+      setTemplateMsg(err.message || 'Could not save template.');
+    }
+  }
 
   function toggleTag(tag) {
     setSelectedTags((prev) => {
@@ -139,6 +271,16 @@ export default function CreatePost() {
       }
     }
 
+    let unlockAtIso = null;
+    if (unlockAtInput) {
+      const parsedUnlock = new Date(unlockAtInput);
+      if (Number.isNaN(parsedUnlock.getTime()) || parsedUnlock.getTime() <= Date.now()) {
+        setSaveError('Time-lock unlock date/time must be in the future.');
+        return;
+      }
+      unlockAtIso = parsedUnlock.toISOString();
+    }
+
     setSaving(true);
     setSaveError('');
 
@@ -169,10 +311,14 @@ export default function CreatePost() {
         recovery_key_wrap: recoveryKeyWrap,
         date_tag: dateTag || formatLocalDateTag(diaryDate),
         vanish_at: vanishAt,
+        unlock_at: unlockAtIso,
+        mood: mood || null,
         space_id: selectedSpaceId || null,
         tag_ids: selectedTags.map((tag) => tag.id),
       });
 
+      discardLocalDraft();
+      window.dispatchEvent(new Event('arkive:post-created'));
       navigate(selectedSpaceId ? `/space/${selectedSpaceId}` : '/');
     } catch (error) {
       setSaveError(error?.message || 'Could not save this post.');
@@ -190,7 +336,67 @@ export default function CreatePost() {
         <div>
           <h1 className="create-post-heading">New Post</h1>
         </div>
+        <div className="create-post-template-tools">
+          <select
+            className="create-post-template-select"
+            value=""
+            onChange={(e) => applyTemplate(e.target.value)}
+            aria-label="Apply a template"
+          >
+            <option value="">Use template...</option>
+            {allTemplates.map((tpl) => (
+              <option key={tpl.id} value={tpl.id}>
+                {tpl.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn btn-ghost create-post-save-tpl-btn"
+            onClick={() => setShowTemplateInput((prev) => !prev)}
+          >
+            Save template
+          </button>
+        </div>
       </div>
+
+      {showTemplateInput && (
+        <form className="create-post-template-bar" onSubmit={handleSaveCustomTemplate}>
+          <input
+            type="text"
+            value={newTemplateName}
+            onChange={(e) => setNewTemplateName(e.target.value)}
+            placeholder="Template name (e.g. Sunday Reset)"
+            maxLength={60}
+            autoFocus
+          />
+          <button type="submit" className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12 }}>
+            Save
+          </button>
+          <button type="button" className="btn btn-ghost" style={{ padding: '6px 10px', fontSize: 12 }} onClick={() => setShowTemplateInput(false)}>
+            Cancel
+          </button>
+        </form>
+      )}
+
+      {templateMsg && <p className="create-post-template-msg">{templateMsg}</p>}
+
+      {pendingLocalDraft && (
+        <div className="create-post-draft-banner">
+          <span>
+            Unsaved local draft found from{' '}
+            {pendingLocalDraft.savedAt ? new Date(pendingLocalDraft.savedAt).toLocaleString() : 'earlier'}.
+          </span>
+          <div className="create-post-draft-banner-actions">
+            <button type="button" className="btn btn-primary" style={{ padding: '5px 10px', fontSize: 12 }} onClick={restoreLocalDraft}>
+              Restore draft
+            </button>
+            <button type="button" className="btn btn-ghost" style={{ padding: '5px 10px', fontSize: 12 }} onClick={discardLocalDraft}>
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="create-post-shell">
         <div className="create-post-meta-grid">
@@ -208,13 +414,13 @@ export default function CreatePost() {
               <option value="">Private only</option>
               {allSpaces.map((space) => (
                 <option key={space.id} value={space.id}>
-                  {space.icon} {space.name}
+                  {space.icon} {space.name}{space.my_role === 'contributor' ? ' (Contributor)' : ''}
                 </option>
               ))}
             </select>
             <p className="create-post-meta-hint">
               {selectedSpace
-                ? `Shared in ${selectedSpace.name}.`
+                ? `Posted inside ${selectedSpace.name}.`
                 : 'Private.'}
             </p>
           </div>
@@ -307,6 +513,52 @@ export default function CreatePost() {
               {vanishMode === 'off' ? 'Stays permanently.' : 'Asks confirmation before deleting.'}
             </p>
           </div>
+
+          <div className="create-post-meta-card">
+            <label className="create-post-meta-label" htmlFor="post-unlock">Time-lock (Future Me)</label>
+            <div className="create-post-picker-control">
+              <input
+                ref={unlockInputRef}
+                id="post-unlock"
+                type="datetime-local"
+                className="create-post-date-input create-post-picker-input"
+                value={unlockAtInput}
+                onChange={(e) => {
+                  setUnlockAtInput(e.target.value);
+                  setSaveError('');
+                }}
+              />
+              {unlockAtInput && (
+                <button
+                  type="button"
+                  className="create-post-picker-clear"
+                  onClick={() => setUnlockAtInput('')}
+                  aria-label="Clear time-lock"
+                  title="Clear time-lock"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              )}
+              <button
+                type="button"
+                className="create-post-picker-btn"
+                onClick={() => openPicker(unlockInputRef)}
+                aria-label="Choose unlock time"
+                title="Choose unlock time"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </button>
+            </div>
+            <p className="create-post-meta-hint">
+              {unlockAtInput ? 'Sealed until unlock date.' : 'Open immediately.'}
+            </p>
+          </div>
         </div>
 
         {selectedSpace && (
@@ -371,6 +623,21 @@ export default function CreatePost() {
             value={subtitle}
             onChange={(e) => setSubtitle(e.target.value)}
           />
+        </div>
+
+        <div className="create-post-mood-row" role="group" aria-label="Mood check-in">
+          <span className="create-post-mood-label">Mood:</span>
+          {MOOD_OPTIONS.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              className={`create-post-mood-pill ${mood === m.value ? 'active' : ''}`}
+              onClick={() => setMood((prev) => (prev === m.value ? '' : m.value))}
+            >
+              <span>{m.emoji}</span>
+              <span>{m.label}</span>
+            </button>
+          ))}
         </div>
 
         {selectedTags.length > 0 && (

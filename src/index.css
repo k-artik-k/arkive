@@ -275,3 +275,81 @@ input::placeholder, textarea::placeholder {
     --header-height: 62px;
   }
 }
+
+/* OLED Pitch-Black Theme */
+html[data-theme="oled"] {
+  --bg: #000000;
+  --bg-surface: #070707;
+  --bg-elevated: #111111;
+  --bg-hover: #181818;
+  --border: #2a2d30;
+  --border-light: #242628;
+}
+
+/* Reading Customization */
+html[data-reading-font="serif"] .read-post-body,
+html[data-reading-font="serif"] .rich-editor-content {
+  font-family: Georgia, Cambria, 'Times New Roman', Times, serif;
+}
+
+html[data-reading-font="mono"] .read-post-body,
+html[data-reading-font="mono"] .rich-editor-content {
+  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Menlo, monospace;
+  font-size: 13.5px;
+}
+
+html[data-reading-width="wide"] {
+  --page-reading-max: 1120px;
+}
+
+/* Shared Interactive Checklists & Inline Audio Styling */
+ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+  margin: 8px 0;
+}
+
+ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+ul[data-type="taskList"] li > label {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  user-select: none;
+}
+
+ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+ul[data-type="taskList"] li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+ul[data-type="taskList"] li > div p {
+  margin: 0;
+}
+
+.read-post-body audio,
+.rich-editor-content audio {
+  width: 100%;
+  max-width: 460px;
+  height: 40px;
+  margin: 10px 0;
+  border-radius: 8px;
+}

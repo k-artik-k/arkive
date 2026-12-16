@@ -1,6 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiCreateSpace, apiDeleteSpace, apiGetSpaces, apiGetTags, apiUpdateSpace } from '../api';
+import {
+  apiCreateSpace,
+  apiDeleteSpace,
+  apiGetSpaces,
+  apiGetTags,
+  apiRegenerateSpaceLink,
+  apiUpdateSpace,
+  apiUpdateSpacePreferences,
+} from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import SettingsItemMenu from './SettingsItemMenu';
@@ -12,6 +20,7 @@ export default function SpaceManager() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [spaces, setSpaces] = useState([]);
+  const [sharedSpaces, setSharedSpaces] = useState([]);
   const [tags, setTags] = useState([]);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState(DEFAULT_SPACE_ICON);
@@ -22,10 +31,12 @@ export default function SpaceManager() {
 
   const fetchSpaces = useCallback(async () => {
     try {
-      const { owned = [] } = await apiGetSpaces();
+      const { owned = [], shared = [] } = await apiGetSpaces();
       setSpaces(owned);
+      setSharedSpaces(shared);
     } catch {
       setSpaces([]);
+      setSharedSpaces([]);
     }
   }, []);
 
@@ -94,6 +105,27 @@ export default function SpaceManager() {
     }
   }
 
+  async function handleRegenerateLink(id) {
+    try {
+      await apiRegenerateSpaceLink(id);
+      setFeedback({ type: 'success', text: 'Invite link regenerated.' });
+      await fetchSpaces();
+    } catch (error) {
+      setFeedback({ type: 'error', text: error.message || 'Could not regenerate link.' });
+    }
+  }
+
+  async function handleUnhideShared(spaceId) {
+    try {
+      await apiUpdateSpacePreferences(spaceId, { hidden: false });
+      setFeedback({ type: 'success', text: 'Space restored to sidebar.' });
+      await fetchSpaces();
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+    } catch (error) {
+      setFeedback({ type: 'error', text: error.message || 'Could not unhide space.' });
+    }
+  }
+
   function startEdit(space) {
     setEditingId(space.id);
     setName(space.name);
@@ -111,6 +143,8 @@ export default function SpaceManager() {
       setFeedback({ type: 'error', text: 'Could not copy link.' });
     }
   }
+
+  const hiddenShared = sharedSpaces.filter((s) => s.hidden);
 
   return (
     <div className="settings-tool">
@@ -208,6 +242,7 @@ export default function SpaceManager() {
                 items={[
                   { label: 'Open', onSelect: () => navigate(`/space/${space.id}`) },
                   { label: 'Copy link', onSelect: () => copyShareLink(space) },
+                  { label: 'Regenerate link', onSelect: () => handleRegenerateLink(space.id) },
                   { label: 'Edit', onSelect: () => startEdit(space) },
                   { label: 'Delete', danger: true, onSelect: () => handleDelete(space.id) },
                 ]}
@@ -218,6 +253,24 @@ export default function SpaceManager() {
 
         {spaces.length === 0 && <p className="settings-tool-empty">No spaces yet.</p>}
       </div>
+
+      {hiddenShared.length > 0 && (
+        <div className="settings-tool-list" style={{ marginTop: 24 }}>
+          <div className="settings-tool-label" style={{ marginBottom: 8 }}>Hidden Shared Spaces</div>
+          {hiddenShared.map((space) => (
+            <div key={space.id} className="settings-tool-item">
+              <div className="settings-tool-main">
+                <span className="settings-tool-name">{space.icon} {space.name}</span>
+              </div>
+              <div className="settings-tool-item-actions">
+                <button type="button" className="settings-tool-link" onClick={() => handleUnhideShared(space.id)}>
+                  Unhide
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

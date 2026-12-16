@@ -55,3 +55,134 @@
     padding: 36px 20px;
   }
 }
+
+.home-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.home-quick-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  font-size: 13.5px;
+}
+
+.home-quick-mood,
+.home-mood-select {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: var(--radius-pill);
+}
+
+.home-quick-submit {
+  padding: 6px 14px;
+  font-size: 12px;
+}
+
+.home-select-toggle {
+  margin-left: auto;
+}
+
+.home-otd-card {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+
+.home-otd-header {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  opacity: 0.85;
+  margin-bottom: 8px;
+}
+
+.home-otd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.home-otd-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.home-otd-item:hover {
+  background: var(--bg-hover);
+}
+
+.home-otd-year {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  min-width: 38px;
+}
+
+.home-otd-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+
+.home-bulk-count {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.home-bulk-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.home-bulk-group select {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.home-bulk-bar .btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .home-quick-bar {
+    flex-wrap: wrap;
+  }
+
+  .home-quick-input {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+}

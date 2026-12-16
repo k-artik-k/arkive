@@ -8,12 +8,23 @@ import PostActionsMenu from './PostActionsMenu';
 import PostOrganizerDialog from './PostOrganizerDialog';
 import { stripHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
+import { getMoodOption } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
 import { getPostShareUrl } from '../utils/appLinks';
 import { formatVanishBadge } from '../utils/vanishHelpers';
 import './PostCard.css';
 
-export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagClick }) {
+export default function PostCard({
+  post,
+  tags = [],
+  onDeleted,
+  onUpdated,
+  onTagClick,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
+  showAuthor = false,
+}) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [currentPost, setCurrentPost] = useState(post);
@@ -76,15 +87,37 @@ export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagC
   }
 
   const vanishLabel = formatVanishBadge(currentPost.vanish_at);
+  const moodOption = getMoodOption(currentPost.mood);
   const parsedDate = parseDateTag(currentPost.date_tag);
   const dateLabel = parsedDate
     ? formatDate(new Date(parsedDate.year, parsedDate.month, parsedDate.day))
     : '';
 
+  function handleCardClick() {
+    if (selectable) {
+      onToggleSelect?.(currentPost.id);
+      return;
+    }
+    navigate(`/post/${currentPost.id}`);
+  }
+
   return (
     <>
-      <div className="post-card" onClick={() => navigate(`/post/${currentPost.id}`)}>
+      <div
+        className={`post-card ${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''}`}
+        onClick={handleCardClick}
+      >
         <div className="post-card-header-row">
+          {selectable && (
+            <input
+              type="checkbox"
+              className="post-card-select-cb"
+              checked={selected}
+              onChange={() => onToggleSelect?.(currentPost.id)}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Select ${currentPost.title || 'entry'}`}
+            />
+          )}
           <div className="post-card-title-wrap">
             <h3 className="post-card-title">{currentPost.title || 'Untitled'}</h3>
             {currentPost.is_pinned && (
@@ -97,6 +130,11 @@ export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagC
               </span>
             )}
             {currentPost.is_draft && <span className="post-card-draft">Draft</span>}
+            {currentPost.is_time_locked && (
+              <span className="post-card-timelock" title={`Unlocks on ${formatDate(currentPost.unlock_at)}`}>
+                ⏳ Sealed
+              </span>
+            )}
             {currentPost.passphrase_hash && (
               <span className="post-card-lock" title="Locked">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -106,28 +144,40 @@ export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagC
               </span>
             )}
           </div>
-          <PostActionsMenu
-            postId={currentPost.id}
-            shareUrl={getPostShareUrl(currentPost)}
-            canManage={canManage}
-            isDraft={currentPost.is_draft}
-            isPinned={currentPost.is_pinned}
-            onEdit={() => navigate(`/post/${currentPost.id}?edit=1`)}
-            onOrganize={() => setShowOrganizer(true)}
-            onDuplicate={handleDuplicate}
-            onTogglePin={handleTogglePin}
-            onToggleDraft={handleToggleDraft}
-            onDelete={() => setShowDelete(true)}
-          />
+          {!selectable && (
+            <PostActionsMenu
+              postId={currentPost.id}
+              shareUrl={getPostShareUrl(currentPost)}
+              canManage={canManage}
+              isDraft={currentPost.is_draft}
+              isPinned={currentPost.is_pinned}
+              onEdit={() => navigate(`/post/${currentPost.id}?edit=1`)}
+              onOrganize={() => setShowOrganizer(true)}
+              onDuplicate={handleDuplicate}
+              onTogglePin={handleTogglePin}
+              onToggleDraft={handleToggleDraft}
+              onDelete={() => setShowDelete(true)}
+            />
+          )}
         </div>
-        {currentPost.subtitle && <div className="post-card-subtitle">{currentPost.subtitle}</div>}
-        {currentPost.body && !currentPost.passphrase_hash && (
-          <div className="post-card-body">{stripHTML(currentPost.body)}</div>
+        {!currentPost.is_time_locked && currentPost.subtitle && (
+          <div className="post-card-subtitle">{currentPost.subtitle}</div>
         )}
-        {currentPost.passphrase_hash && (
+        {currentPost.is_time_locked ? (
+          <div className="post-card-body" style={{ fontStyle: 'italic' }}>
+            Time-locked letter — unlocks on {formatDate(currentPost.unlock_at)}
+          </div>
+        ) : currentPost.passphrase_hash ? (
           <div className="post-card-body" style={{ fontStyle: 'italic' }}>This post is locked</div>
-        )}
+        ) : currentPost.body ? (
+          <div className="post-card-body">{stripHTML(currentPost.body)}</div>
+        ) : null}
         <div className="post-card-footer">
+          {moodOption && (
+            <span className="post-card-mood" title={`Mood: ${moodOption.label}`}>
+              {moodOption.emoji} {moodOption.label}
+            </span>
+          )}
           {currentTags.map((tag) => (
             <TagPill
               key={tag.id}
@@ -149,6 +199,11 @@ export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagC
               {currentPost.spaces.icon} {currentPost.spaces.name}
             </span>
           )}
+          {showAuthor && currentPost.author && (
+            <span className="post-card-author">
+              by @{currentPost.author.username}
+            </span>
+          )}
           {vanishLabel && (
             <span className="post-card-vanish">{vanishLabel}</span>
           )}
@@ -167,11 +222,11 @@ export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagC
       )}
       {showDelete && (
         <ConfirmDialog
-          title="Delete Post"
-          message="Are you sure you want to delete this post? This action cannot be undone."
+          title="Move to Trash"
+          message="Move this post to Trash? You can restore it from Trash within 30 days."
           onConfirm={handleDelete}
           onCancel={() => setShowDelete(false)}
-          confirmText="Delete"
+          confirmText="Move to Trash"
           danger
         />
       )}

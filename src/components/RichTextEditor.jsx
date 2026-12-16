@@ -1,13 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Node, mergeAttributes } from '@tiptap/core';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
-import Underline from '@tiptap/extension-underline';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
 import Placeholder from '@tiptap/extension-placeholder';
-import { apiUploadImage } from '../api';
+import { apiGetLinkCandidates, apiUploadMedia } from '../api';
 import './RichTextEditor.css';
 
-const ALLOWED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+const ALLOWED_AUDIO_TYPES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/wav',
+]);
+
+const AudioNode = Node.create({
+  name: 'audio',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      src: { default: null },
+      controls: { default: '' },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'audio[src]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['audio', mergeAttributes({ controls: '' }, HTMLAttributes)];
+  },
+});
+
+function formatDuration(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export default function RichTextEditor({
   content,
@@ -17,19 +53,105 @@ export default function RichTextEditor({
   const [uploadError, setUploadError] = useState('');
   const [uploading, setUploading] = useState(false);
 
+  // Voice recording state
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const chunksRef = useRef([]);
+  const recordTimerRef = useRef(null);
+
+  // Link popover state
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+
+  // Entry wikilink picker state
+  const [entryPickerOpen, setEntryPickerOpen] = useState(false);
+  const [entryQuery, setEntryQuery] = useState('');
+  const [entryResults, setEntryResults] = useState([]);
+  const [searchingEntries, setSearchingEntries] = useState(false);
+
+  const editorRef = useRef(null);
+
+  async function uploadAndInsertMedia(file) {
+    const activeEditor = editorRef.current;
+    if (!file || !activeEditor) return;
+
+    const mime = (file.type || '').split(';')[0].trim().toLowerCase();
+    const isImg = ALLOWED_IMAGE_TYPES.has(mime);
+    const isAudio = ALLOWED_AUDIO_TYPES.has(mime);
+
+    if (!isImg && !isAudio) {
+      setUploadError('Only PNG, JPEG, WebP, GIF, AVIF images and WebM/MP3/M4A/OGG/WAV audio are supported.');
+      return;
+    }
+
+    setUploadError('');
+    setUploading(true);
+    try {
+      const { url } = await apiUploadMedia(file);
+      if (isImg) {
+        activeEditor.chain().focus().setImage({ src: url }).run();
+      } else {
+        activeEditor.chain().focus().insertContent({ type: 'audio', attrs: { src: url } }).run();
+      }
+    } catch (err) {
+      setUploadError(err.message || 'Media upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
   const editor = useEditor({
     extensions: [
-      StarterKit,
-      Underline,
+      StarterKit.configure({
+        link: {
+          openOnClick: false,
+          autolink: true,
+          HTMLAttributes: { rel: 'noopener noreferrer' },
+        },
+        underline: {},
+      }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
       Image.configure({ inline: false, allowBase64: true }),
+      AudioNode,
       Placeholder.configure({ placeholder }),
     ],
     content: content || '',
     onUpdate: ({ editor: currentEditor }) => {
       onChange(currentEditor.getHTML());
     },
+    editorProps: {
+      handlePaste(_view, event) {
+        const files = [...(event.clipboardData?.files || [])];
+        const mediaFiles = files.filter((f) => {
+          const mime = (f.type || '').split(';')[0].trim().toLowerCase();
+          return ALLOWED_IMAGE_TYPES.has(mime) || ALLOWED_AUDIO_TYPES.has(mime);
+        });
+        if (mediaFiles.length === 0) return false;
+        event.preventDefault();
+        mediaFiles.forEach((f) => uploadAndInsertMedia(f));
+        return true;
+      },
+      handleDrop(_view, event) {
+        const files = [...(event.dataTransfer?.files || [])];
+        const mediaFiles = files.filter((f) => {
+          const mime = (f.type || '').split(';')[0].trim().toLowerCase();
+          return ALLOWED_IMAGE_TYPES.has(mime) || ALLOWED_AUDIO_TYPES.has(mime);
+        });
+        if (mediaFiles.length === 0) return false;
+        event.preventDefault();
+        mediaFiles.forEach((f) => uploadAndInsertMedia(f));
+        return true;
+      },
+    },
     editable: true,
   });
+
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
 
   useEffect(() => {
     if (!editor) return;
@@ -39,33 +161,170 @@ export default function RichTextEditor({
     }
   }, [content, editor]);
 
-  async function handleImageUpload(e) {
+  // Clean up mic stream on unmount
+  useEffect(() => {
+    return () => {
+      clearInterval(recordTimerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  // Load entry link candidates when picker opens or query changes
+  useEffect(() => {
+    if (!entryPickerOpen) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearchingEntries(true);
+      try {
+        const res = await apiGetLinkCandidates(entryQuery);
+        if (!cancelled) setEntryResults(res.posts || []);
+      } catch {
+        if (!cancelled) setEntryResults([]);
+      } finally {
+        if (!cancelled) setSearchingEntries(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [entryPickerOpen, entryQuery]);
+
+  async function handleFileInputChange(e) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !editor) return;
+    if (file) await uploadAndInsertMedia(file);
+  }
 
+  async function startVoiceRecording() {
     setUploadError('');
-    if (!ALLOWED_TYPES.has(file.type)) {
-      setUploadError('Only PNG, JPEG, WebP, GIF, and AVIF images are allowed.');
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setUploadError('Voice recording is not supported in this browser. Upload an audio file instead.');
       return;
     }
 
-    setUploading(true);
     try {
-      const { url } = await apiUploadImage(file);
-      editor.chain().focus().setImage({ src: url }).run();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+
+      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+      const chosenType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+      const recorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
+
+      chunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        clearInterval(recordTimerRef.current);
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        setRecording(false);
+        setRecordSeconds(0);
+
+        const rawType = (recorder.mimeType || chosenType || 'audio/webm').split(';')[0];
+        const blob = new Blob(chunksRef.current, { type: rawType });
+        chunksRef.current = [];
+        if (blob.size < 256) return;
+
+        const ext = rawType.includes('mp4') ? 'm4a' : rawType.includes('ogg') ? 'ogg' : 'webm';
+        const file = new File([blob], `voice-memo-${Date.now()}.${ext}`, { type: rawType });
+        await uploadAndInsertMedia(file);
+      };
+
+      recorderRef.current = recorder;
+      recorder.start(250);
+      setRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
     } catch (err) {
-      setUploadError(err.message || 'Image upload failed.');
-    } finally {
-      setUploading(false);
+      setUploadError(
+        err?.name === 'NotAllowedError'
+          ? 'Microphone access was denied. Enable mic permission in browser settings to record voice memos.'
+          : err?.message || 'Could not start voice recording.'
+      );
     }
+  }
+
+  function stopVoiceRecording() {
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+  }
+
+  function openLinkEditor() {
+    if (!editor) return;
+    setEntryPickerOpen(false);
+    const currentHref = editor.getAttributes('link')?.href || '';
+    setLinkUrl(currentHref);
+    setLinkOpen((prev) => !prev);
+  }
+
+  function applyLink(e) {
+    e.preventDefault();
+    if (!editor) return;
+    const trimmed = linkUrl.trim();
+    if (!trimmed) {
+      editor.chain().focus().unsetLink().run();
+      setLinkOpen(false);
+      return;
+    }
+    const href = /^(https?:\/\/|\/|mailto:)/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+    setLinkOpen(false);
+  }
+
+  function insertEntryLink(entry) {
+    if (!editor || !entry) return;
+    const href = `/post/${entry.id}`;
+    editor
+      .chain()
+      .focus()
+      .insertContent(`<a href="${href}">[[${entry.title || 'Untitled'}]]</a> `)
+      .run();
+    setEntryPickerOpen(false);
+    setEntryQuery('');
   }
 
   if (!editor) return null;
 
+  const plainText = editor.getText().trim();
+  const wordCount = plainText ? plainText.split(/\s+/).length : 0;
+  const charCount = plainText.length;
+
   return (
     <div className="rich-editor-wrapper">
       <div className="rich-editor-toolbar">
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().undo().run()}
+          disabled={!editor.can().undo()}
+          title="Undo"
+        >
+          ↺
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().redo().run()}
+          disabled={!editor.can().redo()}
+          title="Redo"
+        >
+          ↻
+        </button>
+
+        <div className="toolbar-separator" />
+
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBold().run()}
@@ -141,27 +400,183 @@ export default function RichTextEditor({
         </button>
         <button
           type="button"
+          onClick={() => editor.chain().focus().toggleOrderedList().run()}
+          className={editor.isActive('orderedList') ? 'active' : ''}
+          title="Numbered list"
+          style={{ fontSize: 11, fontWeight: 700 }}
+        >
+          1.
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleTaskList().run()}
+          className={editor.isActive('taskList') ? 'active' : ''}
+          title="Interactive checklist"
+        >
+          ☑
+        </button>
+        <button
+          type="button"
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
           className={editor.isActive('blockquote') ? 'active' : ''}
           title="Blockquote"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M10 7L8 11H11V17H5V11L7 7H10ZM18 7L16 11H19V17H13V11L15 7H18Z" /></svg>
         </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+          className={editor.isActive('codeBlock') ? 'active' : ''}
+          title="Code block"
+          style={{ fontSize: 11, fontFamily: 'monospace', fontWeight: 700 }}
+        >
+          {'</>'}
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().setHorizontalRule().run()}
+          title="Divider line"
+        >
+          ―
+        </button>
 
         <div className="toolbar-separator" />
 
-        <button type="button" className="image-upload-btn" title={uploading ? 'Uploading...' : 'Add image'} disabled={uploading}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
-          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" onChange={handleImageUpload} disabled={uploading} />
+        <button
+          type="button"
+          onClick={openLinkEditor}
+          className={editor.isActive('link') || linkOpen ? 'active' : ''}
+          title="Insert link"
+        >
+          🔗
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setLinkOpen(false);
+            setEntryPickerOpen((prev) => !prev);
+          }}
+          className={entryPickerOpen ? 'active' : ''}
+          title="Link another diary entry [[Title]]"
+          style={{ fontSize: 11, fontWeight: 700 }}
+        >
+          [[]]
+        </button>
+        <button
+          type="button"
+          className="image-upload-btn"
+          title={uploading ? 'Uploading...' : 'Upload image or audio'}
+          disabled={uploading}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/avif,audio/*"
+            onChange={handleFileInputChange}
+            disabled={uploading}
+          />
+        </button>
+
+        {!recording ? (
+          <button
+            type="button"
+            onClick={startVoiceRecording}
+            disabled={uploading}
+            title="Record voice memo"
+          >
+            🎙️
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={stopVoiceRecording}
+            className="voice-rec-btn"
+            title="Stop recording voice memo"
+          >
+            ● {formatDuration(recordSeconds)} Stop
+          </button>
+        )}
       </div>
+
+      {linkOpen && (
+        <form className="rich-editor-popover" onSubmit={applyLink}>
+          <input
+            type="text"
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            placeholder="https://example.com (leave empty to remove link)"
+            autoFocus
+          />
+          <button type="submit" className="btn-primary" style={{ padding: '4px 10px', fontSize: 12 }}>
+            Apply
+          </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            style={{ padding: '4px 8px', fontSize: 12 }}
+            onClick={() => setLinkOpen(false)}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
+      {entryPickerOpen && (
+        <div className="rich-editor-entry-picker">
+          <div className="rich-editor-popover" style={{ borderBottom: 'none', paddingBottom: 4 }}>
+            <input
+              type="text"
+              value={entryQuery}
+              onChange={(e) => setEntryQuery(e.target.value)}
+              placeholder="Search entries to link..."
+              autoFocus
+            />
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ padding: '4px 8px', fontSize: 12 }}
+              onClick={() => setEntryPickerOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+          <div className="rich-entry-picker-list">
+            {searchingEntries && <div className="rich-entry-picker-empty">Searching...</div>}
+            {!searchingEntries && entryResults.length === 0 && (
+              <div className="rich-entry-picker-empty">No matching entries found</div>
+            )}
+            {entryResults.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className="rich-entry-picker-item"
+                onClick={() => insertEntryLink(entry)}
+              >
+                <span className="rich-entry-picker-title">{entry.title || 'Untitled'}</span>
+                <span className="rich-entry-picker-date">
+                  {entry.date_tag || (entry.created_at || '').slice(0, 10)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {uploadError && (
         <div style={{ color: 'var(--danger)', fontSize: 12, padding: '6px 12px', borderBottom: '1px solid var(--border)' }}>
           {uploadError}
         </div>
       )}
+
       <div className="rich-editor-content">
         <EditorContent editor={editor} />
+      </div>
+
+      <div className="rich-editor-footer">
+        <span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span>
+        <span>·</span>
+        <span>{charCount} chars</span>
+        {uploading && <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>Uploading media...</span>}
       </div>
     </div>
   );

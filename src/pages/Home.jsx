@@ -1,23 +1,54 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { apiGetPinnedPosts, apiGetPosts } from '../api';
+import { Link } from 'react-router-dom';
+import {
+  apiBulkPosts,
+  apiCreatePost,
+  apiGetOnThisDayPosts,
+  apiGetPinnedPosts,
+  apiGetPosts,
+  apiGetSpaces,
+  apiGetTags,
+} from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
 import TagPill from '../components/TagPill';
+import ConfirmDialog from '../components/ConfirmDialog';
 import ErrorPage from './ErrorPage';
+import { formatLocalDateTag } from '../utils/dateHelpers';
+import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
+import { sanitizeHTML, sanitizeText } from '../utils/sanitize';
 import './Home.css';
 
-export default function Home({ searchQuery = '' }) {
+export default function Home({ searchQuery = '', initialTagId = '' }) {
   const { user } = useAuth();
   const [posts, setPosts] = useState([]);
   const [pinnedPosts, setPinnedPosts] = useState([]);
+  const [onThisDayPosts, setOnThisDayPosts] = useState([]);
+  const [allTags, setAllTags] = useState([]);
+  const [allSpaces, setAllSpaces] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const [draftsOnly, setDraftsOnly] = useState(false);
+  const [scope, setScope] = useState('mine'); // 'mine' | 'all'
+  const [selectedMood, setSelectedMood] = useState('');
   const [selectedTag, setSelectedTag] = useState(null);
+
+  // Quick thought bar
+  const [quickText, setQuickText] = useState('');
+  const [quickMood, setQuickMood] = useState('');
+  const [quickSaving, setQuickSaving] = useState(false);
+
+  // Bulk select state
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [bulkSpaceId, setBulkSpaceId] = useState('');
+  const [bulkTagId, setBulkTagId] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmBulkTrash, setConfirmBulkTrash] = useState(false);
 
   const loadingRef = useRef(null);
   const pageRef = useRef(0);
@@ -25,11 +56,51 @@ export default function Home({ searchQuery = '' }) {
   const loadingMoreRef = useRef(false);
   const queryKeyRef = useRef('');
 
-  const activeTagId = selectedTag?.id || '';
+  const activeTagId = selectedTag?.id || initialTagId || '';
+  const isFiltering = Boolean(searchQuery || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
+
+  // Load tags, writable spaces, and On This Day memories
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    const now = new Date();
+    const monthDay = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const year = String(now.getFullYear());
+
+    Promise.all([
+      apiGetTags().catch(() => ({ tags: [] })),
+      apiGetSpaces().catch(() => ({ owned: [], shared: [] })),
+      apiGetOnThisDayPosts({ monthDay, year }).catch(() => ({ posts: [] })),
+    ]).then(([tagRes, spaceRes, otdRes]) => {
+      if (cancelled) return;
+      const tags = tagRes.tags || [];
+      setAllTags([...tags].sort((a, b) => a.name.localeCompare(b.name)));
+      const writable = [...(spaceRes.owned || []), ...(spaceRes.shared || []).filter((s) => s.my_role === 'contributor')];
+      setAllSpaces(writable);
+      setOnThisDayPosts(otdRes.posts || []);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  // Sync URL ?tag=... parameter to selectedTag chip
+  useEffect(() => {
+    if (!initialTagId) {
+      setSelectedTag(null);
+      return;
+    }
+    const found = allTags.find((t) => t.id === initialTagId);
+    if (found) {
+      setSelectedTag(found);
+    }
+  }, [initialTagId, allTags]);
 
   const loadInitial = useCallback(async () => {
     if (!user) return;
-    const key = `${user.id}:${searchQuery}:${activeTagId}:${draftsOnly}`;
+    const excludePinned = !isFiltering;
+    const key = `${user.id}:${searchQuery}:${activeTagId}:${draftsOnly}:${selectedMood}:${scope}:${excludePinned}`;
     queryKeyRef.current = key;
     pageRef.current = 0;
     hasMoreRef.current = false;
@@ -45,13 +116,28 @@ export default function Home({ searchQuery = '' }) {
     try {
       const [{ posts: postData = [], hasMore: more = false }, { posts: pinnedData = [] }] =
         await Promise.all([
-          apiGetPosts({ page: 0, search: searchQuery, tag: activeTagId, drafts: draftsOnly }),
-          apiGetPinnedPosts({ search: searchQuery, tag: activeTagId, drafts: draftsOnly }),
+          apiGetPosts({
+            page: 0,
+            search: searchQuery,
+            tag: activeTagId,
+            drafts: draftsOnly,
+            mood: selectedMood,
+            scope,
+            excludePinned,
+          }),
+          scope === 'mine'
+            ? apiGetPinnedPosts({
+                search: searchQuery,
+                tag: activeTagId,
+                drafts: draftsOnly,
+                mood: selectedMood,
+              })
+            : Promise.resolve({ posts: [] }),
         ]);
 
       if (queryKeyRef.current !== key) return;
       setPosts(postData);
-      setPinnedPosts(sortPostsByCreatedAt(pinnedData));
+      setPinnedPosts(isFiltering ? [] : sortPostsByCreatedAt(pinnedData));
       hasMoreRef.current = more;
       setHasMore(more);
     } catch (err) {
@@ -64,23 +150,24 @@ export default function Home({ searchQuery = '' }) {
         setLoading(false);
       }
     }
-  }, [user, searchQuery, activeTagId, draftsOnly]);
+  }, [user, searchQuery, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
 
   useEffect(() => {
     loadInitial();
   }, [loadInitial]);
 
   useEffect(() => {
-    function handleVanishRefresh() {
+    function handleRefresh() {
       loadInitial();
     }
-    window.addEventListener('arkive:posts-refresh', handleVanishRefresh);
-    return () => window.removeEventListener('arkive:posts-refresh', handleVanishRefresh);
+    window.addEventListener('arkive:posts-refresh', handleRefresh);
+    return () => window.removeEventListener('arkive:posts-refresh', handleRefresh);
   }, [loadInitial]);
 
   const loadMorePosts = useCallback(async () => {
     if (!user || !hasMoreRef.current || loadingMoreRef.current) return;
 
+    const excludePinned = !isFiltering;
     const key = queryKeyRef.current;
     const nextPage = pageRef.current + 1;
     loadingMoreRef.current = true;
@@ -92,6 +179,9 @@ export default function Home({ searchQuery = '' }) {
         search: searchQuery,
         tag: activeTagId,
         drafts: draftsOnly,
+        mood: selectedMood,
+        scope,
+        excludePinned,
       });
 
       if (queryKeyRef.current !== key) return;
@@ -113,7 +203,7 @@ export default function Home({ searchQuery = '' }) {
         setLoadingMore(false);
       }
     }
-  }, [user, searchQuery, activeTagId, draftsOnly]);
+  }, [user, searchQuery, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
 
   useEffect(() => {
     const sentinel = loadingRef.current;
@@ -148,16 +238,81 @@ export default function Home({ searchQuery = '' }) {
       post_tags: updatedTags.map((tag) => ({ tag_id: tag.id, tags: tag })),
     };
 
-    setPosts((prev) => prev.map((post) => (post.id === updatedPost.id ? nextPost : post)));
+    if (!isFiltering && updatedPost.is_pinned) {
+      setPosts((prev) => prev.filter((post) => post.id !== updatedPost.id));
+    } else {
+      setPosts((prev) => {
+        const exists = prev.some((p) => p.id === updatedPost.id);
+        if (!exists) return [nextPost, ...prev];
+        return prev.map((post) => (post.id === updatedPost.id ? nextPost : post));
+      });
+    }
 
     setPinnedPosts((prev) => {
       const others = prev.filter((post) => post.id !== updatedPost.id);
-      return updatedPost.is_pinned ? sortPostsByCreatedAt([nextPost, ...others]) : others;
+      return updatedPost.is_pinned && !isFiltering ? sortPostsByCreatedAt([nextPost, ...others]) : others;
     });
   }
 
   function handleTagClick(tag) {
     setSelectedTag((prev) => (prev?.id === tag.id ? null : tag));
+  }
+
+  async function handleQuickThoughtSubmit(e) {
+    e.preventDefault();
+    const trimmed = quickText.trim();
+    if (!trimmed) return;
+
+    setQuickSaving(true);
+    try {
+      const firstLine = trimmed.split(/\r?\n/)[0].slice(0, 72);
+      const htmlBody = sanitizeHTML(`<p>${sanitizeText(trimmed)}</p>`);
+      const { post: created } = await apiCreatePost({
+        title: firstLine,
+        subtitle: '',
+        body: htmlBody,
+        is_markdown: false,
+        is_draft: false,
+        date_tag: formatLocalDateTag(new Date()),
+        mood: quickMood || null,
+      });
+      if (created) {
+        setPosts((prev) => [created, ...prev]);
+        setQuickText('');
+        setQuickMood('');
+        window.dispatchEvent(new Event('arkive:post-created'));
+      }
+    } catch (err) {
+      setError(err.message || 'Could not save quick thought.');
+    } finally {
+      setQuickSaving(false);
+    }
+  }
+
+  function toggleSelectId(postId) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId);
+      else next.add(postId);
+      return next;
+    });
+  }
+
+  async function runBulkAction(action, extra = {}) {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await apiBulkPosts({ post_ids: ids, action, ...extra });
+      setSelectedIds(new Set());
+      setSelectMode(false);
+      setConfirmBulkTrash(false);
+      await loadInitial();
+    } catch (err) {
+      setError(err.message || 'Bulk action failed.');
+    } finally {
+      setBulkBusy(false);
+    }
   }
 
   if (error) {
@@ -176,18 +331,49 @@ export default function Home({ searchQuery = '' }) {
     <div className="feed-filters">
       <button
         type="button"
-        className={`feed-filter-btn ${!draftsOnly ? 'active' : ''}`}
-        onClick={() => setDraftsOnly(false)}
+        className={`feed-filter-btn ${!draftsOnly && scope === 'mine' ? 'active' : ''}`}
+        onClick={() => {
+          setDraftsOnly(false);
+          setScope('mine');
+        }}
       >
-        All
+        My Entries
+      </button>
+      <button
+        type="button"
+        className={`feed-filter-btn ${!draftsOnly && scope === 'all' ? 'active' : ''}`}
+        onClick={() => {
+          setDraftsOnly(false);
+          setScope('all');
+        }}
+      >
+        All (incl. Shared)
       </button>
       <button
         type="button"
         className={`feed-filter-btn ${draftsOnly ? 'active' : ''}`}
-        onClick={() => setDraftsOnly(true)}
+        onClick={() => {
+          setDraftsOnly(true);
+          setScope('mine');
+        }}
       >
         Drafts
       </button>
+
+      <select
+        className="home-mood-select"
+        value={selectedMood}
+        onChange={(e) => setSelectedMood(e.target.value)}
+        aria-label="Filter by mood"
+      >
+        <option value="">All moods</option>
+        {MOOD_OPTIONS.map((m) => (
+          <option key={m.value} value={m.value}>
+            {m.emoji} {m.label}
+          </option>
+        ))}
+      </select>
+
       {selectedTag && (
         <div className="feed-filter-tag">
           <TagPill
@@ -198,15 +384,151 @@ export default function Home({ searchQuery = '' }) {
           />
         </div>
       )}
+
+      <button
+        type="button"
+        className={`feed-filter-btn home-select-toggle ${selectMode ? 'active' : ''}`}
+        onClick={() => {
+          setSelectMode((prev) => !prev);
+          setSelectedIds(new Set());
+        }}
+      >
+        {selectMode ? 'Done selecting' : 'Select'}
+      </button>
+    </div>
+  );
+
+  const quickThoughtBar = (
+    <form className="home-quick-bar" onSubmit={handleQuickThoughtSubmit}>
+      <input
+        type="text"
+        className="home-quick-input"
+        value={quickText}
+        onChange={(e) => setQuickText(e.target.value)}
+        placeholder="Quick thought for today..."
+        maxLength={500}
+        disabled={quickSaving}
+      />
+      <select
+        className="home-quick-mood"
+        value={quickMood}
+        onChange={(e) => setQuickMood(e.target.value)}
+        aria-label="Mood"
+      >
+        <option value="">Mood</option>
+        {MOOD_OPTIONS.map((m) => (
+          <option key={m.value} value={m.value}>
+            {m.emoji} {m.label}
+          </option>
+        ))}
+      </select>
+      <button type="submit" className="btn btn-primary home-quick-submit" disabled={quickSaving || !quickText.trim()}>
+        {quickSaving ? 'Saving...' : 'Save'}
+      </button>
+    </form>
+  );
+
+  const onThisDayCard = onThisDayPosts.length > 0 && !isFiltering && (
+    <div className="home-otd-card">
+      <div className="home-otd-header">
+        <span>🕰️ On this day in past years</span>
+      </div>
+      <div className="home-otd-list">
+        {onThisDayPosts.map((item) => {
+          const moodInfo = getMoodOption(item.mood);
+          const itemYear = (item.date_tag || item.created_at || '').slice(0, 4);
+          return (
+            <Link key={item.id} to={`/post/${item.id}`} className="home-otd-item">
+              <span className="home-otd-year">{itemYear}</span>
+              <span className="home-otd-title">
+                {moodInfo ? `${moodInfo.emoji} ` : ''}
+                {item.title || 'Untitled'}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const ownedVisiblePosts = posts.filter((p) => p.user_id === user?.id);
+
+  const bulkBar = selectMode && (
+    <div className="home-bulk-bar">
+      <span className="home-bulk-count">{selectedIds.size} selected</span>
+      <button
+        type="button"
+        className="btn btn-ghost"
+        onClick={() => setSelectedIds(new Set(ownedVisiblePosts.map((p) => p.id)))}
+      >
+        Select all ({ownedVisiblePosts.length})
+      </button>
+      <button type="button" className="btn btn-ghost" disabled={bulkBusy || selectedIds.size === 0} onClick={() => runBulkAction('pin')}>
+        Pin
+      </button>
+      <button type="button" className="btn btn-ghost" disabled={bulkBusy || selectedIds.size === 0} onClick={() => runBulkAction('unpin')}>
+        Unpin
+      </button>
+      <div className="home-bulk-group">
+        <select value={bulkSpaceId} onChange={(e) => setBulkSpaceId(e.target.value)} aria-label="Move selected to space">
+          <option value="">Move to space...</option>
+          <option value="__none__">Private (no space)</option>
+          {allSpaces.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.icon} {s.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={bulkBusy || selectedIds.size === 0 || !bulkSpaceId}
+          onClick={() => runBulkAction('move_space', { space_id: bulkSpaceId === '__none__' ? null : bulkSpaceId })}
+        >
+          Move
+        </button>
+      </div>
+      {allTags.length > 0 && (
+        <div className="home-bulk-group">
+          <select value={bulkTagId} onChange={(e) => setBulkTagId(e.target.value)} aria-label="Add tag to selected">
+            <option value="">Add tag...</option>
+            {allTags.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={bulkBusy || selectedIds.size === 0 || !bulkTagId}
+            onClick={() => runBulkAction('add_tag', { tag_id: bulkTagId })}
+          >
+            Tag
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="btn btn-danger"
+        disabled={bulkBusy || selectedIds.size === 0}
+        onClick={() => setConfirmBulkTrash(true)}
+      >
+        Move to Trash
+      </button>
     </div>
   );
 
   if (!loading && posts.length === 0 && pinnedPosts.length === 0) {
     return (
       <div className="home-page">
-        <div className="home-feed">{filterBar}</div>
+        <div className="home-feed">
+          {quickThoughtBar}
+          {onThisDayCard}
+          {filterBar}
+        </div>
         <div className="home-empty">
-          <h2>{searchQuery || selectedTag || draftsOnly ? 'No posts found' : 'No posts yet'}</h2>
+          <h2>{isFiltering ? 'No posts found' : 'No posts yet'}</h2>
           <p>
             {searchQuery
               ? `No posts matching "${searchQuery}"`
@@ -214,7 +536,9 @@ export default function Home({ searchQuery = '' }) {
                 ? 'You have no saved drafts.'
                 : selectedTag
                   ? `No posts tagged "${selectedTag.name}".`
-                  : 'Click + to create your first post'}
+                  : selectedMood
+                    ? 'No entries match that mood filter.'
+                    : 'Click + or write a quick thought above to start your diary'}
           </p>
         </div>
       </div>
@@ -226,7 +550,10 @@ export default function Home({ searchQuery = '' }) {
       <PinnedPostsRail posts={pinnedPosts} createPath="/create" createLabel="New Post" />
 
       <div className="home-feed">
+        {quickThoughtBar}
+        {onThisDayCard}
         {filterBar}
+        {bulkBar}
         {posts.map((post, i) => (
           <div key={post.id}>
             <PostCard
@@ -235,6 +562,10 @@ export default function Home({ searchQuery = '' }) {
               onDeleted={handlePostDeleted}
               onUpdated={handlePostUpdated}
               onTagClick={handleTagClick}
+              selectable={selectMode && post.user_id === user?.id}
+              selected={selectedIds.has(post.id)}
+              onToggleSelect={toggleSelectId}
+              showAuthor={scope === 'all' && post.user_id !== user?.id}
             />
             {i < posts.length - 1 && <hr className="post-separator" />}
           </div>
@@ -248,6 +579,17 @@ export default function Home({ searchQuery = '' }) {
           )}
         </div>
       </div>
+
+      {confirmBulkTrash && (
+        <ConfirmDialog
+          title="Move Selected to Trash"
+          message={`Move ${selectedIds.size} selected entry(s) to Trash? You can restore them within 30 days.`}
+          confirmText="Move to Trash"
+          danger
+          onConfirm={() => runBulkAction('trash')}
+          onCancel={() => setConfirmBulkTrash(false)}
+        />
+      )}
     </div>
   );
 }

@@ -8,67 +8,66 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 
 | Layer | Technology | Responsibility |
 |---|---|---|
-| Frontend SPA | React 19 + Vite + React Router + TipTap | Code-split pages, rich-text editing, DOMPurify sanitization, client-side Web Crypto encryption |
-| API / Backend | Cloudflare Pages Functions + Hono (`/api/*`) | Session auth, Google OAuth PKCE, D1 SQL queries, media streaming, export/import |
-| Database | Cloudflare D1 (SQLite) | Relational tables (`users`, `profiles`, `posts`, `spaces`, `tags`, `space_members`, `media`, `media_chunks`, `auth_rate_limits`) |
-| Media Storage | D1 (`media` / `media_chunks`) + optional R2 (`IMAGES`) | Stores uploaded post images & custom profile photos |
+| Frontend SPA | React 19 + Vite + React Router + TipTap v3 | Code-split pages, checklists/audio/wiki-link editor, DOMPurify sanitization, client-side Web Crypto encryption, CSS theme/font customization |
+| API / Backend | Cloudflare Pages Functions + Hono (`/api/*`) | JWT session auth + `token_version`, Google OAuth PKCE, D1 SQL queries, HTTP Range media streaming, reactions/comments, trash, export/import |
+| Database | Cloudflare D1 (SQLite) | `users`, `profiles`, `posts`, `spaces`, `tags`, `space_members`, `space_reads`, `post_reactions`, `post_comments`, `post_templates`, `activity_logs`, `media`, `media_chunks`, `auth_rate_limits` |
+| Media Storage | D1 (`media` / `media_chunks`) + optional R2 (`IMAGES`) | Stores uploaded post images, voice memos (`audio/*`), and custom profile photos |
 
 ---
 
-## 2. Authentication & Sessions
+## 2. Authentication, Multi-Device Revocation & App Lock PIN
 
-1. **Password Auth:** Passwords are hashed with PBKDF2-SHA256 (`100,000` iterations, random 16-byte salt) and verified using constant-time byte comparison.
-2. **JWT Cookies:** On login/register/OAuth, the Worker signs an HS256 JWT (30-day expiry) with `JWT_SECRET` and sets `arkive_session` as `HttpOnly; SameSite=Lax` (`Secure` on HTTPS).
+1. **Password Auth:** Passwords use PBKDF2-SHA256 (`100,000` iterations, random 16-byte salt) and constant-time comparison.
+2. **JWT Cookies & `token_version`:**
+   - Every user row maintains `users.token_version` (default `1`).
+   - `signJwt` embeds `{ sub, ver, iat, exp }` inside the HS256 JWT stored in `arkive_session` (`HttpOnly; SameSite=Lax; Secure`).
+   - `requireAuth` checks `payload.ver === user.token_version` on every request. Calling `POST /api/auth/logout-all` increments `token_version`, revoking all other logged-in browsers immediately (while optionally issuing a fresh cookie for the current caller).
 3. **Google OAuth 2.0 (PKCE):**
-   - `/api/auth/google` generates a random `state` + `code_verifier`, hashes `S256` `code_challenge`, and stores state inside a short-lived HMAC-signed `HttpOnly` cookie (`arkive_oauth`).
-   - `/api/auth/google/callback` verifies the signed state cookie, exchanges the authorization code server-side, verifies `email_verified`, creates/matches the user, and issues the session cookie.
-   - When invoked with `?mode=recover`, callback verifies the signed-in session user owns that Google email and redirects back with a 5-minute HMAC-signed `recover_token` for unlocking a forgotten post.
-4. **Rate Limiting:** Login and registration endpoints limit attempts to `10` per `15` minutes per IP + action in `auth_rate_limits`.
+   - `/api/auth/google` signs `{ state, codeVerifier, redirect, mode }` into a short-lived `HttpOnly` cookie (`arkive_oauth`).
+   - `/api/auth/google/callback` verifies state and exchanges the authorization code server-side. In `mode=recover`, it checks that the active session matches that Google user before issuing a 5-minute `recover_token`.
+4. **App Lock PIN:**
+   - `PUT /api/profile/pin` hashes the optional 4–12 char PIN with PBKDF2-SHA256 into `profiles.app_pin_hash` (never returned to the client; only `has_app_pin: boolean` is exposed).
+   - `AuthContext` checks `sessionStorage` on new tabs and attaches an inactivity timer based on `preferences.autoLockMinutes`; when locked, `ProtectedRoute` renders `AppLockOverlay` instead of mounting protected pages until verified via `POST /api/profile/pin/verify` (rate-limited).
+5. **Rate Limiting & Pruning:** `checkAuthRateLimit` caps `login`, `register`, and `pin` verification at `10` attempts per `15` minutes and prunes expired `auth_rate_limits` rows cleanly on lookup.
 
 ---
 
-## 3. Avatars, Identicons & Cross-Device Consistency
+## 3. Avatars, Identicons & Media Storage (`Images` + `Voice Memos`)
 
-- **Custom Photos:** Uploading a photo sends multipart `FormData` to `POST /api/images`, returning `/api/images/serve/<userId>/<uuid>.<ext>`. That path is saved in `profiles.avatar_url` and served publicly with `X-Content-Type-Options: nosniff` and immutable caching so every user on any device loads the exact same photo.
-- **Orphan Cleanup:** Replacing a profile photo or switching back to an identicon runs `cleanupUnusedOwnedImage`, deleting the old image from R2/D1 only if neither `posts` nor `profiles` references it.
-- **Identicons:** When `avatar_url` is unset (or if an external image fails to load via `onError` fallback), `Identicon` renders a deterministic `jdenticon` SVG seeded with `profile.id` across `Header`, `ProfileMenu`, `SettingsProfile`, `Sidebar`, `PeopleManager`, and `PersonProfile`. Because `profile.id` is shared via API responses, identicons remain identical across all devices and never change when a user renames their username.
-
----
-
-## 4. Client-Side Post Encryption & Recovery (`v3`)
-
-### Locking (`lockPostBody`)
-1. Every user profile lazily receives a `2048`-bit **RSA-OAEP (`SHA-256`)** recovery keypair on the backend (`ensureUserRecoveryKeys`).
-   - `recovery_public_key` (SPKI) is sent to the authenticated client in `profile`.
-   - `recovery_private_key` (PKCS8) is encrypted at rest in D1 using `AES-256-GCM` with an HMAC-derived wrapping key from `JWT_SECRET + userId`, and never leaves the server.
-2. When locking a post in the browser (`src/utils/postCrypto.js`):
-   - A random 256-bit **Content Encryption Key (CEK)** is generated.
-   - The HTML body is encrypted with `CEK` (`AES-256-GCM`).
-   - `CEK` is wrapped with a key derived from the post passphrase (`PBKDF2-SHA256`, `100,000` iterations) -> stored in `encrypted_body` (`v3:<passSalt>:<wrapIv>:<wrappedCek>:<bodyIv>:<cipherBody>`).
-   - A separate `passphrase_hash` (`v2:<authSalt>:<authBits>`) verifies the passphrase without exposing the wrapping key.
-   - `CEK` is also encrypted with `recovery_public_key` (`RSA-OAEP`) -> stored in `posts.recovery_key_wrap`.
-
-### Unlocking & Account Recovery
-- **Normal Unlock (`unlockPostBody`):** Supports `v3`, `v2`, and legacy `v1` (SHA-256) locked posts.
-- **Forgot Passphrase (`POST /api/posts/:id/recover`):**
-  1. Verifies ownership (`post.user_id === userId`) and checks `recovery_key_wrap`.
-  2. Requires fresh proof: account password (`verifyPassword`), personal recovery code (`ARK-...` matched against `recovery_code_hash`), or a 5-minute Google OAuth `recover_token`.
-  3. Unwraps `CEK` on the server using the decrypted `recovery_private_key` and returns `{ cek }`.
-  4. The browser decrypts `encrypted_body` locally via `unlockPostBodyWithCek` and prompts the owner to set a new passphrase or remove the lock.
+- **Upload Pipeline (`POST /api/media` & `/api/images`):** Accepts `PNG/JPEG/WebP/GIF/AVIF` images and `WebM/M4A/MP3/OGG/WAV` audio (`<= 2 MB` chunked in `200 KB` D1 segments, or `<= 5 MB` in R2). Returns `/api/images/serve/<userId>/<uuid>.<ext>`.
+- **HTTP Range Streaming:** `GET /api/images/serve/*` parses `Range: bytes=start-end` and serves `206 Partial Content` + `Accept-Ranges: bytes` for both R2 and D1-stored media so browser `<audio controls>` players scrub cleanly.
+- **CSP & Permissions:** `public/_headers` sets `microphone=(self)` and `media-src 'self' blob:;` to permit browser voice recording and playback while maintaining strict CSP.
+- **Orphan Media Cleanup:** Replacing an avatar, updating an unlocked post's body (diffing `/api/images/serve/<userId>/...` references before vs after), permanently deleting a post, or emptying Trash calls `cleanupUnusedOwnedImage` — deleting the file from R2/D1 only when no remaining post (including Trash) or profile still references it. Soft-deleted posts in Trash preserve their media until permanently purged.
+- **Identicons:** Seeded from `profile.id` so every user looks identical on all devices and never changes when renaming usernames.
 
 ---
 
-## 5. Vanish Mode Lifecycle
+## 4. Client-Side Encryption (`v3`), Time-Locks & Recovery
 
-- Posts accept an optional ISO timestamp `vanish_at`.
-- `VanishReviewDialog` (mounted in `Layout.jsx`) polls `GET /api/posts/vanish-due` (`vanish_at IS NOT NULL AND vanish_at <= now`) on load and every 60 seconds.
-- Expired posts are **never auto-deleted without confirmation**: the user explicitly chooses **Delete**, **Keep** (`vanish_at: null`), **+24h** (extends timer), or **Ask later** (snoozes for the current session).
+### Passphrase Lock (`lockPostBody`)
+- Each profile lazily stores a server-managed `2048`-bit RSA-OAEP (`SHA-256`) recovery keypair (`recovery_private_key` encrypted at rest with `JWT_SECRET + userId`).
+- In the browser, locking a post generates a random 256-bit `CEK` (`AES-GCM`), encrypts the body with `CEK`, wraps `CEK` with the passphrase-derived PBKDF2 key (`v3:...`), and also wraps `CEK` with `recovery_public_key` (`recovery_key_wrap`).
+- `POST /api/posts/:id/recover` verifies password, personal recovery code (`ARK-...`), or Google `recover_token`, unwraps `CEK` server-side, and returns `{ cek }` for local decryption.
+
+### Time-Locked Letters (`unlock_at`)
+- When `row.unlock_at > now`, `normalizePostRow` sets `is_time_locked: true` and redacts `body`, `subtitle`, `encrypted_body`, and `recovery_key_wrap` on all read endpoints (`GET /posts*`, `GET /spaces/:id/posts`, `GET /posts/:id`).
+- `appendSearchFilter` also skips matching `body`/`subtitle` on sealed time-locked posts so content cannot leak through search queries before `unlock_at`.
+- Server blocks `PUT /posts/:id` content modifications while a letter remains time-locked (allowing only pin, space move, tag changes, or Trash).
 
 ---
 
-## 6. Feed Pagination, Date Search & Import Deduplication
+## 5. Spaces, Roles, Interactions & Unread Tracking
 
-- **Pagination:** Home and Space feeds query `PAGE_SIZE + 1` (`21`) rows to compute `hasMore` accurately and append pages via `IntersectionObserver` (rooted on `.layout-main`) plus an explicit **Load more** fallback button.
-- **Date Search:** `appendSearchFilter` matches raw search strings against `title`, `subtitle`, unlocked `body`, `date_tag`, and `created_at`, and also parses natural date queries (`16 Dec 2026`, `December`, `16/12/2026`, `2026-12`) into `YYYY-MM-DD` / `-MM-DD` patterns.
-- **Unique Spaces & Import Reuse:** `POST /api/spaces` and `PUT /api/spaces/:id` reject duplicate space names per user (case-insensitive `409`). `POST /api/data/import` maps imported spaces against existing spaces by `name.trim().toLowerCase()`, attaching imported posts to existing spaces instead of creating duplicates.
-- **Shared Space Unread Tracking:** `space_reads` stores `(space_id, user_id, last_read_at)` in D1. `GET /api/spaces` counts non-draft posts by other authors whose `COALESCE(updated_at, created_at) > COALESCE(last_read_at, space_members.created_at)` and returns `unread_count` per shared space. Visiting page 0 of the shared space updates `last_read_at` across all devices.
+- **Authorization (`getSpaceAccess`):** Distinguishes `owner`, `contributor`, and `reader` roles via `space_members.role`. Owners and contributors can publish posts into the space (`POST /api/posts`); contributors own and manage their own posts, while owners can detach posts from their space without destroying the contributor's underlying entry.
+- **Reactions & Comments:** `post_reactions` (unique per `(post_id, user_id, emoji)`) and `post_comments` allow published space posts to host emoji toggles and threaded replies visible to all authorized space members.
+- **Unread Tracking, Mute & Hide:** `space_reads` tracks `(space_id, user_id, last_read_at, hidden, muted)`. Muted spaces zero out `unread_count` badges; hidden spaces stay hidden from the sidebar while remaining recoverable in **Settings -> Spaces**.
+- **Feed Pinned De-duplication & Pagination:** Unfiltered feed requests pass `exclude_pinned=1`, returning up to `20` non-pinned entries per page below the top `Pinned` rail cleanly with zero duplicates.
+
+---
+
+## 6. Trash, Backlinks, Search, Calendar & Deduplication
+
+- **Soft Delete (`deleted_at`):** `DELETE /api/posts/:id` sets `deleted_at = nowIso()`. Items older than `30` days are automatically purged on Trash reads along with orphaned media. `?permanent=1` hard-deletes immediately.
+- **Entry Links & Backlinks:** `GET /api/posts/link-candidates` feeds the `[[Title]]` picker. `GET /api/posts/:id` finds non-deleted accessible posts whose body references `/post/:id` or `[[Title]]`, enforcing user/space isolation so private entries never leak into other users' shared post backlinks.
+- **Dynamic Calendar & Streaks:** `GET /api/posts/calendar` dynamically discovers all years present in `date_tag` or `created_at`, supports `includeAll` (undated fallback to creation date) and `includeShared`, and computes `totalEntries`, `activeDays`, `longestStreak`, and `moodCounts`.
+- **Import Deduplication:** `POST /api/data/import` reuses existing spaces/tags by normalized name and skips imported posts matching an existing ID or `(title, date_tag, created_at_sec, space_id)` signature.

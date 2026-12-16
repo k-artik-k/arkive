@@ -1,27 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { uploadProfilePhoto } from '../utils/avatarUpload';
 import Avatar from './Avatar';
-import AvatarPreviewModal from './AvatarPreviewModal';
 import ProfileMenu from './ProfileMenu';
 import './Header.css';
 
 export default function Header({ onSearch, initialSearch = '', showMobileMenuToggle = false, mobileMenuOpen = false, onMenuToggle }) {
-  const { user, profile, updateProfile } = useAuth();
+  const { user, profile } = useAuth();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [showAvatarPreview, setShowAvatarPreview] = useState(false);
-  const [resettingAvatar, setResettingAvatar] = useState(false);
   const [unreadSpacesCount, setUnreadSpacesCount] = useState(0);
   const profileRef = useRef(null);
 
-  const currentUsername =
-    profile?.username ||
-    profile?.display_name ||
-    user?.email?.split('@')[0] ||
-    'user';
   const identiconSeed = profile?.id || user?.id || profile?.username || 'default';
 
   useEffect(() => {
@@ -60,16 +51,6 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
     } else if (e.key === 'Enter' && !onSearch && searchQuery.trim()) {
       navigate(`/?q=${encodeURIComponent(searchQuery.trim())}`);
     }
-  }
-
-  async function handleUseIdenticon() {
-    setResettingAvatar(true);
-    await updateProfile({ avatar_url: null });
-    setResettingAvatar(false);
-  }
-
-  async function handleUploadPhoto(file) {
-    return uploadProfilePhoto(file, updateProfile);
   }
 
   return (
@@ -166,28 +147,10 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
             />
           </button>
           {showProfileMenu && (
-            <ProfileMenu
-              onClose={() => setShowProfileMenu(false)}
-              onViewAvatar={() => {
-                setShowProfileMenu(false);
-                setShowAvatarPreview(true);
-              }}
-            />
+            <ProfileMenu onClose={() => setShowProfileMenu(false)} />
           )}
         </div>
       </div>
-      {showAvatarPreview && (
-        <AvatarPreviewModal
-          avatarUrl={profile?.avatar_url}
-          identiconValue={identiconSeed}
-          title={profile?.display_name || currentUsername}
-          subtitle={`@${currentUsername}`}
-          onUploadPhoto={handleUploadPhoto}
-          onUseIdenticon={profile?.avatar_url ? handleUseIdenticon : undefined}
-          usingIdenticonSaving={resettingAvatar}
-          onClose={() => setShowAvatarPreview(false)}
-        />
-      )}
     </header>
   );
 }

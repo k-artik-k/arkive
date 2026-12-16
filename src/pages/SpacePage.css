@@ -143,3 +143,132 @@
     font-size: 22px;
   }
 }
+
+.space-page-notice {
+  width: min(100%, var(--page-content-max));
+  margin: 0 auto 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 13px;
+}
+
+.space-page-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.space-page-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.space-page-search {
+  flex: 1;
+  min-width: 180px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.space-page-mood-select {
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: var(--radius-pill);
+}
+
+.space-unread-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.space-unread-divider::before,
+.space-unread-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(185, 77, 63, 0.45);
+}
+
+.space-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.space-gallery-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  aspect-ratio: 1 / 1;
+  cursor: zoom-in;
+}
+
+.space-gallery-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.space-gallery-caption {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 20px 10px 8px;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.85));
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.space-gallery-caption span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-gallery-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.space-gallery-lightbox-inner {
+  max-width: min(92vw, 960px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.space-gallery-lightbox-inner img {
+  max-width: 100%;
+  max-height: 76vh;
+  border-radius: var(--radius);
+  object-fit: contain;
+}
+
+.space-gallery-lightbox-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}

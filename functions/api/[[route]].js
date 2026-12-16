@@ -1,5 +1,17 @@
 import { Hono } from 'hono';
 import { handle } from 'hono/cloudflare-pages';
+import {
+  ALLOWED_MEDIA_TYPES,
+  VALID_MOODS,
+  computeCalendarStats,
+  extractOwnedMediaKeys,
+  normalizeMimeType,
+  normalizePostRow,
+  parseIsoTimestampInput,
+  parsePreferences,
+  sanitizePreferences,
+  validateMood,
+} from '../../api-lib/helpers.js';
 
 const app = new Hono().basePath('/api');
 
@@ -12,14 +24,8 @@ const D1_CHUNK_BYTES = 200 * 1024;
 const SESSION_COOKIE = 'arkive_session';
 const RATE_LIMIT_WINDOW_SEC = 15 * 60; // 15 minutes
 const RATE_LIMIT_MAX_ATTEMPTS = 10;
-
-const ALLOWED_IMAGE_TYPES = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-  'image/avif': 'avif',
-};
+const TRASH_RETENTION_DAYS = 30;
+const MAX_TEMPLATES_PER_USER = 30;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME_RE = /^[a-zA-Z0-9._-]{2,30}$/;
@@ -115,11 +121,13 @@ async function getHmacKey(secret, usage) {
   );
 }
 
-async function signJwt(userId, secret) {
+async function signJwt(userId, secret, tokenVersion = 1) {
   const now = Math.floor(Date.now() / 1000);
   const header = toBase64Url(new TextEncoder().encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
   const payload = toBase64Url(
-    new TextEncoder().encode(JSON.stringify({ sub: userId, iat: now, exp: now + JWT_EXPIRY_SECONDS }))
+    new TextEncoder().encode(
+      JSON.stringify({ sub: userId, ver: Number(tokenVersion) || 1, iat: now, exp: now + JWT_EXPIRY_SECONDS })
+    )
   );
   const data = `${header}.${payload}`;
   const key = await getHmacKey(secret, 'sign');
@@ -143,7 +151,7 @@ async function verifyJwt(token, secret) {
   if (!payload.sub || typeof payload.exp !== 'number' || payload.exp <= now) {
     return null;
   }
-  return payload.sub;
+  return { userId: payload.sub, ver: typeof payload.ver === 'number' ? payload.ver : 1 };
 }
 
 async function signRecoverToken(userId, secret) {
@@ -274,6 +282,8 @@ function formatProfileForClient(profile, userRow = null) {
     created_at: profile.created_at,
     recovery_public_key: profile.recovery_public_key || null,
     has_recovery_code: Boolean(profile.recovery_code_hash),
+    has_app_pin: Boolean(profile.app_pin_hash),
+    preferences: parsePreferences(profile.preferences),
     ...(userRow ? { has_password: hasPassword } : {}),
   };
 }
@@ -296,31 +306,10 @@ function formatSpace(row) {
     share_link: row.share_link,
     created_at: row.created_at,
     unread_count: Number(row.unread_count || 0),
+    my_role: row.my_role || 'owner',
+    hidden: Boolean(row.hidden),
+    muted: Boolean(row.muted),
     ...(row.tag_name ? { tags: { name: row.tag_name } } : {}),
-  };
-}
-
-function normalizePostRow(row, spaceMap, tagsByPost) {
-  return {
-    id: row.id,
-    user_id: row.user_id,
-    title: row.title,
-    subtitle: row.subtitle || '',
-    body: row.body || '',
-    is_markdown: Boolean(row.is_markdown),
-    is_draft: Boolean(row.is_draft),
-    is_pinned: Boolean(row.is_pinned),
-    passphrase_hash: row.passphrase_hash || null,
-    encrypted_body: row.encrypted_body || null,
-    recovery_key_wrap: row.recovery_key_wrap || null,
-    has_recovery: Boolean(row.recovery_key_wrap),
-    date_tag: row.date_tag || null,
-    vanish_at: row.vanish_at || null,
-    space_id: row.space_id || null,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-    spaces: row.space_id ? spaceMap.get(row.space_id) || null : null,
-    post_tags: tagsByPost.get(row.id) || [],
   };
 }
 
@@ -425,16 +414,16 @@ function extractDateSearchPatterns(rawSearch) {
   return [...patterns];
 }
 
-function appendSearchFilter(sql, params, search) {
+function appendSearchFilter(sql, params, search, nowTimestamp = nowIso()) {
   if (!search) return sql;
   const datePatterns = extractDateSearchPatterns(search);
   const parts = [
     'instr(LOWER(title), LOWER(?)) > 0',
-    'instr(LOWER(subtitle), LOWER(?)) > 0',
-    '(passphrase_hash IS NULL AND instr(LOWER(body), LOWER(?)) > 0)',
+    '((unlock_at IS NULL OR unlock_at <= ?) AND instr(LOWER(subtitle), LOWER(?)) > 0)',
+    '((unlock_at IS NULL OR unlock_at <= ?) AND passphrase_hash IS NULL AND instr(LOWER(body), LOWER(?)) > 0)',
     "instr(LOWER(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))), LOWER(?)) > 0",
   ];
-  params.push(search, search, search, search);
+  params.push(search, nowTimestamp, search, nowTimestamp, search, search);
 
   for (const pat of datePatterns) {
     parts.push("instr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), ?) > 0");
@@ -448,6 +437,7 @@ async function enrichPosts(db, rawPosts) {
   if (!rawPosts || rawPosts.length === 0) return [];
 
   const spaceIds = [...new Set(rawPosts.map((p) => p.space_id).filter(Boolean))];
+  const authorIds = [...new Set(rawPosts.map((p) => p.user_id).filter(Boolean))];
   const postIds = rawPosts.map((p) => p.id);
 
   const spaceMap = new Map();
@@ -460,6 +450,19 @@ async function enrichPosts(db, rawPosts) {
       .all();
     for (const s of results || []) {
       spaceMap.set(s.id, s);
+    }
+  }
+
+  const authorMap = new Map();
+  for (let i = 0; i < authorIds.length; i += 50) {
+    const chunk = authorIds.slice(i, i + 50);
+    const placeholders = chunk.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(`SELECT id, username, display_name, avatar_url FROM profiles WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    for (const a of results || []) {
+      authorMap.set(a.id, a);
     }
   }
 
@@ -491,7 +494,8 @@ async function enrichPosts(db, rawPosts) {
     }
   }
 
-  return rawPosts.map((post) => normalizePostRow(post, spaceMap, tagsByPost));
+  const currentTs = nowIso();
+  return rawPosts.map((post) => normalizePostRow(post, spaceMap, tagsByPost, authorMap, currentTs));
 }
 
 async function getMyUsername(db, userId) {
@@ -499,16 +503,60 @@ async function getMyUsername(db, userId) {
   return row?.username || null;
 }
 
-async function canAccessSpace(db, space, userId) {
-  if (!space) return false;
-  if (space.user_id === userId) return true;
+async function getSpaceAccess(db, space, userId) {
+  if (!space) return { allowed: false, isOwner: false, role: null };
+  if (space.user_id === userId) return { allowed: true, isOwner: true, role: 'owner' };
   const username = await getMyUsername(db, userId);
-  if (!username) return false;
+  if (!username) return { allowed: false, isOwner: false, role: null };
   const membership = await db
-    .prepare('SELECT id FROM space_members WHERE space_id = ? AND LOWER(member_username) = LOWER(?)')
+    .prepare('SELECT id, role FROM space_members WHERE space_id = ? AND LOWER(member_username) = LOWER(?)')
     .bind(space.id, username)
     .first();
-  return Boolean(membership);
+  if (!membership) return { allowed: false, isOwner: false, role: null };
+  return {
+    allowed: true,
+    isOwner: false,
+    role: membership.role === 'contributor' ? 'contributor' : 'reader',
+  };
+}
+
+async function canAccessSpace(db, space, userId) {
+  const access = await getSpaceAccess(db, space, userId);
+  return access.allowed;
+}
+
+async function getAccessibleSharedSpaceIds(db, userId) {
+  const username = await getMyUsername(db, userId);
+  if (!username) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT s.id
+       FROM spaces s
+       JOIN space_members sm ON sm.space_id = s.id
+       WHERE LOWER(sm.member_username) = LOWER(?) AND s.user_id != ?`
+    )
+    .bind(username, userId)
+    .all();
+  return (results || []).map((r) => r.id);
+}
+
+async function getAllCollaborativeSpaceIds(db, userId) {
+  const [sharedIds, { results: ownedRows }] = await Promise.all([
+    getAccessibleSharedSpaceIds(db, userId),
+    db.prepare('SELECT id FROM spaces WHERE user_id = ?').bind(userId).all(),
+  ]);
+  return [...new Set([...sharedIds, ...(ownedRows || []).map((r) => r.id)])];
+}
+
+async function logActivity(db, userId, action, detail = '') {
+  try {
+    await db
+      .prepare('INSERT INTO activity_logs (id, user_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), userId, action, String(detail || '').slice(0, 240), nowIso())
+      .run();
+  } catch {
+    // non-fatal activity audit logging
+  }
 }
 
 function isSafeAvatarUrl(url) {
@@ -539,6 +587,31 @@ async function cleanupUnusedOwnedImage(env, db, userId, imageUrl) {
     }
   }
   await db.prepare('DELETE FROM media WHERE key = ? AND user_id = ?').bind(key, userId).run();
+}
+
+async function purgeExpiredTrash(env, db, userId) {
+  const cutoff = new Date(Date.now() - TRASH_RETENTION_DAYS * 86400000).toISOString();
+  const { results } = await db
+    .prepare('SELECT id, body FROM posts WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at <= ?')
+    .bind(userId, cutoff)
+    .all();
+  const expired = results || [];
+  if (expired.length === 0) return;
+
+  await db
+    .prepare('DELETE FROM posts WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at <= ?')
+    .bind(userId, cutoff)
+    .run();
+
+  const keysToCheck = new Set();
+  for (const row of expired) {
+    for (const k of extractOwnedMediaKeys(row.body, userId)) {
+      keysToCheck.add(k);
+    }
+  }
+  for (const key of keysToCheck) {
+    await cleanupUnusedOwnedImage(env, db, userId, `/api/images/serve/${key}`);
+  }
 }
 
 // ── Env & Auth Middleware ──
@@ -574,6 +647,11 @@ async function checkAuthRateLimit(db, action, ip) {
   const key = `${action}:${ip}`;
   const now = Math.floor(Date.now() / 1000);
   try {
+    await db
+      .prepare('DELETE FROM auth_rate_limits WHERE blocked_until <= ? AND ? - window_start > ?')
+      .bind(now, now, RATE_LIMIT_WINDOW_SEC * 4)
+      .run();
+
     const row = await db.prepare('SELECT * FROM auth_rate_limits WHERE key = ?').bind(key).first();
     if (!row) {
       await db
@@ -630,30 +708,84 @@ async function requireAuth(c, next) {
   if (!token) {
     return c.json({ error: 'Authentication required' }, 401);
   }
-  const userId = await verifyJwt(token, secret).catch(() => null);
-  if (!userId) {
+  const verified = await verifyJwt(token, secret).catch(() => null);
+  if (!verified?.userId) {
     return c.json({ error: 'Invalid or expired session' }, 401);
   }
-  c.set('userId', userId);
+  const userRow = await c.env.DB.prepare('SELECT id, token_version FROM users WHERE id = ?')
+    .bind(verified.userId)
+    .first();
+  if (!userRow || (Number(userRow.token_version) || 1) !== verified.ver) {
+    return c.json({ error: 'Session expired or signed out from another device' }, 401);
+  }
+  c.set('userId', userRow.id);
+  c.set('tokenVersion', Number(userRow.token_version) || 1);
   await next();
 }
 
-// ── Public Image Serving Route (unguessable UUID keys) ──
+// ── Public Media Serving Route (unguessable UUID keys + Range support) ──
+
+function parseByteRange(rangeHeader, totalLength) {
+  if (!rangeHeader || !rangeHeader.startsWith('bytes=')) return null;
+  const [startRaw, endRaw] = rangeHeader.replace('bytes=', '').split(',')[0].trim().split('-');
+  if (!startRaw && !endRaw) return null;
+  let start = startRaw ? parseInt(startRaw, 10) : 0;
+  let end = endRaw ? parseInt(endRaw, 10) : totalLength - 1;
+  if (!startRaw && endRaw) {
+    const suffix = parseInt(endRaw, 10);
+    if (Number.isNaN(suffix)) return null;
+    start = Math.max(0, totalLength - suffix);
+    end = totalLength - 1;
+  }
+  if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= totalLength || end < start) {
+    return { invalid: true };
+  }
+  end = Math.min(end, totalLength - 1);
+  return { start, end };
+}
 
 app.get('/images/serve/*', async (c) => {
   const key = decodeURIComponent(c.req.path.replace(/^\/api\/images\/serve\//, ''));
   if (!key || key.includes('..')) {
-    return c.json({ error: 'Invalid image path' }, 400);
+    return c.json({ error: 'Invalid media path' }, 400);
   }
+
+  const rangeHeader = c.req.header('Range') || '';
 
   if (c.env.IMAGES) {
     const obj = await c.env.IMAGES.get(key);
     if (obj) {
-      const headers = new Headers();
-      headers.set('Content-Type', obj.httpMetadata?.contentType || 'application/octet-stream');
-      headers.set('X-Content-Type-Options', 'nosniff');
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-      return new Response(obj.body, { headers });
+      const contentType = obj.httpMetadata?.contentType || 'application/octet-stream';
+      const total = obj.size;
+      const parsedRange = parseByteRange(rangeHeader, total);
+      if (parsedRange?.invalid) {
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${total}` } });
+      }
+      if (parsedRange) {
+        const sliced = await c.env.IMAGES.get(key, {
+          range: { offset: parsedRange.start, length: parsedRange.end - parsedRange.start + 1 },
+        });
+        return new Response(sliced?.body || obj.body, {
+          status: 206,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Range': `bytes ${parsedRange.start}-${parsedRange.end}/${total}`,
+            'Content-Length': String(parsedRange.end - parsedRange.start + 1),
+            'Accept-Ranges': 'bytes',
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'public, max-age=31536000, immutable',
+          },
+        });
+      }
+      return new Response(obj.body, {
+        headers: {
+          'Content-Type': contentType,
+          'Content-Length': String(total),
+          'Accept-Ranges': 'bytes',
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
     }
   }
 
@@ -662,7 +794,7 @@ app.get('/images/serve/*', async (c) => {
     .first();
 
   if (!row) {
-    return c.json({ error: 'Image not found' }, 404);
+    return c.json({ error: 'Media not found' }, 404);
   }
 
   let bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data || []);
@@ -674,7 +806,7 @@ app.get('/images/serve/*', async (c) => {
       .bind(key)
       .all();
     if (!chunks || chunks.length === 0) {
-      return c.json({ error: 'Image not found' }, 404);
+      return c.json({ error: 'Media not found' }, 404);
     }
     const parts = chunks.map((ch) =>
       ch.data instanceof ArrayBuffer ? new Uint8Array(ch.data) : new Uint8Array(ch.data)
@@ -688,9 +820,30 @@ app.get('/images/serve/*', async (c) => {
     }
   }
 
+  const parsedRange = parseByteRange(rangeHeader, bytes.byteLength);
+  if (parsedRange?.invalid) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${bytes.byteLength}` } });
+  }
+  if (parsedRange) {
+    const slice = bytes.subarray(parsedRange.start, parsedRange.end + 1);
+    return new Response(slice, {
+      status: 206,
+      headers: {
+        'Content-Type': row.content_type,
+        'Content-Range': `bytes ${parsedRange.start}-${parsedRange.end}/${bytes.byteLength}`,
+        'Content-Length': String(slice.byteLength),
+        'Accept-Ranges': 'bytes',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      },
+    });
+  }
+
   return new Response(bytes, {
     headers: {
       'Content-Type': row.content_type,
+      'Content-Length': String(bytes.byteLength),
+      'Accept-Ranges': 'bytes',
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'public, max-age=31536000, immutable',
     },
@@ -757,7 +910,8 @@ app.post('/auth/register', async (c) => {
   ]);
 
   const { recoveryPublicKey } = await ensureUserRecoveryKeys(c.env, db, userId);
-  const token = await signJwt(userId, secret);
+  const token = await signJwt(userId, secret, 1);
+  await logActivity(db, userId, 'register', 'Account created');
   const isHttps = new URL(c.req.url).protocol === 'https:';
   c.header('Set-Cookie', buildSessionCookie(token, isHttps));
   return c.json(
@@ -772,6 +926,8 @@ app.post('/auth/register', async (c) => {
           created_at: createdAt,
           recovery_public_key: recoveryPublicKey,
           recovery_code_hash: null,
+          preferences: '{}',
+          app_pin_hash: null,
         },
         { password_hash: passwordHash }
       ),
@@ -827,7 +983,8 @@ app.post('/auth/login', async (c) => {
   await clearAuthRateLimit(db, 'login', ip);
   await ensureUserRecoveryKeys(c.env, db, userRow.id);
   const profile = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userRow.id).first();
-  const token = await signJwt(userRow.id, secret);
+  const token = await signJwt(userRow.id, secret, Number(userRow.token_version) || 1);
+  await logActivity(db, userRow.id, 'login', 'Signed in with email & password');
   const isHttps = new URL(c.req.url).protocol === 'https:';
   c.header('Set-Cookie', buildSessionCookie(token, isHttps));
 
@@ -841,6 +998,37 @@ app.post('/auth/logout', async (c) => {
   const isHttps = new URL(c.req.url).protocol === 'https:';
   c.header('Set-Cookie', buildSessionCookie('', isHttps, 0));
   return c.json({ ok: true });
+});
+
+app.post('/auth/logout-all', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const secret = c.env?.JWT_SECRET;
+  const body = await c.req.json().catch(() => ({}));
+  const includeCurrent = Boolean(body?.include_current);
+
+  await db
+    .prepare('UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ?')
+    .bind(userId)
+    .run();
+
+  const updatedUser = await db.prepare('SELECT token_version FROM users WHERE id = ?').bind(userId).first();
+  const nextVersion = Number(updatedUser?.token_version) || 2;
+  await logActivity(
+    db,
+    userId,
+    'logout_all',
+    includeCurrent ? 'Signed out all devices' : 'Signed out all other devices'
+  );
+
+  const isHttps = new URL(c.req.url).protocol === 'https:';
+  if (includeCurrent || !secret) {
+    c.header('Set-Cookie', buildSessionCookie('', isHttps, 0));
+  } else {
+    const freshToken = await signJwt(userId, secret, nextVersion);
+    c.header('Set-Cookie', buildSessionCookie(freshToken, isHttps));
+  }
+  return c.json({ ok: true, token_version: nextVersion, signed_out_current: includeCurrent });
 });
 
 function sanitizeRedirect(raw) {
@@ -1026,14 +1214,17 @@ app.get('/auth/google/callback', async (c) => {
   }
 
   const db = c.env.DB;
-  let userRow = await db.prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)').bind(email).first();
+  let userRow = await db
+    .prepare('SELECT id, email, token_version FROM users WHERE LOWER(email) = LOWER(?)')
+    .bind(email)
+    .first();
   let userId = userRow?.id;
 
   if (stateData.mode === 'recover') {
     const reqCookies = parseCookies(c.req.header('Cookie') || '');
     const sessionToken = reqCookies[SESSION_COOKIE] || '';
-    const sessionUserId = sessionToken ? await verifyJwt(sessionToken, jwtSecret).catch(() => null) : null;
-    if (!sessionUserId || !userId || sessionUserId !== userId) {
+    const sessionPayload = sessionToken ? await verifyJwt(sessionToken, jwtSecret).catch(() => null) : null;
+    if (!sessionPayload?.userId || !userId || sessionPayload.userId !== userId) {
       const targetRedirect = sanitizeRedirect(stateData.redirect);
       const sep = targetRedirect.includes('?') ? '&' : '?';
       return new Response(null, {
@@ -1099,7 +1290,9 @@ app.get('/auth/google/callback', async (c) => {
     }
   }
 
-  const jwt = await signJwt(userId, jwtSecret);
+  const tokenVersion = Number(userRow?.token_version) || 1;
+  const jwt = await signJwt(userId, jwtSecret, tokenVersion);
+  await logActivity(db, userId, 'login', 'Signed in with Google');
   const headers = new Headers({
     Location: `${origin}${sanitizeRedirect(stateData.redirect)}`,
   });
@@ -1119,6 +1312,7 @@ app.put('/auth/password', requireAuth, async (c) => {
 
   const passwordHash = await hashPassword(password);
   await c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(passwordHash, userId).run();
+  await logActivity(c.env.DB, userId, 'password_change', 'Account password updated');
   return c.json({ ok: true });
 });
 
@@ -1185,6 +1379,8 @@ app.post('/profile/recovery-code', requireAuth, async (c) => {
     .bind(recoveryCodeHash, userId)
     .run();
 
+  await logActivity(db, userId, 'recovery_code_generated', 'Generated new recovery code');
+
   const userRow = await db.prepare('SELECT id, email, password_hash FROM users WHERE id = ?').bind(userId).first();
   const profile = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userId).first();
 
@@ -1240,10 +1436,16 @@ app.put('/profile', requireAuth, async (c) => {
       ? body.avatar_url || null
       : currentProfile.avatar_url;
 
+  const currentPrefs = parsePreferences(currentProfile.preferences);
+  const nextPrefs =
+    body.preferences !== undefined
+      ? sanitizePreferences(body.preferences, currentPrefs)
+      : currentPrefs;
+
   const stmts = [
     db
-      .prepare('UPDATE profiles SET username = ?, display_name = ?, avatar_url = ? WHERE id = ?')
-      .bind(nextUsername, nextDisplayName, nextAvatarUrl, userId),
+      .prepare('UPDATE profiles SET username = ?, display_name = ?, avatar_url = ?, preferences = ? WHERE id = ?')
+      .bind(nextUsername, nextDisplayName, nextAvatarUrl, JSON.stringify(nextPrefs), userId),
   ];
 
   if (nextUsername !== currentProfile.username) {
@@ -1263,47 +1465,255 @@ app.put('/profile', requireAuth, async (c) => {
   return c.json({ profile: formatProfileForClient(updated, userRow) });
 });
 
+app.put('/profile/pin', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+
+  const currentProfile = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userId).first();
+  const userRow = await db.prepare('SELECT id, email, password_hash FROM users WHERE id = ?').bind(userId).first();
+  if (!currentProfile || !userRow) {
+    return c.json({ error: 'Profile not found' }, 404);
+  }
+
+  if (currentProfile.app_pin_hash) {
+    const currentPin = typeof body.current_pin === 'string' ? body.current_pin.trim() : '';
+    const accountPassword = typeof body.password === 'string' ? body.password : '';
+    let verified = false;
+    if (currentPin) {
+      verified = await verifyPassword(currentPin, currentProfile.app_pin_hash);
+    }
+    if (
+      !verified &&
+      accountPassword &&
+      userRow.password_hash &&
+      !userRow.password_hash.startsWith('GOOGLE_OAUTH:') &&
+      !userRow.password_hash.startsWith('MIGRATION_LOCKED:')
+    ) {
+      verified = await verifyPassword(accountPassword, userRow.password_hash);
+    }
+    if (!verified) {
+      return c.json({ error: 'Enter your current PIN (or account password) to change or remove the app lock.' }, 401);
+    }
+  }
+
+  const nextPin = typeof body.pin === 'string' ? body.pin.trim() : '';
+  if (!nextPin) {
+    await db.prepare('UPDATE profiles SET app_pin_hash = NULL WHERE id = ?').bind(userId).run();
+    await logActivity(db, userId, 'pin_disabled', 'App lock PIN removed');
+  } else {
+    if (nextPin.length < 4 || nextPin.length > 12 || /\s/.test(nextPin)) {
+      return c.json({ error: 'PIN must be 4 to 12 characters with no spaces' }, 400);
+    }
+    const pinHash = await hashPassword(nextPin);
+    await db.prepare('UPDATE profiles SET app_pin_hash = ? WHERE id = ?').bind(pinHash, userId).run();
+    await logActivity(db, userId, 'pin_enabled', 'App lock PIN enabled');
+  }
+
+  const updated = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userId).first();
+  return c.json({ profile: formatProfileForClient(updated, userRow) });
+});
+
+app.post('/profile/pin/verify', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const ip = getClientIp(c);
+  const rate = await checkAuthRateLimit(db, `pin:${userId}`, ip);
+  if (!rate.allowed) {
+    return c.json({ error: 'Too many incorrect PIN attempts. Try again in a few minutes.' }, 429);
+  }
+
+  const body = await c.req.json().catch(() => ({}));
+  const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+  const profile = await db.prepare('SELECT app_pin_hash FROM profiles WHERE id = ?').bind(userId).first();
+
+  if (!profile?.app_pin_hash) {
+    return c.json({ ok: true });
+  }
+  const valid = pin ? await verifyPassword(pin, profile.app_pin_hash) : false;
+  if (!valid) {
+    return c.json({ error: 'Incorrect PIN' }, 401);
+  }
+
+  await clearAuthRateLimit(db, `pin:${userId}`, ip);
+  return c.json({ ok: true });
+});
+
+app.get('/profile/reminder-status', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const localDate = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query('date') || '')
+    ? c.req.query('date')
+    : nowIso().slice(0, 10);
+  const utcStart = (c.req.query('start') || '').trim();
+  const utcEnd = (c.req.query('end') || '').trim();
+
+  let row = null;
+  if (utcStart && utcEnd) {
+    row = await db
+      .prepare(
+        `SELECT id FROM posts
+         WHERE user_id = ? AND deleted_at IS NULL
+           AND (date_tag = ? OR (created_at >= ? AND created_at <= ?))
+         LIMIT 1`
+      )
+      .bind(userId, localDate, utcStart, utcEnd)
+      .first();
+  } else {
+    row = await db
+      .prepare(
+        `SELECT id FROM posts
+         WHERE user_id = ? AND deleted_at IS NULL
+           AND (date_tag = ? OR substr(created_at, 1, 10) = ?)
+         LIMIT 1`
+      )
+      .bind(userId, localDate, localDate)
+      .first();
+  }
+
+  return c.json({ postedToday: Boolean(row), date: localDate });
+});
+
+app.get('/activity', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const { results } = await c.env.DB.prepare(
+    'SELECT id, action, detail, created_at FROM activity_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 50'
+  )
+    .bind(userId)
+    .all();
+  return c.json({ logs: results || [] });
+});
+
 // ── Posts Routes ──
+
+async function getSpaceSummaryForReactionsComments(db, post, userId) {
+  const [{ results: reactionRows }, { results: commentRows }] = await Promise.all([
+    db
+      .prepare('SELECT user_id, emoji FROM post_reactions WHERE post_id = ? ORDER BY created_at ASC')
+      .bind(post.id)
+      .all(),
+    db
+      .prepare(
+        `SELECT c.id, c.post_id, c.user_id, c.body, c.created_at,
+                p.username, p.display_name, p.avatar_url
+         FROM post_comments c
+         LEFT JOIN profiles p ON p.id = c.user_id
+         WHERE c.post_id = ?
+         ORDER BY c.created_at ASC`
+      )
+      .bind(post.id)
+      .all(),
+  ]);
+
+  const grouped = new Map();
+  for (const r of reactionRows || []) {
+    if (!grouped.has(r.emoji)) {
+      grouped.set(r.emoji, { emoji: r.emoji, count: 0, mine: false });
+    }
+    const entry = grouped.get(r.emoji);
+    entry.count += 1;
+    if (r.user_id === userId) entry.mine = true;
+  }
+
+  const comments = (commentRows || []).map((c) => ({
+    id: c.id,
+    post_id: c.post_id,
+    user_id: c.user_id,
+    body: c.body,
+    created_at: c.created_at,
+    author: {
+      id: c.user_id,
+      username: c.username || 'user',
+      display_name: c.display_name || c.username || 'User',
+      avatar_url: c.avatar_url || null,
+    },
+  }));
+
+  return {
+    reactions: [...grouped.values()],
+    comments,
+  };
+}
 
 app.get('/posts', requireAuth, async (c) => {
   const userId = c.get('userId');
+  const db = c.env.DB;
   const page = Math.max(0, parseInt(c.req.query('page') || '0', 10) || 0);
   const search = (c.req.query('search') || '').trim();
   const tagId = (c.req.query('tag') || '').trim();
+  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
   const draftsOnly = c.req.query('drafts') === '1';
+  const excludePinned = c.req.query('exclude_pinned') === '1';
+  const scope = (c.req.query('scope') || 'mine').trim().toLowerCase();
 
-  let sql = 'SELECT * FROM posts WHERE user_id = ?';
-  const params = [userId];
+  let whereClause = 'deleted_at IS NULL';
+  const params = [];
+
+  if (scope === 'shared' || scope === 'all') {
+    const collaborativeIds =
+      scope === 'shared'
+        ? await getAccessibleSharedSpaceIds(db, userId)
+        : await getAllCollaborativeSpaceIds(db, userId);
+    if (scope === 'shared') {
+      if (collaborativeIds.length === 0 || draftsOnly) {
+        return c.json({ posts: [], hasMore: false });
+      }
+      const ph = collaborativeIds.map(() => '?').join(',');
+      whereClause += ` AND is_draft = 0 AND space_id IN (${ph})`;
+      params.push(...collaborativeIds);
+    } else if (collaborativeIds.length > 0 && !draftsOnly) {
+      const ph = collaborativeIds.map(() => '?').join(',');
+      whereClause += ` AND (user_id = ? OR (is_draft = 0 AND space_id IN (${ph})))`;
+      params.push(userId, ...collaborativeIds);
+    } else {
+      whereClause += ' AND user_id = ?';
+      params.push(userId);
+    }
+  } else {
+    whereClause += ' AND user_id = ?';
+    params.push(userId);
+  }
+
+  let sql = `SELECT * FROM posts WHERE ${whereClause}`;
 
   if (draftsOnly) {
     sql += ' AND is_draft = 1';
+  }
+  if (excludePinned) {
+    sql += ' AND is_pinned = 0';
   }
   if (tagId) {
     sql += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     params.push(tagId);
   }
+  if (moodFilter && VALID_MOODS.has(moodFilter)) {
+    sql += ' AND mood = ?';
+    params.push(moodFilter);
+  }
   if (search) {
-    sql = appendSearchFilter(sql, params, search);
+    sql = appendSearchFilter(sql, params, search, nowIso());
   }
 
   sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
   params.push(PAGE_SIZE + 1, page * PAGE_SIZE);
 
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
+  const { results } = await db.prepare(sql).bind(...params).all();
   const rows = results || [];
   const hasMore = rows.length > PAGE_SIZE;
-  const posts = await enrichPosts(c.env.DB, rows.slice(0, PAGE_SIZE));
+  const posts = await enrichPosts(db, rows.slice(0, PAGE_SIZE));
 
   return c.json({ posts, hasMore });
 });
 
 app.get('/posts/pinned', requireAuth, async (c) => {
   const userId = c.get('userId');
+  const db = c.env.DB;
   const search = (c.req.query('search') || '').trim();
   const tagId = (c.req.query('tag') || '').trim();
+  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
   const draftsOnly = c.req.query('drafts') === '1';
 
-  let sql = 'SELECT * FROM posts WHERE user_id = ? AND is_pinned = 1';
+  let sql = 'SELECT * FROM posts WHERE user_id = ? AND deleted_at IS NULL AND is_pinned = 1';
   const params = [userId];
 
   if (draftsOnly) {
@@ -1313,14 +1723,18 @@ app.get('/posts/pinned', requireAuth, async (c) => {
     sql += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     params.push(tagId);
   }
+  if (moodFilter && VALID_MOODS.has(moodFilter)) {
+    sql += ' AND mood = ?';
+    params.push(moodFilter);
+  }
   if (search) {
-    sql = appendSearchFilter(sql, params, search);
+    sql = appendSearchFilter(sql, params, search, nowIso());
   }
 
   sql += ' ORDER BY created_at DESC';
 
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
-  const posts = await enrichPosts(c.env.DB, results || []);
+  const { results } = await db.prepare(sql).bind(...params).all();
+  const posts = await enrichPosts(db, results || []);
   return c.json({ posts });
 });
 
@@ -1329,7 +1743,7 @@ app.get('/posts/vanish-due', requireAuth, async (c) => {
   const now = nowIso();
   const { results } = await c.env.DB.prepare(
     `SELECT * FROM posts
-     WHERE user_id = ? AND vanish_at IS NOT NULL AND vanish_at <= ?
+     WHERE user_id = ? AND deleted_at IS NULL AND vanish_at IS NOT NULL AND vanish_at <= ?
      ORDER BY vanish_at ASC`
   )
     .bind(userId, now)
@@ -1342,7 +1756,7 @@ app.get('/posts/vanish-due', requireAuth, async (c) => {
 app.get('/posts/ids', requireAuth, async (c) => {
   const userId = c.get('userId');
   const { results } = await c.env.DB.prepare(
-    'SELECT id FROM posts WHERE user_id = ? ORDER BY created_at DESC'
+    'SELECT id FROM posts WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC'
   )
     .bind(userId)
     .all();
@@ -1350,23 +1764,269 @@ app.get('/posts/ids', requireAuth, async (c) => {
   return c.json({ ids: (results || []).map((r) => r.id) });
 });
 
+app.get('/posts/on-this-day', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const now = nowIso();
+  const rawMonthDay = (c.req.query('monthDay') || '').trim();
+  const rawYear = (c.req.query('year') || '').trim();
+  const monthDay = /^\d{2}-\d{2}$/.test(rawMonthDay) ? rawMonthDay : now.slice(5, 10);
+  const currentYear = /^\d{4}$/.test(rawYear) ? rawYear : now.slice(0, 4);
+
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM posts
+       WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0
+         AND substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 6, 5) = ?
+         AND substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 1, 4) < ?
+       ORDER BY COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) DESC
+       LIMIT 10`
+    )
+    .bind(userId, monthDay, currentYear)
+    .all();
+
+  const posts = await enrichPosts(db, results || []);
+  return c.json({ posts, monthDay });
+});
+
+app.get('/posts/link-candidates', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const q = (c.req.query('q') || '').trim();
+  const db = c.env.DB;
+
+  let sql =
+    'SELECT id, title, date_tag, created_at, space_id FROM posts WHERE user_id = ? AND deleted_at IS NULL';
+  const params = [userId];
+  if (q) {
+    sql += ' AND instr(LOWER(title), LOWER(?)) > 0';
+    params.push(q);
+  }
+  sql += ' ORDER BY created_at DESC LIMIT 15';
+
+  const { results } = await db.prepare(sql).bind(...params).all();
+  return c.json({ posts: results || [] });
+});
+
+app.get('/posts/trash', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  await purgeExpiredTrash(c.env, db, userId);
+
+  const { results } = await db
+    .prepare('SELECT * FROM posts WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC')
+    .bind(userId)
+    .all();
+
+  const posts = await enrichPosts(db, results || []);
+  return c.json({ posts, retentionDays: TRASH_RETENTION_DAYS });
+});
+
+app.delete('/posts/trash/empty', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+
+  const { results } = await db
+    .prepare('SELECT id, body FROM posts WHERE user_id = ? AND deleted_at IS NOT NULL')
+    .bind(userId)
+    .all();
+  const trashed = results || [];
+  if (trashed.length === 0) {
+    return c.json({ ok: true, deleted: 0 });
+  }
+
+  await db.prepare('DELETE FROM posts WHERE user_id = ? AND deleted_at IS NOT NULL').bind(userId).run();
+
+  const keysToCheck = new Set();
+  for (const row of trashed) {
+    for (const k of extractOwnedMediaKeys(row.body, userId)) {
+      keysToCheck.add(k);
+    }
+  }
+  for (const key of keysToCheck) {
+    await cleanupUnusedOwnedImage(c.env, db, userId, `/api/images/serve/${key}`);
+  }
+
+  return c.json({ ok: true, deleted: trashed.length });
+});
+
+app.post('/posts/bulk', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+  const postIds = Array.isArray(body.post_ids) ? [...new Set(body.post_ids.filter(Boolean))].slice(0, 100) : [];
+  const action = typeof body.action === 'string' ? body.action.trim() : '';
+
+  if (postIds.length === 0) {
+    return c.json({ error: 'Select at least one post' }, 400);
+  }
+  const validActions = new Set(['pin', 'unpin', 'trash', 'restore', 'delete', 'move_space', 'add_tag', 'remove_tag']);
+  if (!validActions.has(action)) {
+    return c.json({ error: 'Invalid bulk action' }, 400);
+  }
+
+  const ownedRows = [];
+  for (let i = 0; i < postIds.length; i += 50) {
+    const chunk = postIds.slice(i, i + 50);
+    const ph = chunk.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(`SELECT id, body FROM posts WHERE user_id = ? AND id IN (${ph})`)
+      .bind(userId, ...chunk)
+      .all();
+    ownedRows.push(...(results || []));
+  }
+
+  const ownedIds = ownedRows.map((r) => r.id);
+  if (ownedIds.length === 0) {
+    return c.json({ error: 'No matching posts found' }, 404);
+  }
+
+  let targetSpaceId = null;
+  if (action === 'move_space') {
+    targetSpaceId = body.space_id || null;
+    if (targetSpaceId) {
+      const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(targetSpaceId).first();
+      const access = await getSpaceAccess(db, space, userId);
+      if (!access.allowed || (!access.isOwner && access.role !== 'contributor')) {
+        return c.json({ error: 'You cannot move posts to that space' }, 403);
+      }
+    }
+  }
+
+  let targetTagId = null;
+  if (action === 'add_tag' || action === 'remove_tag') {
+    targetTagId = typeof body.tag_id === 'string' ? body.tag_id.trim() : '';
+    if (!targetTagId) {
+      return c.json({ error: 'Tag is required' }, 400);
+    }
+    const tagRow = await db.prepare('SELECT id FROM tags WHERE id = ? AND user_id = ?').bind(targetTagId, userId).first();
+    if (!tagRow) {
+      return c.json({ error: 'Tag not found' }, 404);
+    }
+  }
+
+  const now = nowIso();
+  const stmts = [];
+  for (const id of ownedIds) {
+    if (action === 'pin') {
+      stmts.push(db.prepare('UPDATE posts SET is_pinned = 1, updated_at = ? WHERE id = ? AND user_id = ?').bind(now, id, userId));
+    } else if (action === 'unpin') {
+      stmts.push(db.prepare('UPDATE posts SET is_pinned = 0, updated_at = ? WHERE id = ? AND user_id = ?').bind(now, id, userId));
+    } else if (action === 'trash') {
+      stmts.push(db.prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND user_id = ?').bind(now, id, userId));
+    } else if (action === 'restore') {
+      stmts.push(db.prepare('UPDATE posts SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ?').bind(now, id, userId));
+    } else if (action === 'delete') {
+      stmts.push(db.prepare('DELETE FROM posts WHERE id = ? AND user_id = ?').bind(id, userId));
+    } else if (action === 'move_space') {
+      stmts.push(db.prepare('UPDATE posts SET space_id = ?, updated_at = ? WHERE id = ? AND user_id = ?').bind(targetSpaceId, now, id, userId));
+    } else if (action === 'add_tag') {
+      stmts.push(db.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(id, targetTagId));
+    } else if (action === 'remove_tag') {
+      stmts.push(db.prepare('DELETE FROM post_tags WHERE post_id = ? AND tag_id = ?').bind(id, targetTagId));
+    }
+  }
+
+  for (let i = 0; i < stmts.length; i += 50) {
+    await db.batch(stmts.slice(i, i + 50));
+  }
+
+  if (action === 'delete') {
+    const keysToCheck = new Set();
+    for (const row of ownedRows) {
+      for (const k of extractOwnedMediaKeys(row.body, userId)) {
+        keysToCheck.add(k);
+      }
+    }
+    for (const key of keysToCheck) {
+      await cleanupUnusedOwnedImage(c.env, db, userId, `/api/images/serve/${key}`);
+    }
+  }
+
+  return c.json({ ok: true, count: ownedIds.length });
+});
+
 app.get('/posts/calendar', requireAuth, async (c) => {
   const userId = c.get('userId');
+  const db = c.env.DB;
   const year = (c.req.query('year') || '').trim();
   if (!/^\d{4}$/.test(year)) {
     return c.json({ error: 'Valid 4-digit year is required' }, 400);
   }
+  const includeAll = c.req.query('includeAll') === '1';
+  const includeShared = c.req.query('includeShared') === '1';
+  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
 
-  const { results } = await c.env.DB.prepare(
-    `SELECT id, title, subtitle, date_tag
-     FROM posts
-     WHERE user_id = ? AND date_tag IS NOT NULL AND date_tag >= ? AND date_tag <= ?
-     ORDER BY date_tag ASC`
-  )
-    .bind(userId, `${year}-01-01`, `${year}-12-31`)
-    .all();
+  let scopeWhere = 'user_id = ?';
+  const scopeParams = [userId];
+  if (includeShared) {
+    const collaborativeIds = await getAllCollaborativeSpaceIds(db, userId);
+    if (collaborativeIds.length > 0) {
+      const ph = collaborativeIds.map(() => '?').join(',');
+      scopeWhere = `(user_id = ? OR (is_draft = 0 AND space_id IN (${ph})))`;
+      scopeParams.push(...collaborativeIds);
+    }
+  }
 
-  return c.json({ posts: results || [] });
+  const effectiveExpr = includeAll
+    ? "COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))"
+    : 'date_tag';
+
+  let sql = `SELECT id, user_id, title, subtitle, date_tag, created_at, mood, unlock_at,
+                    ${effectiveExpr} AS effective_date
+             FROM posts
+             WHERE ${scopeWhere}
+               AND deleted_at IS NULL
+               AND ${effectiveExpr} IS NOT NULL
+               AND ${effectiveExpr} >= ?
+               AND ${effectiveExpr} <= ?`;
+  const params = [...scopeParams, `${year}-01-01`, `${year}-12-31`];
+
+  if (moodFilter && VALID_MOODS.has(moodFilter)) {
+    sql += ' AND mood = ?';
+    params.push(moodFilter);
+  }
+  sql += ' ORDER BY effective_date ASC';
+
+  const [{ results: yearRows }, { results: allYearMeta }] = await Promise.all([
+    db.prepare(sql).bind(...params).all(),
+    db
+      .prepare(
+        `SELECT DISTINCT substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 1, 4) AS yr
+         FROM posts
+         WHERE ${scopeWhere} AND deleted_at IS NULL`
+      )
+      .bind(...scopeParams)
+      .all(),
+  ]);
+
+  const now = nowIso();
+  const posts = (yearRows || []).map((row) => {
+    const isTimeLocked = Boolean(row.unlock_at && row.unlock_at > now);
+    return {
+      id: row.id,
+      title: row.title,
+      subtitle: isTimeLocked ? '' : row.subtitle || '',
+      date_tag: row.effective_date,
+      mood: row.mood || null,
+      is_shared: row.user_id !== userId,
+      is_time_locked: isTimeLocked,
+      created_at: row.created_at,
+    };
+  });
+
+  const yearSet = new Set([new Date().getFullYear(), Number(year)]);
+  for (const r of allYearMeta || []) {
+    const parsed = Number(r.yr);
+    if (/^\d{4}$/.test(String(r.yr)) && parsed >= 1900 && parsed <= 2150) {
+      yearSet.add(parsed);
+    }
+  }
+
+  return c.json({
+    posts,
+    years: [...yearSet].sort((a, b) => b - a),
+    stats: computeCalendarStats(posts),
+  });
 });
 
 app.get('/posts/:id', requireAuth, async (c) => {
@@ -1374,34 +2034,181 @@ app.get('/posts/:id', requireAuth, async (c) => {
   const postId = c.req.param('id');
   const db = c.env.DB;
 
-  const post = await db.prepare('SELECT * FROM posts WHERE id = ?').bind(postId).first();
+  const post = await db.prepare('SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL').bind(postId).first();
   if (!post) {
     return c.json({ error: 'Post not found' }, 404);
   }
 
+  let spaceRole = null;
   if (post.user_id !== userId) {
     if (!post.space_id || post.is_draft) {
       return c.json({ error: 'Post not found' }, 404);
     }
     const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
-    const allowed = await canAccessSpace(db, space, userId);
-    if (!allowed) {
+    const access = await getSpaceAccess(db, space, userId);
+    if (!access.allowed) {
       return c.json({ error: 'Post not found' }, 404);
     }
+    spaceRole = access.role;
+  } else if (post.space_id) {
+    const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
+    const access = await getSpaceAccess(db, space, userId);
+    spaceRole = access.role || 'owner';
   }
 
   const [enriched] = await enrichPosts(db, [post]);
-  return c.json({ post: enriched });
+  const now = nowIso();
+
+  let backlinks = [];
+  if (!enriched.is_time_locked) {
+    const urlMarker = `/post/${postId}`;
+    const wikiMarker = post.title ? `[[${post.title}]]` : '';
+    let blSql =
+      `SELECT id, title, date_tag, created_at, space_id
+       FROM posts
+       WHERE id != ? AND deleted_at IS NULL AND passphrase_hash IS NULL
+         AND (unlock_at IS NULL OR unlock_at <= ?)
+         AND (`;
+    const blParams = [postId, now];
+
+    if (post.space_id) {
+      blSql += 'user_id = ? OR (space_id = ? AND is_draft = 0)';
+      blParams.push(userId, post.space_id);
+    } else {
+      blSql += 'user_id = ?';
+      blParams.push(userId);
+    }
+    blSql += ')';
+
+    if (wikiMarker) {
+      blSql += ' AND (instr(body, ?) > 0 OR instr(LOWER(body), LOWER(?)) > 0)';
+      blParams.push(urlMarker, wikiMarker);
+    } else {
+      blSql += ' AND instr(body, ?) > 0';
+      blParams.push(urlMarker);
+    }
+    blSql += ' ORDER BY created_at DESC LIMIT 20';
+
+    const { results: blRows } = await db.prepare(blSql).bind(...blParams).all();
+    backlinks = blRows || [];
+  }
+
+  const interaction = post.space_id
+    ? await getSpaceSummaryForReactionsComments(db, post, userId)
+    : { reactions: [], comments: [] };
+
+  return c.json({
+    post: {
+      ...enriched,
+      backlinks,
+      reactions: interaction.reactions,
+      comments: interaction.comments,
+      can_interact: Boolean(post.space_id),
+      space_role: spaceRole,
+    },
+  });
+});
+
+app.post('/posts/:id/reactions', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+  const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
+
+  if (!emoji || emoji.length > 16) {
+    return c.json({ error: 'Emoji reaction is required' }, 400);
+  }
+
+  const post = await db.prepare('SELECT id, user_id, space_id, is_draft, deleted_at FROM posts WHERE id = ?').bind(postId).first();
+  if (!post || post.deleted_at || !post.space_id || post.is_draft) {
+    return c.json({ error: 'Reactions are only available on published space entries' }, 404);
+  }
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
+  if (!(await canAccessSpace(db, space, userId))) {
+    return c.json({ error: 'Post not found' }, 404);
+  }
+
+  const existing = await db
+    .prepare('SELECT id FROM post_reactions WHERE post_id = ? AND user_id = ? AND emoji = ?')
+    .bind(postId, userId, emoji)
+    .first();
+
+  if (existing) {
+    await db.prepare('DELETE FROM post_reactions WHERE id = ?').bind(existing.id).run();
+  } else {
+    await db
+      .prepare('INSERT INTO post_reactions (id, post_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), postId, userId, emoji, nowIso())
+      .run();
+  }
+
+  const { reactions } = await getSpaceSummaryForReactionsComments(db, post, userId);
+  return c.json({ reactions });
+});
+
+app.post('/posts/:id/comments', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+  const text = typeof body.body === 'string' ? body.body.trim() : '';
+
+  if (!text || text.length > 1000) {
+    return c.json({ error: 'Comment must be between 1 and 1000 characters' }, 400);
+  }
+
+  const post = await db.prepare('SELECT id, user_id, space_id, is_draft, deleted_at FROM posts WHERE id = ?').bind(postId).first();
+  if (!post || post.deleted_at || !post.space_id || post.is_draft) {
+    return c.json({ error: 'Comments are only available on published space entries' }, 404);
+  }
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
+  if (!(await canAccessSpace(db, space, userId))) {
+    return c.json({ error: 'Post not found' }, 404);
+  }
+
+  const id = crypto.randomUUID();
+  const createdAt = nowIso();
+  await db
+    .prepare('INSERT INTO post_comments (id, post_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, postId, userId, text, createdAt)
+    .run();
+
+  const { comments } = await getSpaceSummaryForReactionsComments(db, post, userId);
+  return c.json({ comments }, 201);
+});
+
+app.delete('/posts/:id/comments/:commentId', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const commentId = c.req.param('commentId');
+  const db = c.env.DB;
+
+  const comment = await db
+    .prepare('SELECT id, post_id, user_id FROM post_comments WHERE id = ? AND post_id = ?')
+    .bind(commentId, postId)
+    .first();
+  if (!comment) {
+    return c.json({ error: 'Comment not found' }, 404);
+  }
+
+  const post = await db.prepare('SELECT id, user_id, space_id FROM posts WHERE id = ?').bind(postId).first();
+  const space = post?.space_id
+    ? await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first()
+    : null;
+
+  const canDelete = comment.user_id === userId || post?.user_id === userId || space?.user_id === userId;
+  if (!canDelete) {
+    return c.json({ error: 'Forbidden' }, 403);
+  }
+
+  await db.prepare('DELETE FROM post_comments WHERE id = ?').bind(commentId).run();
+  const { comments } = await getSpaceSummaryForReactionsComments(db, post || { id: postId }, userId);
+  return c.json({ comments });
 });
 
 function parseVanishAtInput(raw) {
-  if (raw === null || raw === '') return { value: null };
-  if (typeof raw !== 'string') return { error: 'Invalid vanish date/time' };
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    return { error: 'Invalid vanish date/time' };
-  }
-  return { value: parsed.toISOString() };
+  return parseIsoTimestampInput(raw, 'vanish date/time');
 }
 
 app.post('/posts', requireAuth, async (c) => {
@@ -1414,6 +2221,9 @@ app.post('/posts', requireAuth, async (c) => {
     return c.json({ error: 'Title is required' }, 400);
   }
 
+  const parsedMood = validateMood(body.mood);
+  if (parsedMood.error) return c.json({ error: parsedMood.error }, 400);
+
   let vanishAt = null;
   if (body.vanish_at !== undefined) {
     const parsedVanish = parseVanishAtInput(body.vanish_at);
@@ -1421,14 +2231,22 @@ app.post('/posts', requireAuth, async (c) => {
     vanishAt = parsedVanish.value;
   }
 
+  let unlockAt = null;
+  if (body.unlock_at !== undefined) {
+    const parsedUnlock = parseIsoTimestampInput(body.unlock_at, 'time-lock unlock date');
+    if (parsedUnlock.error) return c.json({ error: parsedUnlock.error }, 400);
+    unlockAt = parsedUnlock.value;
+  }
+
   const spaceId = body.space_id || null;
   if (spaceId) {
-    const ownedSpace = await db
-      .prepare('SELECT id FROM spaces WHERE id = ? AND user_id = ?')
-      .bind(spaceId, userId)
+    const targetSpace = await db
+      .prepare('SELECT id, user_id FROM spaces WHERE id = ?')
+      .bind(spaceId)
       .first();
-    if (!ownedSpace) {
-      return c.json({ error: 'Selected space does not belong to your account' }, 403);
+    const access = await getSpaceAccess(db, targetSpace, userId);
+    if (!access.allowed || (!access.isOwner && access.role !== 'contributor')) {
+      return c.json({ error: 'You do not have write access to the selected space' }, 403);
     }
   }
 
@@ -1456,8 +2274,8 @@ app.post('/posts', requireAuth, async (c) => {
       .prepare(
         `INSERT INTO posts (
           id, user_id, title, subtitle, body, is_markdown, is_draft, is_pinned,
-          passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, space_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, unlock_at, mood, space_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         postId,
@@ -1473,6 +2291,8 @@ app.post('/posts', requireAuth, async (c) => {
         recoveryKeyWrap,
         body.date_tag || null,
         vanishAt,
+        unlockAt,
+        parsedMood.value,
         spaceId,
         timestamp,
         timestamp
@@ -1495,21 +2315,35 @@ app.put('/posts/:id', requireAuth, async (c) => {
   const db = c.env.DB;
   const body = await c.req.json().catch(() => ({}));
 
-  const existing = await db.prepare('SELECT * FROM posts WHERE id = ? AND user_id = ?').bind(postId, userId).first();
+  const existing = await db
+    .prepare('SELECT * FROM posts WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
+    .bind(postId, userId)
+    .first();
   if (!existing) {
     return c.json({ error: 'Post not found' }, 404);
+  }
+
+  const now = nowIso();
+  const isTimeSealed = Boolean(existing.unlock_at && existing.unlock_at > now);
+  if (
+    isTimeSealed &&
+    (body.body !== undefined ||
+      body.subtitle !== undefined ||
+      body.passphrase_hash !== undefined ||
+      body.encrypted_body !== undefined ||
+      body.unlock_at !== undefined)
+  ) {
+    return c.json({ error: 'Time-locked letters remain sealed until their unlock date.' }, 403);
   }
 
   let nextSpaceId = existing.space_id;
   if (body.space_id !== undefined) {
     nextSpaceId = body.space_id || null;
     if (nextSpaceId) {
-      const ownedSpace = await db
-        .prepare('SELECT id FROM spaces WHERE id = ? AND user_id = ?')
-        .bind(nextSpaceId, userId)
-        .first();
-      if (!ownedSpace) {
-        return c.json({ error: 'Selected space does not belong to your account' }, 403);
+      const targetSpace = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(nextSpaceId).first();
+      const access = await getSpaceAccess(db, targetSpace, userId);
+      if (!access.allowed || (!access.isOwner && access.role !== 'contributor')) {
+        return c.json({ error: 'You do not have write access to the selected space' }, 403);
       }
     }
   }
@@ -1534,17 +2368,33 @@ app.put('/posts/:id', requireAuth, async (c) => {
     return c.json({ error: 'Title is required' }, 400);
   }
 
+  let nextMood = existing.mood || null;
+  if (body.mood !== undefined) {
+    const parsedMood = validateMood(body.mood);
+    if (parsedMood.error) return c.json({ error: parsedMood.error }, 400);
+    nextMood = parsedMood.value;
+  }
+
   const nextSubtitle = body.subtitle !== undefined ? String(body.subtitle).trim() : existing.subtitle;
   const nextIsMarkdown = body.is_markdown !== undefined ? (body.is_markdown ? 1 : 0) : existing.is_markdown;
   const nextIsDraft = body.is_draft !== undefined ? (body.is_draft ? 1 : 0) : existing.is_draft;
   const nextIsPinned = body.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : existing.is_pinned;
   const nextDateTag = body.date_tag !== undefined ? body.date_tag || null : existing.date_tag;
+
   let nextVanishAt = existing.vanish_at || null;
   if (body.vanish_at !== undefined) {
     const parsedVanish = parseVanishAtInput(body.vanish_at);
     if (parsedVanish.error) return c.json({ error: parsedVanish.error }, 400);
     nextVanishAt = parsedVanish.value;
   }
+
+  let nextUnlockAt = existing.unlock_at || null;
+  if (body.unlock_at !== undefined) {
+    const parsedUnlock = parseIsoTimestampInput(body.unlock_at, 'time-lock unlock date');
+    if (parsedUnlock.error) return c.json({ error: parsedUnlock.error }, 400);
+    nextUnlockAt = parsedUnlock.value;
+  }
+
   const nextPassphraseHash =
     body.passphrase_hash !== undefined ? body.passphrase_hash || null : existing.passphrase_hash;
   const nextEncryptedBody =
@@ -1565,7 +2415,7 @@ app.put('/posts/:id', requireAuth, async (c) => {
       .prepare(
         `UPDATE posts SET
           title = ?, subtitle = ?, body = ?, is_markdown = ?, is_draft = ?, is_pinned = ?,
-          passphrase_hash = ?, encrypted_body = ?, recovery_key_wrap = ?, date_tag = ?, vanish_at = ?, space_id = ?, updated_at = ?
+          passphrase_hash = ?, encrypted_body = ?, recovery_key_wrap = ?, date_tag = ?, vanish_at = ?, unlock_at = ?, mood = ?, space_id = ?, updated_at = ?
          WHERE id = ? AND user_id = ?`
       )
       .bind(
@@ -1580,6 +2430,8 @@ app.put('/posts/:id', requireAuth, async (c) => {
         nextRecoveryKeyWrap,
         nextDateTag,
         nextVanishAt,
+        nextUnlockAt,
+        nextMood,
         nextSpaceId,
         nowIso(),
         postId,
@@ -1595,6 +2447,41 @@ app.put('/posts/:id', requireAuth, async (c) => {
   }
 
   await db.batch(stmts);
+
+  // Clean up orphaned /api/images/serve/... assets removed during an unlocked body edit
+  if (!existing.passphrase_hash && !nextPassphraseHash && !isTimeSealed && body.body !== undefined) {
+    const oldKeys = extractOwnedMediaKeys(existing.body, userId);
+    const newKeySet = new Set(extractOwnedMediaKeys(nextBody, userId));
+    for (const oldKey of oldKeys) {
+      if (!newKeySet.has(oldKey)) {
+        await cleanupUnusedOwnedImage(c.env, db, userId, `/api/images/serve/${oldKey}`);
+      }
+    }
+  }
+
+  const updated = await db.prepare('SELECT * FROM posts WHERE id = ?').bind(postId).first();
+  const [enriched] = await enrichPosts(db, [updated]);
+  return c.json({ post: enriched });
+});
+
+app.post('/posts/:id/restore', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const db = c.env.DB;
+
+  const existing = await db
+    .prepare('SELECT * FROM posts WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL')
+    .bind(postId, userId)
+    .first();
+  if (!existing) {
+    return c.json({ error: 'Trashed post not found' }, 404);
+  }
+
+  await db
+    .prepare('UPDATE posts SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ?')
+    .bind(nowIso(), postId, userId)
+    .run();
+
   const updated = await db.prepare('SELECT * FROM posts WHERE id = ?').bind(postId).first();
   const [enriched] = await enrichPosts(db, [updated]);
   return c.json({ post: enriched });
@@ -1611,7 +2498,7 @@ app.post('/posts/:id/recover', requireAuth, async (c) => {
   const body = await c.req.json().catch(() => ({}));
 
   const post = await db
-    .prepare('SELECT id, user_id, passphrase_hash, encrypted_body, recovery_key_wrap FROM posts WHERE id = ? AND user_id = ?')
+    .prepare('SELECT id, user_id, title, passphrase_hash, encrypted_body, recovery_key_wrap FROM posts WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
     .bind(postId, userId)
     .first();
 
@@ -1666,47 +2553,54 @@ app.post('/posts/:id/recover', requireAuth, async (c) => {
       profileRow.recovery_private_key,
       post.recovery_key_wrap
     );
+    await logActivity(db, userId, 'post_recovered', `Recovered locked entry "${post.title}"`);
     return c.json({ cek });
   } catch {
     return c.json({ error: 'Unable to unwrap post recovery key.' }, 500);
   }
 });
 
-function extractOwnedImageKeys(bodyText, userId) {
-  if (!bodyText || typeof bodyText !== 'string') return [];
-  const keys = new Set();
-  const prefix = `/api/images/serve/${userId}/`;
-  const re = /\/api\/images\/serve\/([^"'\s)<>]+)/g;
-  let match;
-  while ((match = re.exec(bodyText)) !== null) {
-    const full = match[1];
-    if (full && `${'/api/images/serve/'}${full}`.startsWith(prefix)) {
-      keys.add(full);
-    }
-  }
-  return [...keys];
-}
-
 app.delete('/posts/:id', requireAuth, async (c) => {
   const userId = c.get('userId');
   const postId = c.req.param('id');
   const db = c.env.DB;
+  const permanent = c.req.query('permanent') === '1';
 
-  const existing = await db.prepare('SELECT id, body FROM posts WHERE id = ? AND user_id = ?')
-    .bind(postId, userId)
+  const existing = await db.prepare('SELECT id, user_id, body, space_id, deleted_at FROM posts WHERE id = ?')
+    .bind(postId)
     .first();
   if (!existing) {
     return c.json({ error: 'Post not found' }, 404);
   }
 
+  // Space owners removing a contributor's post detach it from their space without deleting the author's entry
+  if (existing.user_id !== userId) {
+    const space = existing.space_id
+      ? await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(existing.space_id).first()
+      : null;
+    if (!space || space.user_id !== userId) {
+      return c.json({ error: 'Post not found' }, 404);
+    }
+    await db.prepare('UPDATE posts SET space_id = NULL, is_pinned = 0 WHERE id = ?').bind(postId).run();
+    return c.json({ ok: true, removed_from_space: true });
+  }
+
+  if (!permanent && !existing.deleted_at) {
+    await db
+      .prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND user_id = ?')
+      .bind(nowIso(), postId, userId)
+      .run();
+    return c.json({ ok: true, trashed: true });
+  }
+
   await db.prepare('DELETE FROM posts WHERE id = ? AND user_id = ?').bind(postId, userId).run();
 
-  const imageKeys = extractOwnedImageKeys(existing.body, userId);
+  const imageKeys = extractOwnedMediaKeys(existing.body, userId);
   for (const key of imageKeys) {
     await cleanupUnusedOwnedImage(c.env, db, userId, `/api/images/serve/${key}`);
   }
 
-  return c.json({ ok: true });
+  return c.json({ ok: true, permanent: true });
 });
 
 // ── Tags Routes ──
@@ -1804,6 +2698,66 @@ app.delete('/tags/:id', requireAuth, async (c) => {
   return c.json({ ok: true });
 });
 
+// ── Templates Routes ──
+
+app.get('/templates', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const { results } = await c.env.DB.prepare(
+    'SELECT id, user_id, name, subtitle, body, mood, created_at FROM post_templates WHERE user_id = ? ORDER BY created_at DESC'
+  )
+    .bind(userId)
+    .all();
+  return c.json({ templates: results || [] });
+});
+
+app.post('/templates', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
+  if (!name) {
+    return c.json({ error: 'Template name is required' }, 400);
+  }
+
+  const parsedMood = validateMood(body.mood);
+  if (parsedMood.error) return c.json({ error: parsedMood.error }, 400);
+
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS cnt FROM post_templates WHERE user_id = ?')
+    .bind(userId)
+    .first();
+  if (Number(countRow?.cnt || 0) >= MAX_TEMPLATES_PER_USER) {
+    return c.json({ error: `You can save up to ${MAX_TEMPLATES_PER_USER} custom templates` }, 400);
+  }
+
+  const id = crypto.randomUUID();
+  const createdAt = nowIso();
+  const subtitle = typeof body.subtitle === 'string' ? body.subtitle.trim().slice(0, 200) : '';
+  const templateBody = typeof body.body === 'string' ? body.body : '';
+
+  await db
+    .prepare(
+      'INSERT INTO post_templates (id, user_id, name, subtitle, body, mood, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .bind(id, userId, name, subtitle, templateBody, parsedMood.value || '', createdAt)
+    .run();
+
+  const template = await db.prepare('SELECT * FROM post_templates WHERE id = ?').bind(id).first();
+  return c.json({ template }, 201);
+});
+
+app.delete('/templates/:id', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const templateId = c.req.param('id');
+  const res = await c.env.DB.prepare('DELETE FROM post_templates WHERE id = ? AND user_id = ?')
+    .bind(templateId, userId)
+    .run();
+  if (!res.meta?.changes) {
+    return c.json({ error: 'Template not found' }, 404);
+  }
+  return c.json({ ok: true });
+});
+
 // ── Spaces Routes ──
 
 app.get('/spaces', requireAuth, async (c) => {
@@ -1812,7 +2766,7 @@ app.get('/spaces', requireAuth, async (c) => {
 
   const { results: ownedRows } = await db
     .prepare(
-      `SELECT s.*, t.name AS tag_name
+      `SELECT s.*, t.name AS tag_name, 'owner' AS my_role, 0 AS hidden, 0 AS muted
        FROM spaces s
        LEFT JOIN tags t ON t.id = s.tag_id
        WHERE s.user_id = ?
@@ -1827,14 +2781,21 @@ app.get('/spaces', requireAuth, async (c) => {
     const { results } = await db
       .prepare(
         `SELECT s.*, t.name AS tag_name,
-           (
-             SELECT COUNT(*)
-             FROM posts p
-             WHERE p.space_id = s.id
-               AND p.is_draft = 0
-               AND p.user_id != ?
-               AND COALESCE(p.updated_at, p.created_at) > COALESCE(sr.last_read_at, sm.created_at)
-           ) AS unread_count
+           COALESCE(sm.role, 'reader') AS my_role,
+           COALESCE(sr.hidden, 0) AS hidden,
+           COALESCE(sr.muted, 0) AS muted,
+           CASE
+             WHEN COALESCE(sr.muted, 0) = 1 THEN 0
+             ELSE (
+               SELECT COUNT(*)
+               FROM posts p
+               WHERE p.space_id = s.id
+                 AND p.deleted_at IS NULL
+                 AND p.is_draft = 0
+                 AND p.user_id != ?
+                 AND COALESCE(p.updated_at, p.created_at) > COALESCE(sr.last_read_at, sm.created_at)
+             )
+           END AS unread_count
          FROM spaces s
          LEFT JOIN tags t ON t.id = s.tag_id
          JOIN space_members sm ON sm.space_id = s.id
@@ -1914,11 +2875,82 @@ app.get('/spaces/:id', requireAuth, async (c) => {
     .bind(spaceId)
     .first();
 
-  if (!(await canAccessSpace(db, row, userId))) {
+  const access = await getSpaceAccess(db, row, userId);
+  if (!access.allowed) {
     return c.json({ error: 'Space not available' }, 404);
   }
 
+  let hidden = 0;
+  let muted = 0;
+  if (!access.isOwner) {
+    const prefRow = await db
+      .prepare('SELECT hidden, muted FROM space_reads WHERE space_id = ? AND user_id = ?')
+      .bind(spaceId, userId)
+      .first();
+    hidden = Number(prefRow?.hidden || 0);
+    muted = Number(prefRow?.muted || 0);
+  }
+
+  return c.json({ space: formatSpace({ ...row, my_role: access.role, hidden, muted }) });
+});
+
+app.post('/spaces/:id/regenerate-link', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const spaceId = c.req.param('id');
+  const db = c.env.DB;
+
+  const existing = await db.prepare('SELECT id, name FROM spaces WHERE id = ? AND user_id = ?').bind(spaceId, userId).first();
+  if (!existing) {
+    return c.json({ error: 'Space not found' }, 404);
+  }
+
+  const nextLink = crypto.randomUUID();
+  await db
+    .prepare('UPDATE spaces SET share_link = ? WHERE id = ? AND user_id = ?')
+    .bind(nextLink, spaceId, userId)
+    .run();
+
+  await logActivity(db, userId, 'share_link_regenerated', `Regenerated invite link for "${existing.name}"`);
+
+  const row = await db
+    .prepare("SELECT s.*, t.name AS tag_name, 'owner' AS my_role FROM spaces s LEFT JOIN tags t ON t.id = s.tag_id WHERE s.id = ?")
+    .bind(spaceId)
+    .first();
+
   return c.json({ space: formatSpace(row) });
+});
+
+app.post('/spaces/:id/preferences', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const spaceId = c.req.param('id');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(spaceId).first();
+  const access = await getSpaceAccess(db, space, userId);
+  if (!access.allowed || access.isOwner) {
+    return c.json({ error: 'Shared space membership not found' }, 404);
+  }
+
+  const existing = await db
+    .prepare('SELECT last_read_at, hidden, muted FROM space_reads WHERE space_id = ? AND user_id = ?')
+    .bind(spaceId, userId)
+    .first();
+
+  const nextHidden = body.hidden !== undefined ? (body.hidden ? 1 : 0) : Number(existing?.hidden || 0);
+  const nextMuted = body.muted !== undefined ? (body.muted ? 1 : 0) : Number(existing?.muted || 0);
+  const lastReadAt = existing?.last_read_at || nowIso();
+
+  await db
+    .prepare(
+      `INSERT INTO space_reads (space_id, user_id, last_read_at, hidden, muted)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(space_id, user_id) DO UPDATE SET hidden = excluded.hidden, muted = excluded.muted`
+    )
+    .bind(spaceId, userId, lastReadAt, nextHidden, nextMuted)
+    .run();
+
+  return c.json({ ok: true, hidden: Boolean(nextHidden), muted: Boolean(nextMuted) });
 });
 
 app.put('/spaces/:id', requireAuth, async (c) => {
@@ -1992,28 +3024,48 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
   const spaceId = c.req.param('id');
   const page = Math.max(0, parseInt(c.req.query('page') || '0', 10) || 0);
   const tagId = (c.req.query('tag') || '').trim();
+  const search = (c.req.query('search') || '').trim();
+  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
+  const excludePinned = c.req.query('exclude_pinned') === '1';
   const db = c.env.DB;
 
   const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(spaceId).first();
-  if (!(await canAccessSpace(db, space, userId))) {
+  const access = await getSpaceAccess(db, space, userId);
+  if (!access.allowed) {
     return c.json({ error: 'Space not available' }, 404);
   }
 
-  let baseWhere = 'space_id = ? AND (is_draft = 0 OR user_id = ?)';
+  let baseWhere = 'deleted_at IS NULL AND space_id = ? AND (is_draft = 0 OR user_id = ?)';
   const baseParams = [spaceId, userId];
   if (tagId) {
     baseWhere += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     baseParams.push(tagId);
   }
+  if (moodFilter && VALID_MOODS.has(moodFilter)) {
+    baseWhere += ' AND mood = ?';
+    baseParams.push(moodFilter);
+  }
+
+  let filteredWhere = baseWhere;
+  const filteredParams = [...baseParams];
+  if (search) {
+    filteredWhere = appendSearchFilter(filteredWhere, filteredParams, search, nowIso());
+  }
 
   const countRow = await db
-    .prepare(`SELECT COUNT(*) AS total FROM posts WHERE ${baseWhere}`)
-    .bind(...baseParams)
+    .prepare(`SELECT COUNT(*) AS total FROM posts WHERE ${filteredWhere}`)
+    .bind(...filteredParams)
     .first();
   const totalCount = Number(countRow?.total || 0);
 
-  const postSql = `SELECT * FROM posts WHERE ${baseWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
-  const postParams = [...baseParams, PAGE_SIZE + 1, page * PAGE_SIZE];
+  let streamWhere = filteredWhere;
+  const streamParams = [...filteredParams];
+  if (excludePinned) {
+    streamWhere += ' AND is_pinned = 0';
+  }
+
+  const postSql = `SELECT * FROM posts WHERE ${streamWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+  const postParams = [...streamParams, PAGE_SIZE + 1, page * PAGE_SIZE];
 
   const { results: rows } = await db.prepare(postSql).bind(...postParams).all();
 
@@ -2025,14 +3077,14 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
   let unreadCount = 0;
   let lastReadAt = null;
   if (page === 0) {
-    const pinnedSql = `SELECT * FROM posts WHERE ${baseWhere} AND is_pinned = 1 ORDER BY created_at DESC`;
-    const { results: pinnedRows } = await db.prepare(pinnedSql).bind(...baseParams).all();
+    const pinnedSql = `SELECT * FROM posts WHERE ${filteredWhere} AND is_pinned = 1 ORDER BY created_at DESC`;
+    const { results: pinnedRows } = await db.prepare(pinnedSql).bind(...filteredParams).all();
     pinnedPosts = await enrichPosts(db, pinnedRows || []);
 
     if (space.user_id !== userId) {
       const username = await getMyUsername(db, userId);
       const [readRow, memberRow] = await Promise.all([
-        db.prepare('SELECT last_read_at FROM space_reads WHERE space_id = ? AND user_id = ?').bind(spaceId, userId).first(),
+        db.prepare('SELECT last_read_at, hidden, muted FROM space_reads WHERE space_id = ? AND user_id = ?').bind(spaceId, userId).first(),
         username
           ? db
               .prepare('SELECT created_at FROM space_members WHERE space_id = ? AND LOWER(member_username) = LOWER(?)')
@@ -2041,12 +3093,13 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
           : Promise.resolve(null),
       ]);
       lastReadAt = readRow?.last_read_at || memberRow?.created_at || null;
-      if (lastReadAt) {
+      if (lastReadAt && !readRow?.muted) {
         const unreadRow = await db
           .prepare(
             `SELECT COUNT(*) AS unread
              FROM posts
              WHERE space_id = ?
+               AND deleted_at IS NULL
                AND is_draft = 0
                AND user_id != ?
                AND COALESCE(updated_at, created_at) > ?`
@@ -2067,7 +3120,7 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
     }
   }
 
-  return c.json({ posts, pinnedPosts, hasMore, totalCount, unreadCount, lastReadAt });
+  return c.json({ posts, pinnedPosts, hasMore, totalCount, unreadCount, lastReadAt, myRole: access.role });
 });
 
 app.post('/spaces/:id/read', requireAuth, async (c) => {
@@ -2123,6 +3176,7 @@ app.post('/spaces/:id/members', requireAuth, async (c) => {
   const db = c.env.DB;
   const body = await c.req.json().catch(() => ({}));
   const usernameInput = typeof body.username === 'string' ? body.username.trim() : '';
+  const role = body.role === 'contributor' ? 'contributor' : 'reader';
 
   if (!usernameInput) {
     return c.json({ error: 'Username is required' }, 400);
@@ -2155,8 +3209,8 @@ app.post('/spaces/:id/members', requireAuth, async (c) => {
   const id = crypto.randomUUID();
   const createdAt = nowIso();
   await db
-    .prepare('INSERT INTO space_members (id, space_id, member_username, added_by, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, spaceId, targetProfile.username, userId, createdAt)
+    .prepare('INSERT INTO space_members (id, space_id, member_username, role, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, spaceId, targetProfile.username, role, userId, createdAt)
     .run();
 
   const member = await db.prepare('SELECT * FROM space_members WHERE id = ?').bind(id).first();
@@ -2173,6 +3227,35 @@ app.post('/spaces/:id/members', requireAuth, async (c) => {
     },
     201
   );
+});
+
+app.put('/spaces/:id/members/:username', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const spaceId = c.req.param('id');
+  const username = decodeURIComponent(c.req.param('username'));
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+  const role = body.role === 'contributor' ? 'contributor' : body.role === 'reader' ? 'reader' : null;
+
+  if (!role) {
+    return c.json({ error: 'Role must be reader or contributor' }, 400);
+  }
+
+  const space = await db.prepare('SELECT id FROM spaces WHERE id = ? AND user_id = ?').bind(spaceId, userId).first();
+  if (!space) {
+    return c.json({ error: 'Space not found' }, 404);
+  }
+
+  const res = await db
+    .prepare('UPDATE space_members SET role = ? WHERE space_id = ? AND LOWER(member_username) = LOWER(?)')
+    .bind(role, spaceId, username)
+    .run();
+
+  if (!res.meta?.changes) {
+    return c.json({ error: 'Member not found' }, 404);
+  }
+
+  return c.json({ ok: true, role });
 });
 
 app.delete('/spaces/:id/members/:username', requireAuth, async (c) => {
@@ -2221,7 +3304,7 @@ app.get('/shared/:shareLink/post/:postId', requireAuth, async (c) => {
   }
 
   const post = await db
-    .prepare('SELECT id FROM posts WHERE id = ? AND space_id = ? AND (is_draft = 0 OR user_id = ?)')
+    .prepare('SELECT id FROM posts WHERE id = ? AND space_id = ? AND deleted_at IS NULL AND (is_draft = 0 OR user_id = ?)')
     .bind(postId, space.id, userId)
     .first();
 
@@ -2317,20 +3400,24 @@ app.get('/people/:username', requireAuth, async (c) => {
   return c.json({ person: people[0] });
 });
 
-// ── Image Upload & Delete Routes ──
+// ── Media Upload & Delete Routes (Images & Voice Memo Audio) ──
 
-app.post('/images', requireAuth, async (c) => {
+async function handleMediaUpload(c) {
   const userId = c.get('userId');
   const formData = await c.req.formData().catch(() => null);
   const file = formData?.get('file');
 
   if (!file || typeof file === 'string') {
-    return c.json({ error: 'Image file is required' }, 400);
+    return c.json({ error: 'Media file is required' }, 400);
   }
 
-  const ext = ALLOWED_IMAGE_TYPES[file.type];
+  const mimeType = normalizeMimeType(file.type);
+  const ext = ALLOWED_MEDIA_TYPES[mimeType];
   if (!ext) {
-    return c.json({ error: 'Only PNG, JPEG, WebP, GIF, and AVIF images are allowed' }, 400);
+    return c.json(
+      { error: 'Allowed formats: PNG, JPEG, WebP, GIF, AVIF images and WebM, M4A, MP3, OGG, WAV audio' },
+      400
+    );
   }
 
   const buffer = await file.arrayBuffer();
@@ -2338,27 +3425,27 @@ app.post('/images', requireAuth, async (c) => {
 
   if (c.env.IMAGES) {
     if (buffer.byteLength > R2_MAX_IMAGE_BYTES) {
-      return c.json({ error: 'Image must be 5 MB or smaller' }, 400);
+      return c.json({ error: 'File must be 5 MB or smaller' }, 400);
     }
     await c.env.IMAGES.put(key, buffer, {
-      httpMetadata: { contentType: file.type },
+      httpMetadata: { contentType: mimeType },
     });
   } else {
     if (buffer.byteLength > D1_MAX_IMAGE_BYTES) {
       return c.json(
-        { error: 'Image must be 2 MB or smaller (or enable R2 storage for up to 5 MB)' },
+        { error: 'File must be 2 MB or smaller (or enable R2 storage for up to 5 MB)' },
         400
       );
     }
     const bytes = new Uint8Array(buffer);
     if (bytes.byteLength <= D1_CHUNK_BYTES) {
       await c.env.DB.prepare('INSERT INTO media (key, user_id, content_type, data) VALUES (?, ?, ?, ?)')
-        .bind(key, userId, file.type, bytes)
+        .bind(key, userId, mimeType, bytes)
         .run();
     } else {
       const stmts = [
         c.env.DB.prepare('INSERT INTO media (key, user_id, content_type, data) VALUES (?, ?, ?, ?)')
-          .bind(key, userId, file.type, new Uint8Array(0)),
+          .bind(key, userId, mimeType, new Uint8Array(0)),
       ];
       let idx = 0;
       for (let offset = 0; offset < bytes.byteLength; offset += D1_CHUNK_BYTES) {
@@ -2372,8 +3459,11 @@ app.post('/images', requireAuth, async (c) => {
     }
   }
 
-  return c.json({ url: `/api/images/serve/${key}` }, 201);
-});
+  return c.json({ url: `/api/images/serve/${key}`, content_type: mimeType }, 201);
+}
+
+app.post('/images', requireAuth, handleMediaUpload);
+app.post('/media', requireAuth, handleMediaUpload);
 
 app.delete('/images/*', requireAuth, async (c) => {
   const userId = c.get('userId');
@@ -2405,7 +3495,7 @@ app.get('/data/export', requireAuth, async (c) => {
     return c.json({ error: 'Start date must be on or before end date' }, 400);
   }
 
-  let postsSql = 'SELECT * FROM posts WHERE user_id = ?';
+  let postsSql = 'SELECT * FROM posts WHERE user_id = ? AND deleted_at IS NULL';
   const postsParams = [userId];
   if (from) {
     postsSql += " AND COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) >= ?";
@@ -2464,6 +3554,8 @@ app.get('/data/export', requireAuth, async (c) => {
     is_pinned: Boolean(p.is_pinned),
   }));
 
+  await logActivity(db, userId, 'data_exported', `Exported ${posts.length} entry(s)`);
+
   return c.json({
     version: 2,
     exported_at: nowIso(),
@@ -2485,9 +3577,13 @@ app.post('/data/import', requireAuth, async (c) => {
     return c.json({ error: 'Invalid export file' }, 400);
   }
 
-  const [existingTagsRes, existingSpacesRes] = await Promise.all([
+  const [existingTagsRes, existingSpacesRes, existingPostsRes] = await Promise.all([
     db.prepare('SELECT id, name FROM tags WHERE user_id = ?').bind(userId).all(),
     db.prepare('SELECT id, name FROM spaces WHERE user_id = ?').bind(userId).all(),
+    db
+      .prepare('SELECT id, title, date_tag, created_at, space_id FROM posts WHERE user_id = ? AND deleted_at IS NULL')
+      .bind(userId)
+      .all(),
   ]);
   const tagNameMap = new Map((existingTagsRes.results || []).map((t) => [t.name, t.id]));
   const tagIdMap = new Map();
@@ -2547,28 +3643,56 @@ app.post('/data/import', requireAuth, async (c) => {
     );
   }
 
+  const existingPostIdSet = new Set();
+  const existingSignatureSet = new Set();
+  const buildPostSignature = (title, dateTag, createdAt, spaceId) =>
+    `${String(title || '').trim().toLowerCase()}|${dateTag || ''}|${String(createdAt || '').slice(0, 19)}|${spaceId || ''}`;
+
+  for (const ep of existingPostsRes.results || []) {
+    existingPostIdSet.add(ep.id);
+    existingSignatureSet.add(buildPostSignature(ep.title, ep.date_tag, ep.created_at, ep.space_id));
+  }
+
   const postIdMap = new Map();
   const postInserts = [];
+  let skippedPosts = 0;
+
   for (const post of data.posts || []) {
+    const mappedSpaceId = post.space_id ? spaceIdMap.get(post.space_id) || null : null;
+    const postTitle = typeof post.title === 'string' ? post.title : '';
+    const postCreatedAt = post.created_at || nowIso();
+    const signature = buildPostSignature(postTitle, post.date_tag || null, postCreatedAt, mappedSpaceId);
+
+    if ((post.id && existingPostIdSet.has(post.id)) || existingSignatureSet.has(signature)) {
+      skippedPosts += 1;
+      continue;
+    }
+
+    existingSignatureSet.add(signature);
     const newId = crypto.randomUUID();
     if (post.id) postIdMap.set(post.id, newId);
-    const mappedSpaceId = post.space_id ? spaceIdMap.get(post.space_id) || null : null;
     const parsedVanish =
       post.vanish_at !== undefined && post.vanish_at !== null && post.vanish_at !== ''
-        ? parseVanishAtInput(post.vanish_at)
+        ? parseIsoTimestampInput(post.vanish_at, 'vanish date/time')
         : { value: null };
+    const parsedUnlock =
+      post.unlock_at !== undefined && post.unlock_at !== null && post.unlock_at !== ''
+        ? parseIsoTimestampInput(post.unlock_at, 'unlock date/time')
+        : { value: null };
+    const parsedMood = validateMood(post.mood);
+
     postInserts.push(
       db
         .prepare(
           `INSERT INTO posts (
             id, user_id, title, subtitle, body, is_markdown, is_draft, is_pinned,
-            passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, space_id, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, unlock_at, mood, space_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           newId,
           userId,
-          typeof post.title === 'string' ? post.title : '',
+          postTitle,
           typeof post.subtitle === 'string' ? post.subtitle : '',
           post.passphrase_hash ? '' : typeof post.body === 'string' ? post.body : '',
           post.is_markdown ? 1 : 0,
@@ -2579,9 +3703,11 @@ app.post('/data/import', requireAuth, async (c) => {
           post.recovery_key_wrap || null,
           post.date_tag || null,
           parsedVanish.value || null,
+          parsedUnlock.value || null,
+          parsedMood.value || null,
           mappedSpaceId,
-          post.created_at || nowIso(),
-          post.updated_at || post.created_at || nowIso()
+          postCreatedAt,
+          post.updated_at || postCreatedAt
         )
     );
   }
@@ -2605,12 +3731,22 @@ app.post('/data/import', requireAuth, async (c) => {
     await db.batch(allStmts.slice(i, i + 50));
   }
 
+  await logActivity(
+    db,
+    userId,
+    'data_imported',
+    `Imported ${postInserts.length} entry(s), skipped ${skippedPosts} duplicate(s)`
+  );
+
   return c.json({
     ok: true,
     imported: {
       tags: tagInserts.length,
       spaces: spaceInserts.length,
       posts: postInserts.length,
+    },
+    skipped: {
+      posts: skippedPosts,
     },
   });
 });

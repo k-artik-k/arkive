@@ -50,6 +50,13 @@ export async function apiLogout() {
   return request('/auth/logout', { method: 'POST' });
 }
 
+export async function apiLogoutAll({ includeCurrent = false } = {}) {
+  return request('/auth/logout-all', {
+    method: 'POST',
+    body: { include_current: includeCurrent },
+  });
+}
+
 export async function apiUpdatePassword(password) {
   return request('/auth/password', { method: 'PUT', body: { password } });
 }
@@ -64,7 +71,7 @@ export async function apiDeleteAccount() {
   return request('/auth/account', { method: 'DELETE' });
 }
 
-// ── Profile ──
+// ── Profile & Security ──
 
 export async function apiGetProfile() {
   return request('/profile');
@@ -78,23 +85,56 @@ export async function apiGenerateRecoveryCode() {
   return request('/profile/recovery-code', { method: 'POST' });
 }
 
+export async function apiSetAppPin(payload) {
+  return request('/profile/pin', { method: 'PUT', body: payload });
+}
+
+export async function apiVerifyAppPin(pin) {
+  return request('/profile/pin/verify', { method: 'POST', body: { pin } });
+}
+
+export async function apiGetReminderStatus({ date, start, end } = {}) {
+  const params = new URLSearchParams();
+  if (date) params.set('date', date);
+  if (start) params.set('start', start);
+  if (end) params.set('end', end);
+  const qs = params.toString();
+  return request(`/profile/reminder-status${qs ? `?${qs}` : ''}`);
+}
+
+export async function apiGetActivityLogs() {
+  return request('/activity');
+}
+
 // ── Posts ──
 
-export async function apiGetPosts({ page = 0, search = '', tag = '', drafts = false } = {}) {
+export async function apiGetPosts({
+  page = 0,
+  search = '',
+  tag = '',
+  drafts = false,
+  mood = '',
+  scope = 'mine',
+  excludePinned = false,
+} = {}) {
   const params = new URLSearchParams();
   if (page) params.set('page', String(page));
   if (search) params.set('search', search);
   if (tag) params.set('tag', tag);
   if (drafts) params.set('drafts', '1');
+  if (mood) params.set('mood', mood);
+  if (scope && scope !== 'mine') params.set('scope', scope);
+  if (excludePinned) params.set('exclude_pinned', '1');
   const qs = params.toString();
   return request(`/posts${qs ? `?${qs}` : ''}`);
 }
 
-export async function apiGetPinnedPosts({ search = '', tag = '', drafts = false } = {}) {
+export async function apiGetPinnedPosts({ search = '', tag = '', drafts = false, mood = '' } = {}) {
   const params = new URLSearchParams();
   if (search) params.set('search', search);
   if (tag) params.set('tag', tag);
   if (drafts) params.set('drafts', '1');
+  if (mood) params.set('mood', mood);
   const qs = params.toString();
   return request(`/posts/pinned${qs ? `?${qs}` : ''}`);
 }
@@ -103,12 +143,47 @@ export async function apiGetPostIds() {
   return request('/posts/ids');
 }
 
-export async function apiGetCalendarPosts(year) {
-  return request(`/posts/calendar?year=${encodeURIComponent(year)}`);
+export async function apiGetOnThisDayPosts({ monthDay = '', year = '' } = {}) {
+  const params = new URLSearchParams();
+  if (monthDay) params.set('monthDay', monthDay);
+  if (year) params.set('year', year);
+  const qs = params.toString();
+  return request(`/posts/on-this-day${qs ? `?${qs}` : ''}`);
+}
+
+export async function apiGetLinkCandidates(q = '') {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  const qs = params.toString();
+  return request(`/posts/link-candidates${qs ? `?${qs}` : ''}`);
+}
+
+export async function apiGetCalendarPosts(year, { includeAll = false, includeShared = false, mood = '' } = {}) {
+  const params = new URLSearchParams({ year: String(year) });
+  if (includeAll) params.set('includeAll', '1');
+  if (includeShared) params.set('includeShared', '1');
+  if (mood) params.set('mood', mood);
+  return request(`/posts/calendar?${params.toString()}`);
 }
 
 export async function apiGetDueVanishPosts() {
   return request('/posts/vanish-due');
+}
+
+export async function apiGetTrashPosts() {
+  return request('/posts/trash');
+}
+
+export async function apiRestorePost(id) {
+  return request(`/posts/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+}
+
+export async function apiEmptyTrash() {
+  return request('/posts/trash/empty', { method: 'DELETE' });
+}
+
+export async function apiBulkPosts(payload) {
+  return request('/posts/bulk', { method: 'POST', body: payload });
 }
 
 export async function apiGetPost(id) {
@@ -130,8 +205,45 @@ export async function apiUpdatePost(id, data) {
   return request(`/posts/${encodeURIComponent(id)}`, { method: 'PUT', body: data });
 }
 
-export async function apiDeletePost(id) {
-  return request(`/posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export async function apiDeletePost(id, { permanent = false } = {}) {
+  return request(`/posts/${encodeURIComponent(id)}${permanent ? '?permanent=1' : ''}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function apiToggleReaction(postId, emoji) {
+  return request(`/posts/${encodeURIComponent(postId)}/reactions`, {
+    method: 'POST',
+    body: { emoji },
+  });
+}
+
+export async function apiAddComment(postId, body) {
+  return request(`/posts/${encodeURIComponent(postId)}/comments`, {
+    method: 'POST',
+    body: { body },
+  });
+}
+
+export async function apiDeleteComment(postId, commentId) {
+  return request(
+    `/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+// ── Templates ──
+
+export async function apiGetTemplates() {
+  return request('/templates');
+}
+
+export async function apiCreateTemplate(data) {
+  return request('/templates', { method: 'POST', body: data });
+}
+
+export async function apiDeleteTemplate(id) {
+  return request(`/templates/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 // ── Tags ──
@@ -174,10 +286,27 @@ export async function apiDeleteSpace(id) {
   return request(`/spaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export async function apiGetSpacePosts(spaceId, { page = 0, tag = '' } = {}) {
+export async function apiRegenerateSpaceLink(spaceId) {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/regenerate-link`, { method: 'POST' });
+}
+
+export async function apiUpdateSpacePreferences(spaceId, prefs) {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/preferences`, {
+    method: 'POST',
+    body: prefs,
+  });
+}
+
+export async function apiGetSpacePosts(
+  spaceId,
+  { page = 0, tag = '', search = '', mood = '', excludePinned = false } = {}
+) {
   const params = new URLSearchParams();
   if (page) params.set('page', String(page));
   if (tag) params.set('tag', tag);
+  if (search) params.set('search', search);
+  if (mood) params.set('mood', mood);
+  if (excludePinned) params.set('exclude_pinned', '1');
   const qs = params.toString();
   return request(`/spaces/${encodeURIComponent(spaceId)}/posts${qs ? `?${qs}` : ''}`);
 }
@@ -190,11 +319,21 @@ export async function apiGetSpaceMembers(spaceId) {
   return request(`/spaces/${encodeURIComponent(spaceId)}/members`);
 }
 
-export async function apiAddSpaceMember(spaceId, username) {
+export async function apiAddSpaceMember(spaceId, username, role = 'reader') {
   return request(`/spaces/${encodeURIComponent(spaceId)}/members`, {
     method: 'POST',
-    body: { username },
+    body: { username, role },
   });
+}
+
+export async function apiUpdateSpaceMemberRole(spaceId, username, role) {
+  return request(
+    `/spaces/${encodeURIComponent(spaceId)}/members/${encodeURIComponent(username)}`,
+    {
+      method: 'PUT',
+      body: { role },
+    }
+  );
 }
 
 export async function apiRemoveSpaceMember(spaceId, username) {
@@ -226,12 +365,16 @@ export async function apiGetPerson(username) {
   return request(`/people/${encodeURIComponent(username)}`);
 }
 
-// ── Images ──
+// ── Media (Images & Voice Memos) ──
 
-export async function apiUploadImage(file) {
+export async function apiUploadMedia(file) {
   const formData = new FormData();
   formData.append('file', file);
-  return request('/images', { method: 'POST', body: formData });
+  return request('/media', { method: 'POST', body: formData });
+}
+
+export async function apiUploadImage(file) {
+  return apiUploadMedia(file);
 }
 
 // ── Data Export / Import ──

@@ -1,0 +1,74 @@
+.app-lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.app-lock-card {
+  width: min(100%, 360px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  box-shadow: var(--shadow-lg);
+}
+
+.app-lock-avatar {
+  margin-bottom: 14px;
+}
+
+.app-lock-title {
+  font-family: var(--font);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.app-lock-subtitle {
+  margin-top: 4px;
+  font-size: 13px;
+  opacity: 0.72;
+}
+
+.app-lock-form {
+  width: 100%;
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.app-lock-form input {
+  width: 100%;
+  text-align: center;
+  font-size: 16px;
+  letter-spacing: 0.16em;
+}
+
+.app-lock-error {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.app-lock-submit {
+  width: 100%;
+}
+
+.app-lock-signout {
+  margin-top: 16px;
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.app-lock-signout:hover {
+  opacity: 1;
+  text-decoration: underline;
+}

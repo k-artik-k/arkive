@@ -99,3 +99,37 @@
   padding: 2px 8px;
   border-radius: var(--radius-pill);
 }
+
+.post-card.selectable {
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: var(--radius);
+}
+
+.post-card.selected {
+  background: rgba(185, 77, 63, 0.12);
+}
+
+.post-card-select-cb {
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.post-card-mood,
+.post-card-timelock,
+.post-card-author {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.post-card-timelock {
+  border: 1px solid var(--border);
+  font-size: 10px;
+}

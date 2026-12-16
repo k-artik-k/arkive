@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { apiGetActivityLogs } from '../api';
 import { AVATAR_ACCEPT, uploadProfilePhoto } from '../utils/avatarUpload';
-import { exportAllData, importData, resolveExportRange } from '../utils/exportImport';
+import {
+  exportAllData,
+  exportMarkdownData,
+  exportPrintableHtml,
+  importData,
+  resolveExportRange,
+} from '../utils/exportImport';
+import { DEFAULT_PREFERENCES, mergePreferences } from '../utils/preferences';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
 import SettingsShell from '../components/SettingsShell';
@@ -13,15 +21,40 @@ export default function SettingsProfile() {
     updateProfile,
     updateUsername,
     updatePassword,
+    setAppPin,
+    lockApp,
+    signOutAllDevices,
     generateRecoveryCode,
     deleteAccount,
     signOut,
   } = useAuth();
+
   const [username, setUsername] = useState('');
   const [usernameState, setUsernameState] = useState({ error: '', success: '', saving: false });
   const [avatarState, setAvatarState] = useState({ error: '', success: '', saving: false });
   const [showAvatarPreview, setShowAvatarPreview] = useState(false);
   const avatarFileInputRef = useRef(null);
+
+  const [appearanceState, setAppearanceState] = useState({ error: '', success: '', saving: false });
+
+  // Customizable reminder state
+  const [remEnabled, setRemEnabled] = useState(false);
+  const [remTime, setRemTime] = useState('22:00');
+  const [remPhrase, setRemPhrase] = useState(DEFAULT_PREFERENCES.reminder.phrase);
+  const [remSkipPosted, setRemSkipPosted] = useState(true);
+  const [remBrowserNotif, setRemBrowserNotif] = useState(false);
+  const [remState, setRemState] = useState({ error: '', success: '', saving: false });
+
+  // App PIN & Sessions state
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [currentPinOrPass, setCurrentPinOrPass] = useState('');
+  const [pinState, setPinState] = useState({ error: '', success: '', saving: false });
+  const [sessionState, setSessionState] = useState({ error: '', success: '', saving: false });
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [activityLogs, setActivityLogs] = useState([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [passwordState, setPasswordState] = useState({ error: '', success: '', saving: false });
@@ -51,10 +84,20 @@ export default function SettingsProfile() {
     user?.email?.split('@')[0] ||
     'user';
   const identiconSeed = profile?.id || user?.id || profile?.username || 'default';
+  const prefs = mergePreferences(profile?.preferences);
 
   useEffect(() => {
     setUsername(currentUsername);
   }, [currentUsername]);
+
+  useEffect(() => {
+    const r = mergePreferences(profile?.preferences).reminder;
+    setRemEnabled(r.enabled);
+    setRemTime(r.time);
+    setRemPhrase(r.phrase);
+    setRemSkipPosted(r.skipIfPostedToday);
+    setRemBrowserNotif(r.browserNotifications);
+  }, [profile?.preferences]);
 
   const deleteMatches = deleteInput.trim() === currentUsername;
 
@@ -113,6 +156,175 @@ export default function SettingsProfile() {
     await handlePhotoUpload(file);
   }
 
+  async function handlePreferencePatch(patch, setStatusFn = setAppearanceState, okMessage = 'Preferences saved.') {
+    setStatusFn({ error: '', success: '', saving: true });
+    const { error } = await updateProfile({ preferences: patch });
+    if (error) {
+      setStatusFn({ error: error.message || 'Unable to save preferences.', success: '', saving: false });
+      return false;
+    }
+    setStatusFn({ error: '', success: okMessage, saving: false });
+    return true;
+  }
+
+  async function handleBrowserNotifToggle(checked) {
+    if (checked && typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'default') {
+        try {
+          const res = await Notification.requestPermission();
+          if (res !== 'granted') {
+            setRemState({
+              error: 'Notification permission was not granted. The in-app reminder banner will still work.',
+              success: '',
+              saving: false,
+            });
+            setRemBrowserNotif(false);
+            return;
+          }
+        } catch {
+          setRemBrowserNotif(false);
+          return;
+        }
+      } else if (Notification.permission === 'denied') {
+        setRemState({
+          error: 'Browser notifications are blocked for this site. Enable them in browser settings or use the in-app banner.',
+          success: '',
+          saving: false,
+        });
+        setRemBrowserNotif(false);
+        return;
+      }
+    }
+    setRemBrowserNotif(checked);
+  }
+
+  async function handleSaveReminder() {
+    const cleanedPhrase = remPhrase.trim() || DEFAULT_PREFERENCES.reminder.phrase;
+    setRemPhrase(cleanedPhrase);
+    const saved = await handlePreferencePatch(
+      {
+        reminder: {
+          enabled: remEnabled,
+          time: remTime || '22:00',
+          phrase: cleanedPhrase,
+          skipIfPostedToday: remSkipPosted,
+          browserNotifications: remBrowserNotif,
+        },
+      },
+      setRemState,
+      remEnabled
+        ? `Reminder saved for ${remTime || '22:00'}: "${cleanedPhrase}"`
+        : 'Reminder preferences saved (disabled).'
+    );
+    if (saved) {
+      if (profile?.id) {
+        try {
+          const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+          localStorage.removeItem(`arkive_reminder_dismissed:${profile.id}:${today}`);
+        } catch {
+          // ignore
+        }
+      }
+      window.dispatchEvent(new Event('arkive:reminder-updated'));
+    }
+  }
+
+  function handleTestReminder() {
+    const phrase = remPhrase.trim() || DEFAULT_PREFERENCES.reminder.phrase;
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('arKive Reminder Preview', { body: phrase });
+      setRemState({ error: '', success: `Sent preview notification: "${phrase}"`, saving: false });
+      return;
+    }
+    setRemState({
+      error: '',
+      success: `Preview banner phrase: "${phrase}" (Enable browser notifications if you also want desktop popups.)`,
+      saving: false,
+    });
+  }
+
+  async function handleSavePin(e) {
+    e.preventDefault();
+    const trimmed = pinInput.trim();
+    if (!trimmed || trimmed.length < 4 || trimmed.length > 12 || /\s/.test(trimmed)) {
+      setPinState({ error: 'PIN must be 4 to 12 characters with no spaces.', success: '', saving: false });
+      return;
+    }
+    if (trimmed !== pinConfirm.trim()) {
+      setPinState({ error: 'PIN and confirm PIN do not match.', success: '', saving: false });
+      return;
+    }
+    setPinState({ error: '', success: '', saving: true });
+    const payload = { pin: trimmed };
+    if (profile?.has_app_pin) {
+      payload.current_pin = currentPinOrPass;
+      payload.password = currentPinOrPass;
+    }
+    const { error } = await setAppPin(payload);
+    if (error) {
+      setPinState({ error: error.message || 'Unable to set PIN.', success: '', saving: false });
+      return;
+    }
+    setPinInput('');
+    setPinConfirm('');
+    setCurrentPinOrPass('');
+    setPinState({ error: '', success: 'App Lock PIN saved.', saving: false });
+  }
+
+  async function handleRemovePin() {
+    if (!currentPinOrPass.trim()) {
+      setPinState({ error: 'Enter your current PIN (or account password) above to remove the lock.', success: '', saving: false });
+      return;
+    }
+    setPinState({ error: '', success: '', saving: true });
+    const { error } = await setAppPin({
+      pin: '',
+      current_pin: currentPinOrPass,
+      password: currentPinOrPass,
+    });
+    if (error) {
+      setPinState({ error: error.message || 'Unable to remove PIN.', success: '', saving: false });
+      return;
+    }
+    setPinInput('');
+    setPinConfirm('');
+    setCurrentPinOrPass('');
+    setPinState({ error: '', success: 'App Lock PIN removed.', saving: false });
+  }
+
+  async function handleSignOutOtherDevices() {
+    setSessionState({ error: '', success: '', saving: true });
+    const { error } = await signOutAllDevices({ includeCurrent: false });
+    if (error) {
+      setSessionState({ error: error.message || 'Could not revoke other sessions.', success: '', saving: false });
+      return;
+    }
+    setSessionState({
+      error: '',
+      success: 'All other browsers and devices have been signed out. This session remains active.',
+      saving: false,
+    });
+    if (activityOpen) loadActivity();
+  }
+
+  async function loadActivity() {
+    setActivityLoading(true);
+    try {
+      const res = await apiGetActivityLogs();
+      setActivityLogs(res.logs || []);
+    } catch {
+      setActivityLogs([]);
+    } finally {
+      setActivityLoading(false);
+    }
+  }
+
+  function handleToggleActivity() {
+    const next = !activityOpen;
+    setActivityOpen(next);
+    if (next) loadActivity();
+  }
+
   async function handlePasswordSave() {
     if (!password || password.length < 6) {
       setPasswordState({ error: 'Password must be at least 6 characters.', success: '', saving: false });
@@ -167,25 +379,59 @@ export default function SettingsProfile() {
     }
   }
 
-  async function handleExport() {
+  function buildRangeOrThrow() {
+    return resolveExportRange(exportMode, {
+      month: exportMonth,
+      fromMonth: exportFromMonth,
+      toMonth: exportToMonth,
+      year: exportYear,
+      from: exportFromDate,
+      to: exportToDate,
+    });
+  }
+
+  async function handleExportJson() {
     setDataState({ error: '', success: '', working: true });
     try {
-      const range = resolveExportRange(exportMode, {
-        month: exportMonth,
-        fromMonth: exportFromMonth,
-        toMonth: exportToMonth,
-        year: exportYear,
-        from: exportFromDate,
-        to: exportToDate,
-      });
+      const range = buildRangeOrThrow();
       const { count } = await exportAllData(range);
       setDataState({
         error: '',
-        success: `Export downloaded (${count} ${count === 1 ? 'post' : 'posts'}).`,
+        success: `JSON export downloaded (${count} ${count === 1 ? 'post' : 'posts'}).`,
         working: false,
       });
     } catch (error) {
       setDataState({ error: error.message || 'Export failed.', success: '', working: false });
+    }
+  }
+
+  async function handleExportMarkdown() {
+    setDataState({ error: '', success: '', working: true });
+    try {
+      const range = buildRangeOrThrow();
+      const { count } = await exportMarkdownData(range);
+      setDataState({
+        error: '',
+        success: `Markdown export downloaded (${count} ${count === 1 ? 'entry' : 'entries'}).`,
+        working: false,
+      });
+    } catch (error) {
+      setDataState({ error: error.message || 'Markdown export failed.', success: '', working: false });
+    }
+  }
+
+  async function handleExportPrintable() {
+    setDataState({ error: '', success: '', working: true });
+    try {
+      const range = buildRangeOrThrow();
+      const { count } = await exportPrintableHtml(range);
+      setDataState({
+        error: '',
+        success: `Prepared printable view (${count} ${count === 1 ? 'entry' : 'entries'}). Use browser Print -> Save as PDF.`,
+        working: false,
+      });
+    } catch (error) {
+      setDataState({ error: error.message || 'Printable export failed.', success: '', working: false });
     }
   }
 
@@ -201,8 +447,9 @@ export default function SettingsProfile() {
       try {
         const result = await importData(file);
         const imported = result?.imported;
+        const skipped = result?.skipped;
         const summary = imported
-          ? `Imported ${imported.posts} posts, ${imported.spaces} spaces, and ${imported.tags} tags.`
+          ? `Imported ${imported.posts} posts${skipped?.posts ? ` (skipped ${skipped.posts} duplicate${skipped.posts === 1 ? '' : 's'})` : ''}, ${imported.spaces} spaces, and ${imported.tags} tags.`
           : 'Data imported successfully.';
         setDataState({ error: '', success: summary, working: false });
         window.dispatchEvent(new Event('arkive:sidebar-refresh'));
@@ -317,6 +564,241 @@ export default function SettingsProfile() {
       </section>
 
       <section className="settings-card">
+        <h2 className="settings-card-title">Appearance &amp; Reading</h2>
+        <div className="settings-form-grid">
+          <label className="settings-field">
+            <span className="settings-label">Theme</span>
+            <select
+              value={prefs.theme}
+              disabled={appearanceState.saving}
+              onChange={(e) => handlePreferencePatch({ theme: e.target.value }, setAppearanceState, 'Theme updated.')}
+            >
+              <option value="slate">Slate Dark (Default)</option>
+              <option value="oled">Pitch Black (OLED)</option>
+            </select>
+          </label>
+          <label className="settings-field">
+            <span className="settings-label">Reading font</span>
+            <select
+              value={prefs.readingFont}
+              disabled={appearanceState.saving}
+              onChange={(e) => handlePreferencePatch({ readingFont: e.target.value }, setAppearanceState, 'Reading font updated.')}
+            >
+              <option value="sans">Sans-serif (IBM Plex)</option>
+              <option value="serif">Serif (Georgia Book)</option>
+              <option value="mono">Monospace (Typewriter)</option>
+            </select>
+          </label>
+          <label className="settings-field">
+            <span className="settings-label">Reading width</span>
+            <select
+              value={prefs.readingWidth}
+              disabled={appearanceState.saving}
+              onChange={(e) => handlePreferencePatch({ readingWidth: e.target.value }, setAppearanceState, 'Reading width updated.')}
+            >
+              <option value="standard">Standard (860px)</option>
+              <option value="wide">Wide (1120px)</option>
+            </select>
+          </label>
+        </div>
+        {appearanceState.error && <p className="settings-note error">{appearanceState.error}</p>}
+        {appearanceState.success && <p className="settings-note success">{appearanceState.success}</p>}
+      </section>
+
+      <section className="settings-card">
+        <h2 className="settings-card-title">Daily Writing Reminder</h2>
+        <p className="settings-note" style={{ marginTop: 0, marginBottom: 12 }}>
+          Customize your own reminder words and schedule. When active, arKive nudges you in the app (and via browser notification if allowed) if you haven&apos;t written yet.
+        </p>
+
+        <label className="settings-check-row" style={{ marginTop: 0, marginBottom: 14 }}>
+          <input
+            type="checkbox"
+            checked={remEnabled}
+            onChange={(e) => setRemEnabled(e.target.checked)}
+          />
+          <span>Enable daily reminder</span>
+        </label>
+
+        <div className="settings-form-grid">
+          <label className="settings-field">
+            <span className="settings-label">Custom reminder words / phrase</span>
+            <input
+              type="text"
+              maxLength={120}
+              value={remPhrase}
+              onChange={(e) => setRemPhrase(e.target.value)}
+              placeholder="diary rayu bro"
+            />
+          </label>
+          <label className="settings-field">
+            <span className="settings-label">Daily reminder time</span>
+            <input
+              type="time"
+              value={remTime}
+              onChange={(e) => setRemTime(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <label className="settings-check-row">
+          <input
+            type="checkbox"
+            checked={remSkipPosted}
+            onChange={(e) => setRemSkipPosted(e.target.checked)}
+          />
+          <span>Skip reminder if I already created an entry today</span>
+        </label>
+
+        <label className="settings-check-row">
+          <input
+            type="checkbox"
+            checked={remBrowserNotif}
+            onChange={(e) => handleBrowserNotifToggle(e.target.checked)}
+          />
+          <span>Also show a desktop/browser notification when arKive is open</span>
+        </label>
+
+        {remState.error && <p className="settings-note error">{remState.error}</p>}
+        {remState.success && <p className="settings-note success">{remState.success}</p>}
+
+        <div className="settings-inline-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleSaveReminder}
+            disabled={remState.saving}
+          >
+            {remState.saving ? 'Saving...' : 'Save reminder'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleTestReminder}
+          >
+            Preview phrase
+          </button>
+        </div>
+      </section>
+
+      <section className="settings-card">
+        <h2 className="settings-card-title">App Lock PIN &amp; Sessions</h2>
+        <div className="settings-badge-row">
+          <span className={`settings-status-badge ${profile?.has_app_pin ? 'active' : ''}`}>
+            {profile?.has_app_pin ? 'App Lock PIN Active' : 'App Lock Off'}
+          </span>
+          {profile?.has_app_pin && (
+            <button type="button" className="btn btn-ghost" onClick={lockApp}>
+              Lock now
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={handleSavePin}>
+          <div className="settings-form-grid">
+            {profile?.has_app_pin && (
+              <label className="settings-field">
+                <span className="settings-label">Current PIN or account password</span>
+                <input
+                  type="password"
+                  value={currentPinOrPass}
+                  onChange={(e) => setCurrentPinOrPass(e.target.value)}
+                  placeholder="Required to change or remove"
+                />
+              </label>
+            )}
+            <label className="settings-field">
+              <span className="settings-label">{profile?.has_app_pin ? 'New PIN (4-12 chars)' : 'Set App PIN (4-12 chars)'}</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="e.g. 2580"
+              />
+            </label>
+            <label className="settings-field">
+              <span className="settings-label">Confirm PIN</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pinConfirm}
+                onChange={(e) => setPinConfirm(e.target.value)}
+                placeholder="Re-enter PIN"
+              />
+            </label>
+            <label className="settings-field">
+              <span className="settings-label">Auto-lock after inactivity</span>
+              <select
+                value={prefs.autoLockMinutes}
+                onChange={(e) => handlePreferencePatch({ autoLockMinutes: Number(e.target.value) }, setPinState, 'Auto-lock timer updated.')}
+              >
+                <option value={0}>Manual / on new tab only</option>
+                <option value={1}>1 minute</option>
+                <option value={5}>5 minutes</option>
+                <option value={15}>15 minutes</option>
+                <option value={30}>30 minutes</option>
+              </select>
+            </label>
+          </div>
+          {pinState.error && <p className="settings-note error">{pinState.error}</p>}
+          {pinState.success && <p className="settings-note success">{pinState.success}</p>}
+          <div className="settings-inline-actions">
+            <button type="submit" className="btn btn-primary" disabled={pinState.saving}>
+              {pinState.saving ? 'Saving...' : profile?.has_app_pin ? 'Update PIN' : 'Enable App Lock'}
+            </button>
+            {profile?.has_app_pin && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={handleRemovePin}
+                disabled={pinState.saving}
+              >
+                Remove PIN
+              </button>
+            )}
+          </div>
+        </form>
+
+        <div className="settings-inline-actions" style={{ marginTop: 18 }}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleSignOutOtherDevices}
+            disabled={sessionState.saving}
+          >
+            {sessionState.saving ? 'Revoking...' : 'Sign out all other devices'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleToggleActivity}
+          >
+            {activityOpen ? 'Hide security log' : 'View security log'}
+          </button>
+        </div>
+        {sessionState.error && <p className="settings-note error">{sessionState.error}</p>}
+        {sessionState.success && <p className="settings-note success">{sessionState.success}</p>}
+
+        {activityOpen && (
+          <div className="settings-activity-list">
+            {activityLoading && <div className="settings-activity-row">Loading activity...</div>}
+            {!activityLoading && activityLogs.length === 0 && (
+              <div className="settings-activity-row">No recorded security activity yet.</div>
+            )}
+            {!activityLoading &&
+              activityLogs.map((log) => (
+                <div key={log.id} className="settings-activity-row">
+                  <span className="settings-activity-action">{log.action.replace(/_/g, ' ')}</span>
+                  <span className="settings-activity-detail">{log.detail}</span>
+                  <span className="settings-activity-time">{new Date(log.created_at).toLocaleString()}</span>
+                </div>
+              ))}
+          </div>
+        )}
+      </section>
+
+      <section className="settings-card">
         <h2 className="settings-card-title">Password</h2>
         <div className="settings-form-grid">
           <div className="settings-field">
@@ -374,7 +856,7 @@ export default function SettingsProfile() {
       </section>
 
       <section className="settings-card">
-        <h2 className="settings-card-title">Data</h2>
+        <h2 className="settings-card-title">Data &amp; Backups</h2>
 
         <div className="settings-export-panel">
           <div className="settings-form-grid">
@@ -438,10 +920,16 @@ export default function SettingsProfile() {
         </div>
 
         <div className="settings-tools">
-          <button className="btn btn-ghost" onClick={handleExport} disabled={dataState.working}>
-            {dataState.working ? 'Working...' : 'Export'}
+          <button className="btn btn-ghost" onClick={handleExportJson} disabled={dataState.working}>
+            {dataState.working ? 'Working...' : 'Export JSON'}
           </button>
-          <button className="btn btn-ghost" onClick={handleImport} disabled={dataState.working}>Import</button>
+          <button className="btn btn-ghost" onClick={handleExportMarkdown} disabled={dataState.working}>
+            Export Markdown (.md)
+          </button>
+          <button className="btn btn-ghost" onClick={handleExportPrintable} disabled={dataState.working}>
+            Printable / PDF
+          </button>
+          <button className="btn btn-ghost" onClick={handleImport} disabled={dataState.working}>Import JSON</button>
           <button className="btn btn-danger" onClick={signOut}>Sign out</button>
         </div>
         {dataState.error && <p className="settings-note error">{dataState.error}</p>}

@@ -1,30 +1,68 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { apiGetSpace, apiGetSpacePosts } from '../api';
+import {
+  apiGetSpace,
+  apiGetSpacePosts,
+  apiRegenerateSpaceLink,
+  apiUpdateSpacePreferences,
+} from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
 import TagPill from '../components/TagPill';
+import ConfirmDialog from '../components/ConfirmDialog';
 import ErrorPage from './ErrorPage';
 import { getSharedSpaceUrl } from '../utils/appLinks';
+import { MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import './SpacePage.css';
+
+function extractPhotoItems(postsList) {
+  const items = [];
+  const seen = new Set();
+  const re = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
+  for (const post of postsList) {
+    if (!post?.body || post.passphrase_hash || post.is_time_locked) continue;
+    let m;
+    while ((m = re.exec(post.body)) !== null) {
+      const src = m[1];
+      if (!src || seen.has(`${post.id}:${src}`)) continue;
+      seen.add(`${post.id}:${src}`);
+      items.push({
+        src,
+        postId: post.id,
+        title: post.title || 'Untitled',
+        date: post.date_tag || (post.created_at || '').slice(0, 10),
+      });
+    }
+  }
+  return items;
+}
 
 export default function SpacePage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [space, setSpace] = useState(null);
+  const [myRole, setMyRole] = useState('owner');
   const [posts, setPosts] = useState([]);
   const [pinnedPosts, setPinnedPosts] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [newSinceVisit, setNewSinceVisit] = useState(0);
+  const [lastReadAt, setLastReadAt] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [actionMsg, setActionMsg] = useState('');
   const [selectedTag, setSelectedTag] = useState(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [spaceSearch, setSpaceSearch] = useState('');
+  const [selectedMood, setSelectedMood] = useState('');
+  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'gallery'
+  const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  const [confirmRegen, setConfirmRegen] = useState(false);
 
   const loadingRef = useRef(null);
   const pageRef = useRef(0);
@@ -33,14 +71,29 @@ export default function SpacePage() {
   const queryKeyRef = useRef('');
 
   const activeTagId = selectedTag?.id || '';
+  const isFiltering = Boolean(activeTagId || spaceSearch || selectedMood);
 
   useEffect(() => {
     setSelectedTag(null);
+    setSearchInput('');
+    setSpaceSearch('');
+    setSelectedMood('');
+    setActiveTab('posts');
+    setActionMsg('');
   }, [id]);
+
+  // Debounce search inside space
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSpaceSearch(searchInput.trim());
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const loadInitialSpaceAndPosts = useCallback(async () => {
     if (!user) return;
-    const key = `${user.id}:${id}:${activeTagId}`;
+    const excludePinned = !isFiltering;
+    const key = `${user.id}:${id}:${activeTagId}:${spaceSearch}:${selectedMood}:${excludePinned}`;
     queryKeyRef.current = key;
     pageRef.current = 0;
     hasMoreRef.current = false;
@@ -64,18 +117,28 @@ export default function SpacePage() {
           hasMore: more = false,
           totalCount: count,
           unreadCount = 0,
+          lastReadAt: prevLastReadAt = null,
+          myRole: role = 'owner',
         },
       ] = await Promise.all([
         apiGetSpace(id),
-        apiGetSpacePosts(id, { page: 0, tag: activeTagId }),
+        apiGetSpacePosts(id, {
+          page: 0,
+          tag: activeTagId,
+          search: spaceSearch,
+          mood: selectedMood,
+          excludePinned,
+        }),
       ]);
 
       if (queryKeyRef.current !== key) return;
       setSpace(spaceData);
+      setMyRole(role || spaceData?.my_role || 'owner');
       setPosts(postData);
-      setPinnedPosts(sortPostsByCreatedAt(pinnedData));
+      setPinnedPosts(isFiltering ? [] : sortPostsByCreatedAt(pinnedData));
       setTotalCount(typeof count === 'number' ? count : postData.length);
       setNewSinceVisit(Number(unreadCount || 0));
+      setLastReadAt(prevLastReadAt);
       hasMoreRef.current = more;
       setHasMore(more);
       if (spaceData && spaceData.user_id !== user.id) {
@@ -89,7 +152,7 @@ export default function SpacePage() {
         setLoading(false);
       }
     }
-  }, [id, user, activeTagId]);
+  }, [id, user, activeTagId, spaceSearch, selectedMood, isFiltering]);
 
   useEffect(() => {
     loadInitialSpaceAndPosts();
@@ -106,6 +169,7 @@ export default function SpacePage() {
   const loadMorePosts = useCallback(async () => {
     if (!user || !space || !hasMoreRef.current || loadingMoreRef.current) return;
 
+    const excludePinned = !isFiltering;
     const key = queryKeyRef.current;
     const nextPage = pageRef.current + 1;
     loadingMoreRef.current = true;
@@ -115,6 +179,9 @@ export default function SpacePage() {
       const { posts: data = [], hasMore: more = false } = await apiGetSpacePosts(id, {
         page: nextPage,
         tag: activeTagId,
+        search: spaceSearch,
+        mood: selectedMood,
+        excludePinned,
       });
 
       if (queryKeyRef.current !== key) return;
@@ -136,7 +203,7 @@ export default function SpacePage() {
         setLoadingMore(false);
       }
     }
-  }, [user, space, id, activeTagId]);
+  }, [user, space, id, activeTagId, spaceSearch, selectedMood, isFiltering]);
 
   useEffect(() => {
     const sentinel = loadingRef.current;
@@ -178,28 +245,27 @@ export default function SpacePage() {
       post_tags: updatedTags.map((tag) => ({ tag_id: tag.id, tags: tag })),
     };
 
-    setPosts((prev) => {
-      if (updatedPost.space_id !== id) {
-        return prev.filter((post) => post.id !== updatedPost.id);
-      }
-
-      return prev.map((post) => (post.id === updatedPost.id ? nextPost : post));
-    });
+    if (updatedPost.space_id !== id || (!isFiltering && updatedPost.is_pinned)) {
+      setPosts((prev) => prev.filter((post) => post.id !== updatedPost.id));
+    } else {
+      setPosts((prev) => {
+        const exists = prev.some((p) => p.id === updatedPost.id);
+        if (!exists) return [nextPost, ...prev];
+        return prev.map((post) => (post.id === updatedPost.id ? nextPost : post));
+      });
+    }
 
     setPinnedPosts((prev) => {
       const others = prev.filter((post) => post.id !== updatedPost.id);
-
-      if (updatedPost.space_id !== id || !updatedPost.is_pinned) {
+      if (updatedPost.space_id !== id || !updatedPost.is_pinned || isFiltering) {
         return others;
       }
-
       return sortPostsByCreatedAt([nextPost, ...others]);
     });
   }
 
   async function handleCopyLink() {
     if (!space?.share_link) return;
-
     try {
       await navigator.clipboard.writeText(getSharedSpaceUrl(space.share_link));
       setCopied(true);
@@ -208,8 +274,70 @@ export default function SpacePage() {
     }
   }
 
+  async function handleRegenerateLink() {
+    try {
+      const { space: updated } = await apiRegenerateSpaceLink(id);
+      if (updated) {
+        setSpace(updated);
+        setActionMsg('Invite link regenerated. Old invite links no longer work.');
+      }
+    } catch (err) {
+      setActionMsg(err.message || 'Could not regenerate link.');
+    } finally {
+      setConfirmRegen(false);
+    }
+  }
+
+  async function handleTogglePref(field) {
+    if (!space) return;
+    const nextVal = !space[field];
+    try {
+      const res = await apiUpdateSpacePreferences(id, { [field]: nextVal });
+      setSpace((prev) => ({
+        ...prev,
+        hidden: res.hidden,
+        muted: res.muted,
+      }));
+      setActionMsg(
+        field === 'hidden'
+          ? nextVal
+            ? 'Space hidden from your sidebar (you can unhide it in Settings -> Spaces).'
+            : 'Space restored to your sidebar.'
+          : nextVal
+            ? 'Unread badges muted for this space.'
+            : 'Unread badges enabled for this space.'
+      );
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+    } catch (err) {
+      setActionMsg(err.message || 'Could not update space preference.');
+    }
+  }
+
   const isOwner = space?.user_id === user?.id;
+  const canWrite = isOwner || myRole === 'contributor';
   const displayedCount = Math.max(totalCount, posts.length);
+
+  const galleryPhotos = useMemo(
+    () => extractPhotoItems([...pinnedPosts, ...posts]),
+    [pinnedPosts, posts]
+  );
+
+  // Locate index of first older/already-read post to render unread divider cleanly
+  const firstReadIdx = useMemo(() => {
+    if (isOwner || newSinceVisit <= 0 || !lastReadAt) return -1;
+    let unreadSeen = 0;
+    for (let i = 0; i < posts.length; i++) {
+      const p = posts[i];
+      const ts = p.updated_at || p.created_at;
+      const isUnread = p.user_id !== user?.id && ts > lastReadAt;
+      if (isUnread) {
+        unreadSeen += 1;
+      } else if (unreadSeen > 0) {
+        return i;
+      }
+    }
+    return -1;
+  }, [posts, isOwner, newSinceVisit, lastReadAt, user?.id]);
 
   if (error) {
     return (
@@ -246,7 +374,9 @@ export default function SpacePage() {
             <h1 className="space-page-title">{space?.icon} {space?.name || 'Space'}</h1>
             <div className="space-page-meta">
               <span className="space-page-chip">{displayedCount} {displayedCount === 1 ? 'post' : 'posts'}</span>
-              <span className="space-page-chip">{isOwner ? 'Owner' : 'Shared'}</span>
+              <span className="space-page-chip">
+                {isOwner ? 'Owner' : myRole === 'contributor' ? 'Shared · Contributor' : 'Shared · Reader'}
+              </span>
               {!isOwner && newSinceVisit > 0 && (
                 <span className="space-page-chip space-page-chip-unread">{newSinceVisit} new</span>
               )}
@@ -254,25 +384,89 @@ export default function SpacePage() {
           </div>
         </div>
 
-        {isOwner && (
-          <div className="space-page-actions">
-            <button className="btn btn-ghost" onClick={handleCopyLink}>
-              {copied ? 'Copied' : 'Copy link'}
-            </button>
+        <div className="space-page-actions">
+          {isOwner && (
+            <>
+              <button className="btn btn-ghost" onClick={handleCopyLink}>
+                {copied ? 'Copied' : 'Copy link'}
+              </button>
+              <button className="btn btn-ghost" onClick={() => setConfirmRegen(true)} title="Invalidate old invite links">
+                New link
+              </button>
+            </>
+          )}
+          {!isOwner && (
+            <>
+              <button className="btn btn-ghost" onClick={() => handleTogglePref('muted')}>
+                {space?.muted ? 'Unmute' : 'Mute'}
+              </button>
+              <button className="btn btn-ghost" onClick={() => handleTogglePref('hidden')}>
+                {space?.hidden ? 'Unhide' : 'Hide'}
+              </button>
+            </>
+          )}
+          {canWrite && (
             <button className="btn btn-primary" onClick={() => navigate(`/create?space=${id}`)}>
               New Post
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      <PinnedPostsRail
-        posts={pinnedPosts}
-        createPath={isOwner ? `/create?space=${id}` : ''}
-        createLabel="New Post"
-      />
+      {actionMsg && (
+        <div className="space-page-notice">{actionMsg}</div>
+      )}
+
+      {!isFiltering && activeTab === 'posts' && (
+        <PinnedPostsRail
+          posts={pinnedPosts}
+          createPath={canWrite ? `/create?space=${id}` : ''}
+          createLabel="New Post"
+        />
+      )}
 
       <div className="space-page-feed">
+        <div className="space-page-controls">
+          <div className="space-page-tabs">
+            <button
+              type="button"
+              className={`feed-filter-btn ${activeTab === 'posts' ? 'active' : ''}`}
+              onClick={() => setActiveTab('posts')}
+            >
+              Posts
+            </button>
+            <button
+              type="button"
+              className={`feed-filter-btn ${activeTab === 'gallery' ? 'active' : ''}`}
+              onClick={() => setActiveTab('gallery')}
+            >
+              Gallery ({galleryPhotos.length})
+            </button>
+          </div>
+
+          <input
+            type="text"
+            className="space-page-search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search in space (title, text, date)..."
+          />
+
+          <select
+            className="space-page-mood-select"
+            value={selectedMood}
+            onChange={(e) => setSelectedMood(e.target.value)}
+            aria-label="Filter space by mood"
+          >
+            <option value="">All moods</option>
+            {MOOD_OPTIONS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.emoji} {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {selectedTag && (
           <div className="feed-filters">
             <TagPill
@@ -284,35 +478,73 @@ export default function SpacePage() {
           </div>
         )}
 
-        {posts.map((post, index) => (
-          <div key={post.id}>
-            <PostCard
-              post={post}
-              tags={getPostTags(post)}
-              onDeleted={handlePostDeleted}
-              onUpdated={handlePostUpdated}
-              onTagClick={(tag) => setSelectedTag((prev) => (prev?.id === tag.id ? null : tag))}
-            />
-            {index < posts.length - 1 && <hr className="post-separator" />}
-          </div>
-        ))}
+        {activeTab === 'gallery' ? (
+          galleryPhotos.length === 0 ? (
+            <div className="space-page-empty">
+              <h2>No photos in loaded posts yet</h2>
+              <p>Images from unlocked entries in this space appear here automatically.</p>
+            </div>
+          ) : (
+            <div className="space-gallery-grid">
+              {galleryPhotos.map((photo, idx) => (
+                <div
+                  key={`${photo.postId}-${idx}`}
+                  className="space-gallery-card"
+                  onClick={() => setLightboxPhoto(photo)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') setLightboxPhoto(photo);
+                  }}
+                >
+                  <img src={photo.src} alt={photo.title} loading="lazy" />
+                  <div className="space-gallery-caption">
+                    <span>{photo.title}</span>
+                    <span>{photo.date}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        ) : (
+          <>
+            {posts.map((post, index) => (
+              <div key={post.id}>
+                {index === firstReadIdx && (
+                  <div className="space-unread-divider">
+                    <span>New posts above · Previously read below</span>
+                  </div>
+                )}
+                <PostCard
+                  post={post}
+                  tags={getPostTags(post)}
+                  onDeleted={handlePostDeleted}
+                  onUpdated={handlePostUpdated}
+                  onTagClick={(tag) => setSelectedTag((prev) => (prev?.id === tag.id ? null : tag))}
+                  showAuthor={!isOwner || post.user_id !== user?.id}
+                />
+                {index < posts.length - 1 && index + 1 !== firstReadIdx && <hr className="post-separator" />}
+              </div>
+            ))}
 
-        {!loading && posts.length === 0 && (
-          <div className="space-page-empty">
-            <h2>No posts yet</h2>
-            <p>
-              {selectedTag
-                ? `No posts tagged "${selectedTag.name}".`
-                : isOwner
-                  ? 'Start with a new post.'
-                  : 'Nothing shared here yet.'}
-            </p>
-            {isOwner && !selectedTag && (
-              <button className="btn btn-primary" onClick={() => navigate(`/create?space=${id}`)}>
-                New Post
-              </button>
+            {!loading && posts.length === 0 && (
+              <div className="space-page-empty">
+                <h2>No posts found</h2>
+                <p>
+                  {isFiltering
+                    ? 'Try clearing your search, mood, or tag filter.'
+                    : canWrite
+                      ? 'Start with a new post.'
+                      : 'Nothing shared here yet.'}
+                </p>
+                {canWrite && !isFiltering && (
+                  <button className="btn btn-primary" onClick={() => navigate(`/create?space=${id}`)}>
+                    New Post
+                  </button>
+                )}
+              </div>
             )}
-          </div>
+          </>
         )}
 
         <div ref={loadingRef} className="space-page-pagination">
@@ -324,6 +556,44 @@ export default function SpacePage() {
           )}
         </div>
       </div>
+
+      {confirmRegen && (
+        <ConfirmDialog
+          title="Regenerate Invite Link"
+          message="Create a new share link for this space? Previous share links will immediately stop working."
+          confirmText="Regenerate"
+          onConfirm={handleRegenerateLink}
+          onCancel={() => setConfirmRegen(false)}
+        />
+      )}
+
+      {lightboxPhoto && (
+        <div
+          className="space-gallery-lightbox"
+          onClick={() => setLightboxPhoto(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="space-gallery-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <img src={lightboxPhoto.src} alt={lightboxPhoto.title} />
+            <div className="space-gallery-lightbox-footer">
+              <span>{lightboxPhoto.title}</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => navigate(`/post/${lightboxPhoto.postId}`)}
+                >
+                  Open entry
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setLightboxPhoto(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

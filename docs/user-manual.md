@@ -6,112 +6,106 @@ This guide explains every feature in **arKive** and how to use it day-to-day.
 
 ## 1. Accounts & Sign-In
 
-- **Email & Password:** Open `/register`, enter a unique username (`2–30` characters: letters, numbers, `.`, `_`, `-`), email address, and password (at least 6 characters).
+- **Email & Password:** Open `/register`, enter a unique username (`2–30` characters: letters, numbers, `.`, `_`, `-`), email address, and password (`6–128` characters).
 - **Google Sign-In:** Click **Continue with Google** on `/login` or `/register` to create or access your account with a verified Google email.
-- **Sessions:** Authentication uses an `HttpOnly` cookie valid for 30 days. You stay signed in across reloads until you click **Sign out**.
+- **Sessions & Revocation:** Authentication uses an `HttpOnly` cookie valid for 30 days. You stay signed in across reloads until you click **Sign out**. Under **Profile -> App Lock PIN & Sessions**, click **Sign out all other devices** to invalidate every other logged-in browser while staying signed in on your current device.
 
 ---
 
-## 2. Profile, Avatars & Identicons
+## 2. Profile, Avatars, Appearance & Reminders
 
-- **Profile Picture:** Every user gets a deterministic geometric **Identicon** automatically, or can upload a custom photo (`PNG`, `JPEG`, `WebP`, `GIF`, or `AVIF`).
-  - Uploaded profile photos are stored on the server and synced across **all devices** for **everyone** who shares a space with you.
-  - Identicons are seeded from your immutable user ID so your identicon looks identical on every device and for every member of your shared spaces, even if you rename your username.
-- **View Profile Picture:**
-  - Click your avatar in the top-right header -> **View picture** (or click the avatar thumbnail in the dropdown).
-  - Open **Profile -> Profile Picture** -> **View picture**, **Choose photo** / **Change photo**, or **Use identicon** to revert back to your identicon.
-  - Click any person's avatar in **Sidebar -> People**, **Profile -> People**, or on their `/people/:username` page -> **View picture** to inspect their profile picture full-size.
-- **Change Username or Password:** Go to **Profile -> Account** or **Profile -> Password**. Renaming your username automatically updates your space memberships.
+### Profile Picture (Inside Profile)
+- Every user gets a deterministic geometric **Identicon** automatically, or can upload a custom photo (`PNG`, `JPEG`, `WebP`, `GIF`, or `AVIF`). Uploaded profile photos sync across all devices for everyone who shares a space with you.
+- **View Profile Picture:** Open **Profile** (from the top-right avatar menu) -> **Profile Picture** -> click your avatar thumbnail or **View picture** to inspect it full-size, **Choose photo / Change photo**, or **Use identicon**.
+- **Contacts:** Click any member's avatar in **Sidebar -> People**, **Profile -> People**, or on `/people/:username` -> **View picture** to inspect their picture.
+
+### Appearance & Reading Customization
+Under **Profile -> Appearance & Reading**:
+- **Theme:** Switch between **Slate Dark** (default) and **Pitch Black (OLED)**.
+- **Reading font:** Choose **Sans-serif**, **Serif (Book)**, or **Monospace (Typewriter)**.
+- **Reading width:** Switch between **Standard (860px)** and **Wide (1120px)**.
+
+### Daily Writing Reminders
+Under **Profile -> Daily Writing Reminder**:
+- Enable **Enable daily reminder**, set any **custom reminder phrase or words** (for example `"diary rayu bro"` or your own custom prompt), and pick your **daily reminder time** (default `22:00`).
+- **Smart skip:** Keep **Skip reminder if I already created an entry today** checked so arKive never nags you once you've posted for today.
+- **Browser notifications (optional):** Enable browser/desktop notifications if your browser grants permission, or rely on the clean in-app reminder banner whenever due. Click **Preview phrase** to test your reminder anytime.
 
 ---
 
 ## 3. Writing & Organizing Entries
 
-Click **Create** in the top-right header (or press `Ctrl + K` / `Cmd + K`) to open **New Post**.
+### Quick Capture & New Post
+- **Quick Thought Bar:** Type a single line directly in the **Quick thought for today...** bar on Home, pick an optional mood, and press **Save** to log a fast entry.
+- **Full Composer:** Click **Create** in the top-right header (or press `Ctrl + K` / `Cmd + K`) to open **New Post**.
+- **Auto-Save Drafts:** Unsaved composer text is backed up automatically in local storage. If a tab closes unexpectedly, arKive offers a **Restore draft** banner when you return.
 
-### Fields & Metadata
-- **Title:** Required headline of the entry.
-- **Subtitle:** Optional short italic summary or mood note displayed below the title on post cards, pinned cards, and reading view.
-- **Space:** Choose **Private only** or assign the entry to one of your owned Spaces.
-- **Date:** Click the **calendar icon** inside the Date box (or type into the date field) to attach a calendar date (`YYYY-MM-DD`).
-  - Optional: If your title includes a natural diary date (such as `16th December 2026` or `1st Jan 2026`) and no manual Date is picked, arKive auto-detects it on creation.
-  - Click the `×` icon inside the Date field to clear it.
-- **Tags:** Pick one or more color-coded tags from the **Tags** dropdown. If a space has a default linked tag, it is pre-selected when creating a post in that space.
-- **Rich Text Editor:** Supports **Bold**, *Italic*, ~~Strikethrough~~, Underline, **H1–H3**, bullet lists, numbered lists, blockquotes, code blocks, and inline image uploads (`<= 2 MB` in D1 or `<= 5 MB` with R2).
-- **Draft vs Post:** Save unfinished entries with **Draft** or publish immediately with **Post**. Use the **All / Drafts** pills on Home to filter.
+### Rich Editor Features
+- **Formatting:** Bold, Italic, Strikethrough, Underline, `H1–H3`, bullet lists, numbered lists (`1.`), blockquotes, code blocks (`</>`), horizontal dividers, hyperlinks (`🔗`), and **interactive checklists (`☑`)**.
+- **Voice Memos (`🎙️`):** Record audio directly from your microphone (or upload audio files) to embed an inline playable `<audio controls>` player inside your entry.
+- **Images & Drag/Paste:** Upload images from the toolbar or paste/drop images straight into the editor — pasted/dropped image files upload directly to media storage instead of bloating entry text.
+- **Entry Linking (`[[]]`) & Backlinks:** Click `[[]]` in the toolbar to search and insert a clickable link (`[[Entry Title]]`) to another entry. Any entry referenced by another entry displays a **Referenced in** backlinks section at the bottom when reading.
+- **Word & Character Counter:** Live word and character counts display cleanly below the editor.
 
-### Editing, Pinning & Duplicating
-- Open any post you own and click **Edit** (or `··· -> Edit`) to update its title, subtitle, date, vanish timer, body, or lock state.
-- Use the `···` menu on any post card or reading page to **Pin / Unpin** (pinned entries appear in the top **Pinned** rail), **Organize** (change Space and Tags), **Duplicate**, **Move to Draft / Publish**, **Copy link**, or **Delete**.
+### Templates, Moods, Tags, Spaces & Dates
+- **Templates:** Pick built-in prompts (*Morning Pages*, *Evening Reflection*, *Daily Gratitude*, *Weekly Review*) from the **Use template...** dropdown, or click **Save template** to save your current layout as a reusable custom template.
+- **Mood Check-in:** Pick a mood (*Happy*, *Calm*, *Grateful*, *Reflective*, *Excited*, *Tired*, *Anxious*, *Sad*) when creating or editing. Moods appear on cards, Calendar insights, and feed filters.
+- **Space:** Choose **Private only**, one of your owned spaces, or any shared space where you hold **Contributor** permission.
+- **Date:** Click the calendar icon inside Date (or leave empty to auto-parse a diary date from the title on creation).
+- **Tags:** Assign color-coded tags (`1–20` characters; customize presets including rich brown `#8b4513` or any `#hex` under **Profile -> Tags**). Clicking any tag pill filters entries immediately (including from Reading View).
 
----
-
-## 4. Vanish Mode (Timed Rant / Auto-Delete with Confirmation)
-
-Use **Vanish mode** when writing temporary thoughts or rants that should clear out after a set time:
-
-1. While creating or editing a post, select a duration under **Vanish mode**:
-   - `Off` (default — stays permanently)
-   - `1 hour`, `6 hours`, `24 hours`, `3 days`, `7 days`
-   - `Custom time` — pick any exact future date and time using the clock picker.
-2. Posts with an active timer display a subtle **Vanishes in ...** badge.
-3. **Confirmation before deleting:** arKive never deletes your posts silently behind your back. Once a post reaches its vanish time, a confirmation modal pops up listing the expired post(s) with three choices:
-   - **Delete:** Permanently deletes the post.
-   - **Keep:** Removes the vanish timer and keeps the post permanently.
-   - **+24h:** Extends the timer by another 24 hours.
-   - **Ask later:** Dismisses the prompt for the current session without deleting anything.
+### Image Lightbox, Bulk Organize & Trash
+- **Image Lightbox:** Click any photo while reading an entry (or inside a Space Gallery) to zoom full-screen. Press `Escape` or click outside to close.
+- **Bulk Mode:** Click **Select** on the Home feed to select multiple entries and **Pin**, **Unpin**, **Move to space**, **Add tag**, or **Move to Trash** in one batch.
+- **Trash (30-Day Recovery):** Deleting a post moves it to **Trash** (accessible from the sidebar or top-right profile menu). You can **Restore** trashed entries anytime within 30 days, or **Delete forever / Empty trash** to purge them and free exclusive media storage immediately.
 
 ---
 
-## 5. Locking Posts & Forgot Passphrase Recovery
+## 4. Vanish Mode & Time-Locked Letters
 
-### Locking a Post
-- Click **Lock** in **New Post** or while editing an existing post, enter a passphrase, and confirm it.
-- Your browser encrypts the post body before it leaves your device (`AES-256-GCM`). Even in shared spaces, other members cannot read a locked post without its passphrase.
+### Vanish Mode (Timed Rant with Confirmation)
+1. Under **Vanish mode**, pick `1 hour`, `6 hours`, `24 hours`, `3 days`, `7 days`, or a custom future date/time.
+2. When expired, a confirmation dialog prompts you to **Delete** (moves to Trash), **Keep**, **+24h**, or **Ask later**. Nothing deletes silently.
 
-### Recovering a Forgotten Passphrase
-If you forget the passphrase to a post you locked:
-1. Open the locked post -> click **Unlock** -> click **Forgot passphrase?**.
-2. Verify ownership using any of:
-   - **Account password** (for email/password accounts, or Google accounts that added a password in Profile).
-   - **Recovery code** (generate or regenerate your `ARK-XXXX-XXXX-XXXX-XXXX` backup code anytime under **Profile -> Post Lock Recovery**).
-   - **Verify with Google** (re-authenticates your Google account and returns you directly to the unlocked post).
-3. Once verified, the post unlocks immediately and prompts you to either **Set new passphrase** or **Remove lock**.
-
-> **Note:** Posts locked before recovery support (`v1`/`v2` legacy encryption) do not contain a recovery wrapper and require the original passphrase. Re-saving any older locked post after unlocking automatically upgrades it to `v3` recovery support.
+### Time-Locked Letters ("Letter to Future Me")
+1. Set a future unlock date/time in **Time-lock (Future Me)** when creating an entry.
+2. Until that unlock timestamp arrives, the server withholds the entry body and subtitle cleanly — even on direct API fetches — displaying a **Sealed until ...** capsule. Once the date passes, the letter opens automatically.
 
 ---
 
-## 6. Spaces & Sharing With People
+## 5. Passphrase Locking, Recovery & App Lock PIN
 
-- **Unique Space Names:** Space names are unique per account (case-insensitive).
-- **Managing Spaces:** Create spaces from the sidebar **+** button or **Profile -> Spaces** (choose an emoji icon, optional auto-tag, and whether to show the space in your sidebar).
-- **Infinite Loading:** Spaces load 20 entries per page and automatically fetch more as you scroll down (with a **Load more** button at the bottom).
-- **Sharing:** Go to **Profile -> People**, pick a space, enter your friend's exact username, and click **Add**, then share the space link (**Copy link**). Only added usernames can access the space; your drafts remain private.
-- **Unread Shared Updates:** Whenever a space owner adds or updates a non-draft post in a shared space, members see the unread count in parenthesis beside the space name under **Shared With You** (for example `Dinacharya (2)`) plus an unread dot when the sidebar or mobile menu is collapsed. Opening the space marks those updates as read across all devices.
+### Post Passphrase Encryption (`v3`)
+- Click **Lock** when creating or editing a post to encrypt its body in your browser with `AES-256-GCM` before upload.
+- **Forgot passphrase?** Open the locked post -> **Unlock** -> **Forgot passphrase?**, and verify ownership with your **account password**, **backup recovery code** (`ARK-...` generated under **Profile -> Post Lock Recovery**), or **Google verification**.
 
----
-
-## 7. Tags & Colors
-
-- Create, edit, and delete tags under **Profile -> Tags** (`1–20` characters).
-- Pick from the preset color palette (including rich brown `#8b4513`) or enter any custom `#hex` background color and text color.
-- Click any tag pill on a post card to filter Home or Space feeds by that tag.
+### App Lock PIN & Security Log
+- Under **Profile -> App Lock PIN & Sessions**, set a **4–12 character App PIN** and choose an inactivity auto-lock timer (`Manual`, `1`, `5`, `15`, or `30` minutes).
+- Opening a new tab, idling past the timer, or clicking **Lock app** in the profile menu hides all diary content behind a full-screen PIN lock overlay.
+- Open **View security log** to review recent sign-ins, password/PIN updates, post recoveries, invite link resets, and exports.
 
 ---
 
-## 8. Calendar & Search
+## 6. Shared Spaces (Roles, Unread Tracking, Reactions & Gallery)
 
-- **Calendar:** Open **Calendar** from the sidebar and select any year from the dark-themed year dropdown. Hover highlighted dates to see entry titles, and click a date to open the entry (or choose from a list if multiple entries share that day).
-- **Global Search:** Use the top search bar (`/` shortcut) to search across:
-  - **Titles**
-  - **Subtitles**
-  - **Unlocked post body text**
-  - **Dates** — search by ISO date (`2026-12-16`, `2026-12`), year (`2026`), numeric dates (`16/12/2026`, `16-12`), or month names (`December`, `Dec`, `16 Dec`, `Dec 16 2026`). Both manual `date_tag` dates and entry creation dates are matched.
+- **Unique Names:** Owned space names are unique per account (case-insensitive).
+- **Roles (`Reader` vs `Contributor`):** Under **Profile -> People**, choose whether an added user is a **Reader** (view-only) or **Contributor** (can publish their own entries inside that space). You can switch roles anytime.
+- **Unread Badges & Divider:** Shared spaces display unread post counts in parenthesis in the sidebar (e.g. `Dinacharya (2)`). When opening a space with new entries, a **New posts above · Previously read below** divider marks where you last caught up.
+- **Mute / Hide:** On any shared space, use **Mute** to silence unread count badges or **Hide** to remove it from your sidebar (restore anytime under **Profile -> Spaces -> Hidden Shared Spaces**).
+- **Reactions, Replies & Gallery:** Readers and members can react with emoji and post replies/comments at the bottom of published space entries, search inside the space, or switch to the **Gallery** tab to browse photos across entries.
+- **Regenerate Invite Link:** Owners can click **New link** on a space (or **Regenerate link** in **Profile -> Spaces**) to invalidate old share URLs immediately.
 
 ---
 
-## 9. Keyboard Shortcuts
+## 7. Calendar, Insights, Memory Flashbacks & Search
+
+- **On This Day:** Entries from previous years on today's month & day appear in an **On this day in past years** strip on Home.
+- **Calendar & Streaks:** Open **Calendar** to browse any year with recorded entries (dynamically populated), toggle **All entries** (include undated posts by creation date) or **Include shared**, filter by mood, view your **Active days** and **Longest streak**, and hover/click any highlighted date.
+- **Search:** Global search (or **All (incl. Shared)** scope on Home, and Space Search inside any Space) matches **titles**, **subtitles**, unlocked non-time-locked **bodies**, and **dates** (`2026-12-16`, `16/12/2026`, `December`, `16 Dec 2026`, etc.).
+
+---
+
+## 8. Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
@@ -120,13 +114,16 @@ If you forget the passphrase to a post you locked:
 | `g` then `h` | Go to Home feed |
 | `g` then `c` | Go to Calendar |
 | `ArrowLeft` / `ArrowRight` | Previous / next post (in reading view) |
-| `Escape` | Clear search / close open modals |
+| `Escape` | Clear search / close modals & lightboxes |
 
 ---
 
-## 10. Exporting & Importing Data
+## 9. Exporting & Importing Data
 
-Under **Profile -> Data**:
-- **Export Ranges:** Choose from **All data**, **Last 7 days (1 week)**, **Last 30 days (1 month)**, **Single month**, **Range of months**, **Single year**, or **Custom date range** (`From` / `To`). Filtered exports include the matching posts along with their referenced tags and spaces.
-- **Import:** Upload any arKive JSON backup file. Existing tags and spaces (matched case-insensitively by name) are **reused instead of creating duplicate spaces**, and imported posts attach cleanly to your existing spaces.
-- **Delete Account:** Permanently delete your account, posts, spaces, tags, uploaded images, and memberships under **Profile -> Danger**.
+Under **Profile -> Data & Backups**:
+- **Ranges:** Export **All data**, **Last 7 days**, **Last 30 days**, **Single month**, **Range of months**, **Single year**, or **Custom date range**.
+- **Formats:**
+  - **Export JSON** — full structured backup (posts, moods, tags, spaces, encrypted ciphertexts).
+  - **Export Markdown (`.md`)** — portable Markdown notebook for reading or archiving outside arKive.
+  - **Printable / PDF** — clean book-formatted print layout (`Print -> Save as PDF`).
+- **Deduplicated JSON Import:** Importing an arKive JSON backup reuses existing spaces/tags by name and automatically skips duplicate non-deleted entries so restoring twice never duplicates posts.
