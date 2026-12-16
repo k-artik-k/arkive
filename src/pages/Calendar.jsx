@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiGetCalendarPosts } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import CalendarGrid from '../components/CalendarGrid';
+import ErrorPage from './ErrorPage';
 import './Calendar.css';
 
 export default function Calendar() {
@@ -15,36 +16,49 @@ export default function Calendar() {
   const [includeAll, setIncludeAll] = useState(true);
   const [includeShared, setIncludeShared] = useState(false);
   const [moodFilter, setMoodFilter] = useState('');
+  const [loadError, setLoadError] = useState(null);
+
+  const fetchDiaryPosts = useCallback(async () => {
+    if (!user) return;
+    setLoadError(null);
+    try {
+      const res = await apiGetCalendarPosts(year, {
+        includeAll,
+        includeShared,
+        mood: moodFilter,
+      });
+      setPosts(res.posts || []);
+      if (Array.isArray(res.years) && res.years.length > 0) {
+        setYears(res.years);
+      }
+      if (res.stats) {
+        setStats(res.stats);
+      }
+    } catch (err) {
+      setPosts([]);
+      setLoadError({
+        code: err?.isNetworkError || err?.isTimeout ? 'network' : String(err?.status || '500'),
+        message: err?.message || 'Unable to load Calendar entries.',
+      });
+    }
+  }, [user, year, includeAll, includeShared, moodFilter]);
 
   useEffect(() => {
-    if (!user) return undefined;
-    let cancelled = false;
-
-    async function fetchDiaryPosts() {
-      try {
-        const res = await apiGetCalendarPosts(year, {
-          includeAll,
-          includeShared,
-          mood: moodFilter,
-        });
-        if (cancelled) return;
-        setPosts(res.posts || []);
-        if (Array.isArray(res.years) && res.years.length > 0) {
-          setYears(res.years);
-        }
-        if (res.stats) {
-          setStats(res.stats);
-        }
-      } catch {
-        if (!cancelled) setPosts([]);
-      }
-    }
-
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchDiaryPosts();
-    return () => {
-      cancelled = true;
-    };
-  }, [user, year, includeAll, includeShared, moodFilter]);
+  }, [fetchDiaryPosts]);
+
+  if (loadError) {
+    return (
+      <ErrorPage
+        embedded
+        code={loadError.code}
+        title="Unable to load Calendar"
+        description={loadError.message}
+        onRetry={fetchDiaryPosts}
+      />
+    );
+  }
 
   const activeMoodEntries = Object.entries(stats.moodCounts || {}).sort((a, b) => b[1] - a[1]);
 

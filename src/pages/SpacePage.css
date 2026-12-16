@@ -167,10 +167,34 @@
   gap: 6px;
 }
 
-.space-page-search {
+.space-page-search-wrap {
+  position: relative;
   flex: 1;
-  min-width: 180px;
-  padding: 6px 12px;
+  min-width: 190px;
+  display: flex;
+  align-items: center;
+}
+
+.space-page-search {
+  width: 100%;
+  padding: 6px 36px 6px 12px;
+  font-size: 13px;
+}
+
+.space-page-search-help {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.space-page-search-error {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(195, 89, 73, 0.55);
+  background: rgba(195, 89, 73, 0.1);
+  color: #ffb8ad;
   font-size: 13px;
 }
 

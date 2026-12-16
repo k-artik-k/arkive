@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import ReminderBanner from './ReminderBanner';
+import ToastBanner from './ToastBanner';
 import VanishReviewDialog from './VanishReviewDialog';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import './Layout.css';
@@ -46,6 +47,7 @@ export default function Layout({ children, onSearch, initialSearch = '' }) {
         {children}
       </main>
       <VanishReviewDialog />
+      <ToastBanner />
     </div>
   );
 }

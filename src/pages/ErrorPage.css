@@ -9,30 +9,92 @@
 
 .error-page.embedded {
   width: min(100%, 760px);
-  margin: 48px auto;
+  margin: 40px auto;
   padding: 0 24px;
 }
 
 .error-card {
   width: 100%;
-  max-width: 460px;
-  padding: 32px 28px;
+  max-width: 480px;
+  padding: 36px 28px 32px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   text-align: center;
+  box-shadow: var(--shadow-md);
 }
 
 .error-page.embedded .error-card {
   max-width: 100%;
-  text-align: left;
+}
+
+.openbook-art {
+  width: 146px;
+  height: 98px;
+  margin: 0 auto 14px;
+  perspective: 520px;
+}
+
+.openbook-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.openbook-flutter-leaf {
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+  animation: openbookPageTurn 2.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.openbook-ribbon {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: openbookRibbonSway 3.6s ease-in-out infinite;
+}
+
+.openbook-dashed-trace {
+  animation: openbookDashDrift 2.4s linear infinite;
+}
+
+@keyframes openbookPageTurn {
+  0% {
+    transform: rotateY(-115deg);
+    opacity: 0.7;
+  }
+  45% {
+    transform: rotateY(-8deg);
+    opacity: 1;
+  }
+  70% {
+    transform: rotateY(-14deg);
+  }
+  100% {
+    transform: rotateY(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes openbookRibbonSway {
+  0%, 100% {
+    transform: rotate(-1.8deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes openbookDashDrift {
+  to {
+    stroke-dashoffset: -12;
+  }
 }
 
 .error-badge {
   display: inline-block;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--accent);
   background: var(--accent-dim);
@@ -56,8 +118,20 @@
   font-size: 14px;
   line-height: 1.6;
   color: var(--text-secondary);
+  opacity: 0.82;
+  margin-bottom: 18px;
+}
+
+.error-technical {
+  margin: 0 auto 20px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
   opacity: 0.8;
-  margin-bottom: 22px;
+  word-break: break-word;
 }
 
 .error-actions {
@@ -67,6 +141,10 @@
   justify-content: center;
 }
 
-.error-page.embedded .error-actions {
-  justify-content: flex-start;
+@media (prefers-reduced-motion: reduce) {
+  .openbook-flutter-leaf,
+  .openbook-ribbon,
+  .openbook-dashed-trace {
+    animation: none !important;
+  }
 }

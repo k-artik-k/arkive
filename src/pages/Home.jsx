@@ -19,6 +19,7 @@ import { formatLocalDateTag } from '../utils/dateHelpers';
 import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize';
+import { notifyError } from '../utils/toast';
 import './Home.css';
 
 export default function Home({ searchQuery = '', initialTagId = '' }) {
@@ -31,7 +32,9 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState('');
+  const [errorInfo, setErrorInfo] = useState(null);
+  const [searchSyntaxError, setSearchSyntaxError] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
   const [draftsOnly, setDraftsOnly] = useState(false);
   const [scope, setScope] = useState('mine'); // 'mine' | 'all'
   const [selectedMood, setSelectedMood] = useState('');
@@ -56,8 +59,17 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const loadingMoreRef = useRef(false);
   const queryKeyRef = useRef('');
 
+  useEffect(() => {
+    if (!searchQuery) {
+      setDebouncedSearch('');
+      return undefined;
+    }
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 220);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const activeTagId = selectedTag?.id || initialTagId || '';
-  const isFiltering = Boolean(searchQuery || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
+  const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
 
   // Load tags, writable spaces, and On This Day memories
   useEffect(() => {
@@ -100,7 +112,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const loadInitial = useCallback(async () => {
     if (!user) return;
     const excludePinned = !isFiltering;
-    const key = `${user.id}:${searchQuery}:${activeTagId}:${draftsOnly}:${selectedMood}:${scope}:${excludePinned}`;
+    const key = `${user.id}:${debouncedSearch}:${activeTagId}:${draftsOnly}:${selectedMood}:${scope}:${excludePinned}`;
     queryKeyRef.current = key;
     pageRef.current = 0;
     hasMoreRef.current = false;
@@ -108,7 +120,8 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
 
     setLoading(true);
     setLoadingMore(false);
-    setError('');
+    setErrorInfo(null);
+    setSearchSyntaxError('');
     setPosts([]);
     setPinnedPosts([]);
     setHasMore(false);
@@ -118,7 +131,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         await Promise.all([
           apiGetPosts({
             page: 0,
-            search: searchQuery,
+            search: debouncedSearch,
             tag: activeTagId,
             drafts: draftsOnly,
             mood: selectedMood,
@@ -127,7 +140,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
           }),
           scope === 'mine'
             ? apiGetPinnedPosts({
-                search: searchQuery,
+                search: debouncedSearch,
                 tag: activeTagId,
                 drafts: draftsOnly,
                 mood: selectedMood,
@@ -142,7 +155,14 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       setHasMore(more);
     } catch (err) {
       if (queryKeyRef.current !== key) return;
-      setError(err.message || 'Unable to load posts.');
+      if (err?.code === 'INVALID_SEARCH_SYNTAX') {
+        setSearchSyntaxError(err.message);
+      } else {
+        setErrorInfo({
+          code: err?.isNetworkError || err?.isTimeout ? 'network' : String(err?.status || '500'),
+          message: err?.message || 'Unable to load posts.',
+        });
+      }
       hasMoreRef.current = false;
       setHasMore(false);
     } finally {
@@ -150,7 +170,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         setLoading(false);
       }
     }
-  }, [user, searchQuery, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
+  }, [user, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
 
   useEffect(() => {
     loadInitial();
@@ -176,7 +196,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     try {
       const { posts: data = [], hasMore: more = false } = await apiGetPosts({
         page: nextPage,
-        search: searchQuery,
+        search: debouncedSearch,
         tag: activeTagId,
         drafts: draftsOnly,
         mood: selectedMood,
@@ -203,7 +223,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         setLoadingMore(false);
       }
     }
-  }, [user, searchQuery, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
+  }, [user, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
 
   useEffect(() => {
     const sentinel = loadingRef.current;
@@ -283,7 +303,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         window.dispatchEvent(new Event('arkive:post-created'));
       }
     } catch (err) {
-      setError(err.message || 'Could not save quick thought.');
+      notifyError(err);
     } finally {
       setQuickSaving(false);
     }
@@ -309,20 +329,20 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       setConfirmBulkTrash(false);
       await loadInitial();
     } catch (err) {
-      setError(err.message || 'Bulk action failed.');
+      notifyError(err);
     } finally {
       setBulkBusy(false);
     }
   }
 
-  if (error) {
+  if (errorInfo) {
     return (
       <ErrorPage
         embedded
-        code="500"
+        code={errorInfo.code}
         title="Unable to load posts"
-        description={error}
-        onRetry={() => window.location.reload()}
+        description={errorInfo.message}
+        onRetry={loadInitial}
       />
     );
   }
@@ -526,21 +546,28 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
           {quickThoughtBar}
           {onThisDayCard}
           {filterBar}
+          {searchSyntaxError && (
+            <div className="home-search-error" role="alert">
+              <strong>Search syntax:</strong> {searchSyntaxError}
+            </div>
+          )}
         </div>
-        <div className="home-empty">
-          <h2>{isFiltering ? 'No posts found' : 'No posts yet'}</h2>
-          <p>
-            {searchQuery
-              ? `No posts matching "${searchQuery}"`
-              : draftsOnly
-                ? 'You have no saved drafts.'
-                : selectedTag
-                  ? `No posts tagged "${selectedTag.name}".`
-                  : selectedMood
-                    ? 'No entries match that mood filter.'
-                    : 'Click + or write a quick thought above to start your diary'}
-          </p>
-        </div>
+        {!searchSyntaxError && (
+          <div className="home-empty">
+            <h2>{isFiltering ? 'No posts found' : 'No posts yet'}</h2>
+            <p>
+              {debouncedSearch
+                ? `No posts matching ${debouncedSearch}`
+                : draftsOnly
+                  ? 'You have no saved drafts.'
+                  : selectedTag
+                    ? `No posts tagged "${selectedTag.name}".`
+                    : selectedMood
+                      ? 'No entries match that mood filter.'
+                      : 'Click + or write a quick thought above to start your diary'}
+            </p>
+          </div>
+        )}
       </div>
     );
   }
@@ -553,6 +580,11 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         {quickThoughtBar}
         {onThisDayCard}
         {filterBar}
+        {searchSyntaxError && (
+          <div className="home-search-error" role="alert">
+            <strong>Search syntax:</strong> {searchSyntaxError}
+          </div>
+        )}
         {bulkBar}
         {posts.map((post, i) => (
           <div key={post.id}>

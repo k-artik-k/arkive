@@ -24,6 +24,7 @@ import { sanitizeHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
 import { getMoodOption, MOOD_OPTIONS, REACTION_EMOJIS } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
+import { notifyError } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
 import { lockPostBody, unlockPostBody, unlockPostBodyWithCek } from '../utils/postCrypto';
 import { formatVanishBadge, resolveVanishAt, toLocalDateTimeInput, VANISH_PRESETS } from '../utils/vanishHelpers';
@@ -379,8 +380,8 @@ export default function ReadPost() {
       if (data) {
         setPost((prev) => ({ ...prev, ...data }));
       }
-    } catch {
-      // ignore toggle error
+    } catch (err) {
+      notifyError(err);
     }
   }
 
@@ -391,15 +392,19 @@ export default function ReadPost() {
       if (data) {
         setPost((prev) => ({ ...prev, ...data }));
       }
-    } catch {
-      // ignore toggle error
+    } catch (err) {
+      notifyError(err);
     }
   }
 
   async function handleDuplicate() {
     if (!post) return;
 
-    const { data } = await duplicatePostWithTags(post, tags);
+    const { data, error } = await duplicatePostWithTags(post, tags);
+    if (error) {
+      notifyError(error);
+      return;
+    }
     if (data?.id) {
       navigate(`/post/${data.id}?edit=1`);
     }

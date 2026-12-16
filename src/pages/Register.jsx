@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import BookStackLogo from '../components/BookStackLogo';
 import './Login.css';
 
 export default function Register() {
@@ -36,6 +37,9 @@ export default function Register() {
   return (
     <div className="auth-container">
       <div className="auth-card">
+        <div className="auth-brand">
+          <BookStackLogo size={32} />
+        </div>
         <h1 className="auth-title">arKive</h1>
         <p className="auth-subtitle">Create your arKive account</p>
         <form className="auth-form" onSubmit={handleSubmit}>

@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import AppLockOverlay from './components/AppLockOverlay';
 import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
+import StartupSplash from './components/StartupSplash';
 
 const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
@@ -175,10 +176,13 @@ function AppRoutes() {
 }
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+
   return (
     <ErrorBoundary>
       <Router>
         <AuthProvider>
+          {showSplash && <StartupSplash onDone={() => setShowSplash(false)} />}
           <AppRoutes />
         </AuthProvider>
       </Router>

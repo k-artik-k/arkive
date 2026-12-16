@@ -101,7 +101,14 @@ Under **Profile -> Daily Writing Reminder**:
 
 - **On This Day:** Entries from previous years on today's month & day appear in an **On this day in past years** strip on Home.
 - **Calendar & Streaks:** Open **Calendar** to browse any year with recorded entries (dynamically populated), toggle **All entries** (include undated posts by creation date) or **Include shared**, filter by mood, view your **Active days** and **Longest streak**, and hover/click any highlighted date.
-- **Search:** Global search (or **All (incl. Shared)** scope on Home, and Space Search inside any Space) matches **titles**, **subtitles**, unlocked non-time-locked **bodies**, and **dates** (`2026-12-16`, `16/12/2026`, `December`, `16 Dec 2026`, etc.).
+- **Search & Power Operators (`.*` button):** Global search (Home / **All (incl. Shared)**) and Space Search match titles, subtitles, unlocked non-time-locked bodies, tags, moods, and dates (`2026-12-16`, `16/12/2026`, `December`, `16 Dec 2026`, etc.), and support full boolean & regex syntax:
+  - `a && b` / `a AND b` — both must match
+  - `a || b` / `a OR b` — either matches
+  - `!word` / `-word` — exclude entries matching `word`
+  - `( ... )` — group boolean expressions (e.g. `(work || study) && !burnout`)
+  - `"exact phrase"` — exact substring match
+  - `/pattern/flags` — regular expression matching (e.g. `/\b202[56]-\d{2}\b/i`)
+  - Field filters — `title:`, `subtitle:`, `body:`, `tag:`, `mood:`, `date:`, `space:`, and `has:pin` / `has:draft` / `has:lock` / `has:timelock` / `has:vanish` / `has:image` / `has:audio`.
 
 ---
 

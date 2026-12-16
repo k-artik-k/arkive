@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import BookStackLogo from '../components/BookStackLogo';
 import './Login.css';
 
 function GoogleIcon() {
@@ -46,6 +47,9 @@ export default function Login() {
   return (
     <div className="auth-container">
       <div className="auth-card">
+        <div className="auth-brand">
+          <BookStackLogo size={32} />
+        </div>
         <h1 className="auth-title">arKive</h1>
         <p className="auth-subtitle">Sign in to your account</p>
         <form className="auth-form" onSubmit={handleSubmit}>

@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { apiCreateSpace, apiGetPeople, apiGetSpaces } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import Avatar from './Avatar';
+import { notifyError } from '../utils/toast';
 import './Sidebar.css';
 
 const DEFAULT_SPACE_ICON = '📁';
@@ -95,8 +96,8 @@ export default function Sidebar({
       setNewSpaceIcon(DEFAULT_SPACE_ICON);
       setShowCreateSpace(false);
       await loadSidebarData();
-    } catch {
-      // Space name validation handled silently here; full form is in Settings
+    } catch (err) {
+      notifyError(err);
     }
   }
 

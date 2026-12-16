@@ -2,7 +2,9 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import Avatar from './Avatar';
+import BookStackLogo from './BookStackLogo';
 import ProfileMenu from './ProfileMenu';
+import SearchSyntaxHelp from './SearchSyntaxHelp';
 import './Header.css';
 
 export default function Header({ onSearch, initialSearch = '', showMobileMenuToggle = false, mobileMenuOpen = false, onMenuToggle }) {
@@ -53,6 +55,15 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
     }
   }
 
+  function handleInsertSearchSyntax(sample) {
+    setSearchQuery(sample);
+    if (onSearch) {
+      onSearch(sample);
+    } else {
+      navigate(`/?q=${encodeURIComponent(sample)}`);
+    }
+  }
+
   return (
     <header className="header">
       <div
@@ -67,7 +78,8 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
           }
         }}
       >
-        arKive
+        <BookStackLogo size={20} />
+        <span>arKive</span>
       </div>
 
       <div className="header-search-wrap">
@@ -97,11 +109,14 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
             id="global-search"
             className="header-search-input"
             type="text"
-            placeholder="Search"
+            placeholder="Search (supports &&, ||, !, /regex/)"
             value={searchQuery}
             onChange={handleSearch}
             onKeyDown={handleSearchKeyDown}
           />
+          <div className="header-search-help-slot">
+            <SearchSyntaxHelp onInsert={handleInsertSearchSyntax} />
+          </div>
         </div>
 
         {showMobileMenuToggle && (

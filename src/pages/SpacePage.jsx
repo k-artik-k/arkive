@@ -11,6 +11,7 @@ import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
+import SearchSyntaxHelp from '../components/SearchSyntaxHelp';
 import ErrorPage from './ErrorPage';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import { MOOD_OPTIONS } from '../utils/preferences';
@@ -53,7 +54,8 @@ export default function SpacePage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState('');
+  const [errorInfo, setErrorInfo] = useState(null);
+  const [searchSyntaxError, setSearchSyntaxError] = useState('');
   const [copied, setCopied] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
   const [selectedTag, setSelectedTag] = useState(null);
@@ -101,8 +103,8 @@ export default function SpacePage() {
 
     setLoading(true);
     setLoadingMore(false);
-    setError('');
-    setSpace(null);
+    setErrorInfo(null);
+    setSearchSyntaxError('');
     setPosts([]);
     setPinnedPosts([]);
     setTotalCount(0);
@@ -144,9 +146,16 @@ export default function SpacePage() {
       if (spaceData && spaceData.user_id !== user.id) {
         window.dispatchEvent(new Event('arkive:sidebar-refresh'));
       }
-    } catch {
+    } catch (err) {
       if (queryKeyRef.current !== key) return;
-      setError('This space is not available to your account.');
+      if (err?.code === 'INVALID_SEARCH_SYNTAX') {
+        setSearchSyntaxError(err.message);
+      } else {
+        setErrorInfo({
+          code: err?.isNetworkError || err?.isTimeout ? 'network' : String(err?.status || '403'),
+          message: err?.message || 'This space is not available to your account.',
+        });
+      }
     } finally {
       if (queryKeyRef.current === key) {
         setLoading(false);
@@ -339,13 +348,14 @@ export default function SpacePage() {
     return -1;
   }, [posts, isOwner, newSinceVisit, lastReadAt, user?.id]);
 
-  if (error) {
+  if (errorInfo) {
     return (
       <ErrorPage
         embedded
-        code="403"
-        title="Space unavailable"
-        description={error}
+        code={errorInfo.code}
+        title={errorInfo.code === '403' || errorInfo.code === '404' ? 'Space unavailable' : 'Unable to load space'}
+        description={errorInfo.message}
+        onRetry={loadInitialSpaceAndPosts}
       />
     );
   }
@@ -444,13 +454,18 @@ export default function SpacePage() {
             </button>
           </div>
 
-          <input
-            type="text"
-            className="space-page-search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search in space (title, text, date)..."
-          />
+          <div className="space-page-search-wrap">
+            <input
+              type="text"
+              className="space-page-search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search space (&&, ||, !, /regex/)"
+            />
+            <div className="space-page-search-help">
+              <SearchSyntaxHelp onInsert={(sample) => setSearchInput(sample)} />
+            </div>
+          </div>
 
           <select
             className="space-page-mood-select"
@@ -475,6 +490,12 @@ export default function SpacePage() {
               textColor={selectedTag.text_color}
               onRemove={() => setSelectedTag(null)}
             />
+          </div>
+        )}
+
+        {searchSyntaxError && (
+          <div className="space-page-search-error" role="alert">
+            <strong>Search syntax:</strong> {searchSyntaxError}
           </div>
         )}
 

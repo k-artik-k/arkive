@@ -12,6 +12,13 @@ import {
   sanitizePreferences,
   validateMood,
 } from '../../api-lib/helpers.js';
+import {
+  SearchSyntaxError,
+  astHasRegex,
+  compileAstToSql,
+  evalSearchAst,
+  parseSearchQuery,
+} from '../../api-lib/searchQuery.js';
 
 const app = new Hono().basePath('/api');
 
@@ -313,124 +320,151 @@ function formatSpace(row) {
   };
 }
 
-const MONTH_NAME_MAP = {
-  jan: '01', january: '01',
-  feb: '02', february: '02',
-  mar: '03', march: '03',
-  apr: '04', april: '04',
-  may: '05',
-  jun: '06', june: '06',
-  jul: '07', july: '07',
-  aug: '08', august: '08',
-  sep: '09', sept: '09', september: '09',
-  oct: '10', october: '10',
-  nov: '11', november: '11',
-  dec: '12', december: '12',
-};
+async function attachSearchMetadata(db, rows) {
+  if (!rows || rows.length === 0) return [];
+  const postIds = rows.map((r) => r.id);
+  const spaceIds = [...new Set(rows.map((r) => r.space_id).filter(Boolean))];
 
-function extractDateSearchPatterns(rawSearch) {
-  const s = (rawSearch || '').trim().toLowerCase().replace(/,/g, ' ').replace(/\s+/g, ' ');
-  if (!s) return [];
-  const patterns = new Set();
-
-  // ISO-like fragments: YYYY-MM-DD or YYYY-MM
-  const isoFull = s.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
-  if (isoFull) {
-    patterns.add(`${isoFull[1]}-${isoFull[2].padStart(2, '0')}-${isoFull[3].padStart(2, '0')}`);
-  }
-  const isoYM = s.match(/\b(\d{4})[-/](\d{1,2})\b/);
-  if (isoYM) {
-    patterns.add(`${isoYM[1]}-${isoYM[2].padStart(2, '0')}`);
-  }
-
-  // DD/MM/YYYY or MM/DD/YYYY (supports - or /)
-  const dmy = s.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
-  if (dmy) {
-    const a = parseInt(dmy[1], 10);
-    const b = parseInt(dmy[2], 10);
-    const y = dmy[3];
-    if (b >= 1 && b <= 12 && a >= 1 && a <= 31) {
-      patterns.add(`${y}-${String(b).padStart(2, '0')}-${String(a).padStart(2, '0')}`);
-    }
-    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) {
-      patterns.add(`${y}-${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}`);
+  const tagsByPost = new Map();
+  for (let i = 0; i < postIds.length; i += 50) {
+    const chunk = postIds.slice(i, i + 50);
+    const ph = chunk.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(
+        `SELECT pt.post_id, t.name
+         FROM post_tags pt
+         JOIN tags t ON t.id = pt.tag_id
+         WHERE pt.post_id IN (${ph})`
+      )
+      .bind(...chunk)
+      .all();
+    for (const r of results || []) {
+      if (!tagsByPost.has(r.post_id)) tagsByPost.set(r.post_id, []);
+      tagsByPost.get(r.post_id).push(r.name);
     }
   }
 
-  // DD/MM or MM/DD without year
-  const dm = s.match(/^(\d{1,2})[-/](\d{1,2})$/);
-  if (dm) {
-    const a = parseInt(dm[1], 10);
-    const b = parseInt(dm[2], 10);
-    if (b >= 1 && b <= 12 && a >= 1 && a <= 31) {
-      patterns.add(`-${String(b).padStart(2, '0')}-${String(a).padStart(2, '0')}`);
-    }
-    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) {
-      patterns.add(`-${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}`);
+  const spaceNameMap = new Map();
+  for (let i = 0; i < spaceIds.length; i += 50) {
+    const chunk = spaceIds.slice(i, i + 50);
+    const ph = chunk.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(`SELECT id, name FROM spaces WHERE id IN (${ph})`)
+      .bind(...chunk)
+      .all();
+    for (const s of results || []) {
+      spaceNameMap.set(s.id, s.name);
     }
   }
 
-  // Month names: "16 Dec 2026", "Dec 16 2026", "16th December", "Dec 2026", "December"
-  const monthNamesPattern = Object.keys(MONTH_NAME_MAP).join('|');
-  const dayMonthYear = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthNamesPattern})\\s+(\\d{4})\\b`));
-  if (dayMonthYear) {
-    const day = dayMonthYear[1].padStart(2, '0');
-    const month = MONTH_NAME_MAP[dayMonthYear[2]];
-    patterns.add(`${dayMonthYear[3]}-${month}-${day}`);
-  }
-  const monthDayYear = s.match(new RegExp(`\\b(${monthNamesPattern})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s+(\\d{4})\\b`));
-  if (monthDayYear) {
-    const month = MONTH_NAME_MAP[monthDayYear[1]];
-    const day = monthDayYear[2].padStart(2, '0');
-    patterns.add(`${monthDayYear[3]}-${month}-${day}`);
-  }
-  const dayMonth = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthNamesPattern})\\b`));
-  if (dayMonth && !dayMonthYear) {
-    const day = dayMonth[1].padStart(2, '0');
-    const month = MONTH_NAME_MAP[dayMonth[2]];
-    patterns.add(`-${month}-${day}`);
-  }
-  const monthDay = s.match(new RegExp(`\\b(${monthNamesPattern})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`));
-  if (monthDay && !monthDayYear) {
-    const month = MONTH_NAME_MAP[monthDay[1]];
-    const day = monthDay[2].padStart(2, '0');
-    patterns.add(`-${month}-${day}`);
-  }
-  const monthYear = s.match(new RegExp(`\\b(${monthNamesPattern})\\s+(\\d{4})\\b`));
-  if (monthYear) {
-    const month = MONTH_NAME_MAP[monthYear[1]];
-    patterns.add(`${monthYear[2]}-${month}`);
-  }
-  const yearMonth = s.match(new RegExp(`\\b(\\d{4})\\s+(${monthNamesPattern})\\b`));
-  if (yearMonth) {
-    const month = MONTH_NAME_MAP[yearMonth[2]];
-    patterns.add(`${yearMonth[1]}-${month}`);
-  }
-  const monthOnly = s.match(new RegExp(`^(${monthNamesPattern})$`));
-  if (monthOnly) {
-    patterns.add(`-${MONTH_NAME_MAP[monthOnly[1]]}-`);
-  }
-
-  return [...patterns];
+  return rows.map((r) => ({
+    row: r,
+    tagNames: tagsByPost.get(r.id) || [],
+    spaceName: r.space_id ? spaceNameMap.get(r.space_id) || '' : '',
+  }));
 }
 
-function appendSearchFilter(sql, params, search, nowTimestamp = nowIso()) {
-  if (!search) return sql;
-  const datePatterns = extractDateSearchPatterns(search);
-  const parts = [
-    'instr(LOWER(title), LOWER(?)) > 0',
-    '((unlock_at IS NULL OR unlock_at <= ?) AND instr(LOWER(subtitle), LOWER(?)) > 0)',
-    '((unlock_at IS NULL OR unlock_at <= ?) AND passphrase_hash IS NULL AND instr(LOWER(body), LOWER(?)) > 0)',
-    "instr(LOWER(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))), LOWER(?)) > 0",
-  ];
-  params.push(search, nowTimestamp, search, nowTimestamp, search, search);
+async function executePostSearch(
+  db,
+  {
+    baseWhere,
+    baseParams = [],
+    search = '',
+    page = 0,
+    pageSize = PAGE_SIZE,
+    excludePinned = false,
+    includePinnedSeparate = false,
+  }
+) {
+  const now = nowIso();
+  const ast = parseSearchQuery(search);
+  const useJsEval = Boolean(ast && astHasRegex(ast));
 
-  for (const pat of datePatterns) {
-    parts.push("instr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), ?) > 0");
-    params.push(pat);
+  if (!useJsEval) {
+    let filteredWhere = baseWhere;
+    const filteredParams = [...baseParams];
+    if (ast) {
+      filteredWhere += ` AND (${compileAstToSql(ast, filteredParams, now)}) = 1`;
+    }
+
+    let totalCount = null;
+    if (includePinnedSeparate) {
+      const countRow = await db
+        .prepare(`SELECT COUNT(*) AS total FROM posts WHERE ${filteredWhere}`)
+        .bind(...filteredParams)
+        .first();
+      totalCount = Number(countRow?.total || 0);
+    }
+
+    let streamWhere = filteredWhere;
+    const streamParams = [...filteredParams];
+    if (excludePinned) {
+      streamWhere += ' AND is_pinned = 0';
+    }
+
+    const sql = `SELECT * FROM posts WHERE ${streamWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+    const { results } = await db
+      .prepare(sql)
+      .bind(...streamParams, pageSize + 1, page * pageSize)
+      .all();
+    const rawRows = results || [];
+    const hasMore = rawRows.length > pageSize;
+
+    let pinnedRows = [];
+    if (includePinnedSeparate && page === 0) {
+      const pinnedRes = await db
+        .prepare(`SELECT * FROM posts WHERE ${filteredWhere} AND is_pinned = 1 ORDER BY created_at DESC`)
+        .bind(...filteredParams)
+        .all();
+      pinnedRows = pinnedRes.results || [];
+    }
+
+    return {
+      rows: rawRows.slice(0, pageSize),
+      hasMore,
+      totalCount,
+      pinnedRows,
+    };
   }
 
-  return `${sql} AND (${parts.join(' OR ')})`;
+  // Regex AST evaluation path: stream candidate rows ordered by created_at DESC
+  const BATCH_SIZE = 200;
+  const MAX_SCAN_ROWS = 2000;
+  const neededForPage = (page + 1) * pageSize + 1;
+  const allMatched = [];
+  let offset = 0;
+
+  while (offset < MAX_SCAN_ROWS) {
+    const { results } = await db
+      .prepare(`SELECT * FROM posts WHERE ${baseWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+      .bind(...baseParams, BATCH_SIZE, offset)
+      .all();
+    const batch = results || [];
+    if (batch.length === 0) break;
+
+    const annotated = await attachSearchMetadata(db, batch);
+    for (const item of annotated) {
+      if (evalSearchAst(ast, { ...item.row, tagNames: item.tagNames, spaceName: item.spaceName }, now)) {
+        allMatched.push(item.row);
+      }
+    }
+
+    offset += batch.length;
+    if (batch.length < BATCH_SIZE) break;
+    if (!includePinnedSeparate) {
+      const streamCount = excludePinned ? allMatched.filter((r) => !r.is_pinned).length : allMatched.length;
+      if (streamCount >= neededForPage) break;
+    }
+  }
+
+  const streamList = excludePinned ? allMatched.filter((r) => !r.is_pinned) : allMatched;
+  const start = page * pageSize;
+  return {
+    rows: streamList.slice(start, start + pageSize),
+    hasMore: streamList.length > start + pageSize,
+    totalCount: includePinnedSeparate ? allMatched.length : null,
+    pinnedRows: includePinnedSeparate && page === 0 ? allMatched.filter((r) => r.is_pinned) : [],
+  };
 }
 
 async function enrichPosts(db, rawPosts) {
@@ -1674,33 +1708,28 @@ app.get('/posts', requireAuth, async (c) => {
     params.push(userId);
   }
 
-  let sql = `SELECT * FROM posts WHERE ${whereClause}`;
-
   if (draftsOnly) {
-    sql += ' AND is_draft = 1';
-  }
-  if (excludePinned) {
-    sql += ' AND is_pinned = 0';
+    whereClause += ' AND is_draft = 1';
   }
   if (tagId) {
-    sql += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
+    whereClause += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     params.push(tagId);
   }
   if (moodFilter && VALID_MOODS.has(moodFilter)) {
-    sql += ' AND mood = ?';
+    whereClause += ' AND mood = ?';
     params.push(moodFilter);
   }
-  if (search) {
-    sql = appendSearchFilter(sql, params, search, nowIso());
-  }
 
-  sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-  params.push(PAGE_SIZE + 1, page * PAGE_SIZE);
-
-  const { results } = await db.prepare(sql).bind(...params).all();
-  const rows = results || [];
-  const hasMore = rows.length > PAGE_SIZE;
-  const posts = await enrichPosts(db, rows.slice(0, PAGE_SIZE));
+  const { rows, hasMore } = await executePostSearch(db, {
+    baseWhere: whereClause,
+    baseParams: params,
+    search,
+    page,
+    pageSize: PAGE_SIZE,
+    excludePinned,
+    includePinnedSeparate: false,
+  });
+  const posts = await enrichPosts(db, rows);
 
   return c.json({ posts, hasMore });
 });
@@ -1713,28 +1742,31 @@ app.get('/posts/pinned', requireAuth, async (c) => {
   const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
   const draftsOnly = c.req.query('drafts') === '1';
 
-  let sql = 'SELECT * FROM posts WHERE user_id = ? AND deleted_at IS NULL AND is_pinned = 1';
+  let baseWhere = 'user_id = ? AND deleted_at IS NULL AND is_pinned = 1';
   const params = [userId];
 
   if (draftsOnly) {
-    sql += ' AND is_draft = 1';
+    baseWhere += ' AND is_draft = 1';
   }
   if (tagId) {
-    sql += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
+    baseWhere += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     params.push(tagId);
   }
   if (moodFilter && VALID_MOODS.has(moodFilter)) {
-    sql += ' AND mood = ?';
+    baseWhere += ' AND mood = ?';
     params.push(moodFilter);
   }
-  if (search) {
-    sql = appendSearchFilter(sql, params, search, nowIso());
-  }
 
-  sql += ' ORDER BY created_at DESC';
-
-  const { results } = await db.prepare(sql).bind(...params).all();
-  const posts = await enrichPosts(db, results || []);
+  const { rows } = await executePostSearch(db, {
+    baseWhere,
+    baseParams: params,
+    search,
+    page: 0,
+    pageSize: 500,
+    excludePinned: false,
+    includePinnedSeparate: false,
+  });
+  const posts = await enrichPosts(db, rows);
   return c.json({ posts });
 });
 
@@ -3046,40 +3078,25 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
     baseParams.push(moodFilter);
   }
 
-  let filteredWhere = baseWhere;
-  const filteredParams = [...baseParams];
-  if (search) {
-    filteredWhere = appendSearchFilter(filteredWhere, filteredParams, search, nowIso());
-  }
+  const searchResult = await executePostSearch(db, {
+    baseWhere,
+    baseParams,
+    search,
+    page,
+    pageSize: PAGE_SIZE,
+    excludePinned,
+    includePinnedSeparate: true,
+  });
 
-  const countRow = await db
-    .prepare(`SELECT COUNT(*) AS total FROM posts WHERE ${filteredWhere}`)
-    .bind(...filteredParams)
-    .first();
-  const totalCount = Number(countRow?.total || 0);
-
-  let streamWhere = filteredWhere;
-  const streamParams = [...filteredParams];
-  if (excludePinned) {
-    streamWhere += ' AND is_pinned = 0';
-  }
-
-  const postSql = `SELECT * FROM posts WHERE ${streamWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
-  const postParams = [...streamParams, PAGE_SIZE + 1, page * PAGE_SIZE];
-
-  const { results: rows } = await db.prepare(postSql).bind(...postParams).all();
-
-  const postRows = rows || [];
-  const hasMore = postRows.length > PAGE_SIZE;
-  const posts = await enrichPosts(db, postRows.slice(0, PAGE_SIZE));
+  const totalCount = Number(searchResult.totalCount || 0);
+  const hasMore = searchResult.hasMore;
+  const posts = await enrichPosts(db, searchResult.rows);
 
   let pinnedPosts = [];
   let unreadCount = 0;
   let lastReadAt = null;
   if (page === 0) {
-    const pinnedSql = `SELECT * FROM posts WHERE ${filteredWhere} AND is_pinned = 1 ORDER BY created_at DESC`;
-    const { results: pinnedRows } = await db.prepare(pinnedSql).bind(...filteredParams).all();
-    pinnedPosts = await enrichPosts(db, pinnedRows || []);
+    pinnedPosts = await enrichPosts(db, searchResult.pinnedRows || []);
 
     if (space.user_id !== userId) {
       const username = await getMyUsername(db, userId);
@@ -3751,11 +3768,14 @@ app.post('/data/import', requireAuth, async (c) => {
   });
 });
 
-app.notFound((c) => c.json({ error: 'API endpoint not found' }, 404));
+app.notFound((c) => c.json({ error: 'API endpoint not found', code: 'NOT_FOUND' }, 404));
 
 app.onError((err, c) => {
+  if (err instanceof SearchSyntaxError || err?.code === 'INVALID_SEARCH_SYNTAX') {
+    return c.json({ error: err.message, code: 'INVALID_SEARCH_SYNTAX' }, 400);
+  }
   console.error('API Error:', err);
-  return c.json({ error: 'Internal server error' }, 500);
+  return c.json({ error: 'An unexpected server error occurred. Please try again.', code: 'INTERNAL_ERROR' }, 500);
 });
 
 export const onRequest = handle(app);

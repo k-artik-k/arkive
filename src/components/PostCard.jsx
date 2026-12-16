@@ -10,6 +10,7 @@ import { stripHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
 import { getMoodOption } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
+import { notifyError } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
 import { formatVanishBadge } from '../utils/vanishHelpers';
 import './PostCard.css';
@@ -52,8 +53,9 @@ export default function PostCard({
       await apiDeletePost(currentPost.id);
       setShowDelete(false);
       onDeleted?.(currentPost.id);
-    } catch {
+    } catch (err) {
       setShowDelete(false);
+      notifyError(err);
     }
   }
 
@@ -63,8 +65,8 @@ export default function PostCard({
       if (data) {
         handlePostUpdated(data, currentTags);
       }
-    } catch {
-      // ignore failed toggle
+    } catch (err) {
+      notifyError(err);
     }
   }
 
@@ -74,13 +76,17 @@ export default function PostCard({
       if (data) {
         handlePostUpdated(data, currentTags);
       }
-    } catch {
-      // ignore failed toggle
+    } catch (err) {
+      notifyError(err);
     }
   }
 
   async function handleDuplicate() {
-    const { data } = await duplicatePostWithTags(currentPost, currentTags);
+    const { data, error } = await duplicatePostWithTags(currentPost, currentTags);
+    if (error) {
+      notifyError(error);
+      return;
+    }
     if (data?.id) {
       navigate(`/post/${data.id}?edit=1`);
     }

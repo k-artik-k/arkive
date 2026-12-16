@@ -186,3 +186,13 @@
     flex: 1 1 100%;
   }
 }
+
+.home-search-error {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(195, 89, 73, 0.55);
+  background: rgba(195, 89, 73, 0.1);
+  color: #ffb8ad;
+  font-size: 13px;
+}

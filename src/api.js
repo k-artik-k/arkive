@@ -5,6 +5,7 @@ const API = '/api';
 
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
+  const timeoutMs = Number(options.timeoutMs) || 25000;
 
   let body = options.body;
   if (body !== undefined && !(body instanceof FormData)) {
@@ -12,17 +13,47 @@ async function request(path, options = {}) {
     body = JSON.stringify(body);
   }
 
-  const res = await fetch(`${API}${path}`, {
-    credentials: 'same-origin',
-    ...options,
-    headers,
-    body,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, {
+      credentials: 'same-origin',
+      ...options,
+      headers,
+      body,
+      signal: options.signal || controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err?.name === 'AbortError') {
+      const timeoutErr = new Error('Request timed out. The server took too long to respond.');
+      timeoutErr.code = 'TIMEOUT';
+      timeoutErr.isTimeout = true;
+      throw timeoutErr;
+    }
+    const netErr = new Error('Unable to reach arKive servers. Check your internet connection.');
+    netErr.code = 'NETWORK_ERROR';
+    netErr.isNetworkError = true;
+    throw netErr;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText || 'Request failed' }));
-    const error = new Error(err.error || err.message || 'Request failed');
+    const err = await res.json().catch(() => null);
+    let fallbackMsg = res.statusText || 'Request failed';
+    if (res.status === 429) {
+      const retry = res.headers.get('Retry-After');
+      fallbackMsg = retry
+        ? `Too many attempts. Try again in ${retry} seconds.`
+        : 'Too many requests. Please wait a moment and try again.';
+    } else if (res.status >= 500 && !err?.error) {
+      fallbackMsg = 'Server encountered an unexpected error. Please try again.';
+    }
+    const error = new Error(err?.error || err?.message || fallbackMsg);
     error.status = res.status;
+    error.code = err?.code || (res.status >= 500 ? 'SERVER_ERROR' : 'HTTP_ERROR');
     throw error;
   }
 
