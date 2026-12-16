@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { AVATAR_ACCEPT, uploadProfilePhoto } from '../utils/avatarUpload';
-import { exportAllData, importData } from '../utils/exportImport';
+import { exportAllData, importData, resolveExportRange } from '../utils/exportImport';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
 import SettingsShell from '../components/SettingsShell';
 
 export default function SettingsProfile() {
-  const { user, profile, updateProfile, updateUsername, updatePassword, deleteAccount, signOut } = useAuth();
+  const {
+    user,
+    profile,
+    updateProfile,
+    updateUsername,
+    updatePassword,
+    generateRecoveryCode,
+    deleteAccount,
+    signOut,
+  } = useAuth();
   const [username, setUsername] = useState('');
   const [usernameState, setUsernameState] = useState({ error: '', success: '', saving: false });
   const [avatarState, setAvatarState] = useState({ error: '', success: '', saving: false });
@@ -16,7 +25,22 @@ export default function SettingsProfile() {
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [passwordState, setPasswordState] = useState({ error: '', success: '', saving: false });
+  const [recoveryState, setRecoveryState] = useState({ error: '', success: '', code: '', saving: false });
+
+  const now = new Date();
+  const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const defaultYear = String(now.getFullYear());
+  const defaultDate = `${defaultMonth}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const [exportMode, setExportMode] = useState('all');
+  const [exportMonth, setExportMonth] = useState(defaultMonth);
+  const [exportFromMonth, setExportFromMonth] = useState(defaultMonth);
+  const [exportToMonth, setExportToMonth] = useState(defaultMonth);
+  const [exportYear, setExportYear] = useState(defaultYear);
+  const [exportFromDate, setExportFromDate] = useState(defaultDate);
+  const [exportToDate, setExportToDate] = useState(defaultDate);
   const [dataState, setDataState] = useState({ error: '', success: '', working: false });
+
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteInput, setDeleteInput] = useState('');
   const [deleteState, setDeleteState] = useState({ error: '', saving: false });
@@ -113,11 +137,53 @@ export default function SettingsProfile() {
     setPasswordState({ error: '', success: 'Password updated successfully.', saving: false });
   }
 
+  async function handleGenerateRecoveryCode() {
+    setRecoveryState({ error: '', success: '', code: '', saving: true });
+    const { data, error } = await generateRecoveryCode();
+    if (error || !data?.recovery_code) {
+      setRecoveryState({
+        error: error?.message || 'Could not generate recovery code.',
+        success: '',
+        code: '',
+        saving: false,
+      });
+      return;
+    }
+    setRecoveryState({
+      error: '',
+      success: 'Save this recovery code somewhere safe. It will only be shown once.',
+      code: data.recovery_code,
+      saving: false,
+    });
+  }
+
+  async function handleCopyRecoveryCode() {
+    if (!recoveryState.code) return;
+    try {
+      await navigator.clipboard.writeText(recoveryState.code);
+      setRecoveryState((prev) => ({ ...prev, success: 'Recovery code copied to clipboard.' }));
+    } catch {
+      setRecoveryState((prev) => ({ ...prev, error: 'Could not copy automatically. Please copy it manually.' }));
+    }
+  }
+
   async function handleExport() {
     setDataState({ error: '', success: '', working: true });
     try {
-      await exportAllData();
-      setDataState({ error: '', success: 'Export downloaded.', working: false });
+      const range = resolveExportRange(exportMode, {
+        month: exportMonth,
+        fromMonth: exportFromMonth,
+        toMonth: exportToMonth,
+        year: exportYear,
+        from: exportFromDate,
+        to: exportToDate,
+      });
+      const { count } = await exportAllData(range);
+      setDataState({
+        error: '',
+        success: `Export downloaded (${count} ${count === 1 ? 'post' : 'posts'}).`,
+        working: false,
+      });
     } catch (error) {
       setDataState({ error: error.message || 'Export failed.', success: '', working: false });
     }
@@ -163,6 +229,8 @@ export default function SettingsProfile() {
       });
     }
   }
+
+  const exportYears = Array.from({ length: 12 }, (_, i) => String(now.getFullYear() - 8 + i));
 
   return (
     <SettingsShell title="Profile">
@@ -270,9 +338,109 @@ export default function SettingsProfile() {
       </section>
 
       <section className="settings-card">
+        <h2 className="settings-card-title">Post Lock Recovery</h2>
+        <p className="settings-note" style={{ marginTop: 0, marginBottom: 12 }}>
+          {profile?.has_recovery_code
+            ? 'A personal recovery code is active. You can also recover locked posts using your account password or Google verification.'
+            : 'Generate a backup recovery code so you can unlock locked posts if you ever forget their passphrase.'}
+        </p>
+
+        {recoveryState.code && (
+          <div className="settings-recovery-box">
+            <code className="settings-recovery-code">{recoveryState.code}</code>
+            <button type="button" className="btn btn-ghost" onClick={handleCopyRecoveryCode}>
+              Copy
+            </button>
+          </div>
+        )}
+
+        {recoveryState.error && <p className="settings-note error">{recoveryState.error}</p>}
+        {recoveryState.success && <p className="settings-note success">{recoveryState.success}</p>}
+
+        <div className="settings-inline-actions">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleGenerateRecoveryCode}
+            disabled={recoveryState.saving}
+          >
+            {recoveryState.saving
+              ? 'Generating...'
+              : profile?.has_recovery_code
+                ? 'Regenerate recovery code'
+                : 'Generate recovery code'}
+          </button>
+        </div>
+      </section>
+
+      <section className="settings-card">
         <h2 className="settings-card-title">Data</h2>
+
+        <div className="settings-export-panel">
+          <div className="settings-form-grid">
+            <label className="settings-field">
+              <span className="settings-label">Export range</span>
+              <select value={exportMode} onChange={(e) => { setExportMode(e.target.value); setDataState({ error: '', success: '', working: false }); }}>
+                <option value="all">All data</option>
+                <option value="week">Last 7 days (1 week)</option>
+                <option value="last30">Last 30 days (1 month)</option>
+                <option value="single-month">Single month</option>
+                <option value="month-range">Range of months</option>
+                <option value="year">Single year</option>
+                <option value="custom">Custom date range</option>
+              </select>
+            </label>
+
+            {exportMode === 'single-month' && (
+              <label className="settings-field">
+                <span className="settings-label">Month</span>
+                <input type="month" value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} />
+              </label>
+            )}
+
+            {exportMode === 'year' && (
+              <label className="settings-field">
+                <span className="settings-label">Year</span>
+                <select value={exportYear} onChange={(e) => setExportYear(e.target.value)}>
+                  {exportYears.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+
+          {exportMode === 'month-range' && (
+            <div className="settings-form-grid" style={{ marginTop: 12 }}>
+              <label className="settings-field">
+                <span className="settings-label">From month</span>
+                <input type="month" value={exportFromMonth} onChange={(e) => setExportFromMonth(e.target.value)} />
+              </label>
+              <label className="settings-field">
+                <span className="settings-label">To month</span>
+                <input type="month" value={exportToMonth} onChange={(e) => setExportToMonth(e.target.value)} />
+              </label>
+            </div>
+          )}
+
+          {exportMode === 'custom' && (
+            <div className="settings-form-grid" style={{ marginTop: 12 }}>
+              <label className="settings-field">
+                <span className="settings-label">From date</span>
+                <input type="date" value={exportFromDate} onChange={(e) => setExportFromDate(e.target.value)} />
+              </label>
+              <label className="settings-field">
+                <span className="settings-label">To date</span>
+                <input type="date" value={exportToDate} onChange={(e) => setExportToDate(e.target.value)} />
+              </label>
+            </div>
+          )}
+        </div>
+
         <div className="settings-tools">
-          <button className="btn btn-ghost" onClick={handleExport} disabled={dataState.working}>Export</button>
+          <button className="btn btn-ghost" onClick={handleExport} disabled={dataState.working}>
+            {dataState.working ? 'Working...' : 'Export'}
+          </button>
           <button className="btn btn-ghost" onClick={handleImport} disabled={dataState.working}>Import</button>
           <button className="btn btn-danger" onClick={signOut}>Sign out</button>
         </div>

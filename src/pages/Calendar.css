@@ -24,9 +24,15 @@
   min-width: 104px;
   padding: 9px 12px;
   font-size: 13px;
-  background: transparent;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.calendar-year-picker select option {
+  background: var(--bg-surface);
   color: var(--text);
 }
 

@@ -25,6 +25,7 @@
 
 .header-search-wrap {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -92,6 +93,14 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-shrink: 0;
+}
+
+.header-profile-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .header-create-btn {
@@ -102,13 +111,13 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text);
+  flex-shrink: 0;
 }
 
 .header-create-btn-desktop {
-  min-width: 108px;
   height: 38px;
-  padding: 0 16px;
-  gap: 8px;
+  padding: 0 15px;
+  gap: 7px;
   font-size: 13px;
   font-weight: 500;
 }
@@ -137,8 +146,8 @@
 }
 
 .header-avatar {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid var(--border);
@@ -149,10 +158,16 @@
   align-items: center;
   justify-content: center;
   background: var(--bg-elevated);
+  flex-shrink: 0;
 }
 
 .header-avatar:hover {
   border-color: var(--text-muted);
+}
+
+.header-avatar .arkive-avatar {
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .header-avatar img {
@@ -163,9 +178,9 @@
 
 @media (max-width: 768px) {
   .header {
-    height: auto;
-    padding: 10px 14px;
-    gap: 10px;
+    height: var(--header-height);
+    padding: 0 14px;
+    gap: 8px;
   }
 
   .header-logo {
@@ -184,7 +199,7 @@
   }
 
   .header-actions {
-    gap: 8px;
+    gap: 0;
     flex-shrink: 0;
   }
 
@@ -197,7 +212,8 @@
   }
 
   .header-menu-btn,
-  .header-create-btn-mobile {
+  .header-create-btn-mobile,
+  .header-avatar {
     width: 40px;
     height: 40px;
   }

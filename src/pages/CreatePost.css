@@ -45,7 +45,7 @@
 
 .create-post-meta-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 14px;
 }
@@ -72,6 +72,69 @@
 .create-post-space-select,
 .create-post-date-input {
   width: 100%;
+}
+
+.create-post-picker-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.create-post-picker-input {
+  padding-right: 40px;
+}
+
+.create-post-picker-input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.create-post-picker-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  opacity: 0.82;
+  cursor: pointer;
+}
+
+.create-post-picker-btn:hover {
+  color: var(--text);
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.create-post-picker-clear {
+  position: absolute;
+  right: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.create-post-picker-clear:hover {
+  color: var(--text);
+  opacity: 1;
 }
 
 .create-post-meta-hint {
@@ -115,6 +178,26 @@
 }
 
 .create-post-title-input:focus {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+.create-post-subtitle-row {
+  margin-bottom: 12px;
+}
+
+.create-post-subtitle-input {
+  width: 100%;
+  padding: 11px 16px;
+  font-size: 14px;
+  font-style: italic;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--font-body);
+}
+
+.create-post-subtitle-input:focus {
   border-color: var(--accent);
   box-shadow: none;
 }

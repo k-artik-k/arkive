@@ -8,17 +8,21 @@ import PassphraseDialog from '../components/PassphraseDialog';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
 import { lockPostBody } from '../utils/postCrypto';
+import { resolveVanishAt, VANISH_PRESETS } from '../utils/vanishHelpers';
 import './CreatePost.css';
 
 export default function CreatePost() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialSpaceId = searchParams.get('space') || '';
   const tagDropdownRef = useRef(null);
+  const dateInputRef = useRef(null);
+  const vanishInputRef = useRef(null);
   const appliedSpaceRef = useRef('');
 
   const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
   const [body, setBody] = useState('');
   const [selectedTags, setSelectedTags] = useState([]);
   const [allTags, setAllTags] = useState([]);
@@ -26,6 +30,8 @@ export default function CreatePost() {
   const [selectedSpaceId, setSelectedSpaceId] = useState(initialSpaceId);
   const [showTagDropdown, setShowTagDropdown] = useState(false);
   const [dateTag, setDateTag] = useState('');
+  const [vanishMode, setVanishMode] = useState('off');
+  const [vanishCustom, setVanishCustom] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [passphrase, setPassphrase] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -101,10 +107,36 @@ export default function CreatePost() {
     });
   }
 
+  function openPicker(ref) {
+    const input = ref?.current;
+    if (!input) return;
+    try {
+      if (typeof input.showPicker === 'function') {
+        input.showPicker();
+        return;
+      }
+    } catch {
+      // Fallback below if showPicker is restricted
+    }
+    input.focus();
+    input.click();
+  }
+
   async function handleSave(isDraft) {
     if (!title.trim()) {
       setSaveError('Title is required.');
       return;
+    }
+
+    if (vanishMode === 'custom') {
+      if (!vanishCustom) {
+        setSaveError('Select a custom vanish date and time, or set Vanish mode to Off.');
+        return;
+      }
+      if (new Date(vanishCustom).getTime() <= Date.now()) {
+        setSaveError('Vanish time must be in the future.');
+        return;
+      }
     }
 
     setSaving(true);
@@ -112,26 +144,31 @@ export default function CreatePost() {
 
     const sanitizedBody = sanitizeHTML(body);
     const diaryDate = parseDiaryDate(title);
+    const vanishAt = resolveVanishAt(vanishMode, vanishCustom);
 
     let passphraseHash = null;
     let encryptedBody = null;
+    let recoveryKeyWrap = null;
 
     try {
       if (passphrase) {
-        const locked = await lockPostBody(sanitizedBody, passphrase);
+        const locked = await lockPostBody(sanitizedBody, passphrase, profile?.recovery_public_key);
         passphraseHash = locked.passphraseHash;
         encryptedBody = locked.encryptedBody;
+        recoveryKeyWrap = locked.recoveryKeyWrap;
       }
 
       await apiCreatePost({
         title: title.trim(),
-        subtitle: '',
+        subtitle: subtitle.trim(),
         body: passphraseHash ? '' : sanitizedBody,
         is_markdown: false,
         is_draft: isDraft,
         passphrase_hash: passphraseHash,
         encrypted_body: encryptedBody,
+        recovery_key_wrap: recoveryKeyWrap,
         date_tag: dateTag || formatLocalDateTag(diaryDate),
+        vanish_at: vanishAt,
         space_id: selectedSpaceId || null,
         tag_ids: selectedTags.map((tag) => tag.id),
       });
@@ -184,14 +221,91 @@ export default function CreatePost() {
 
           <div className="create-post-meta-card">
             <label className="create-post-meta-label" htmlFor="post-date">Date</label>
-            <input
-              id="post-date"
-              type="date"
-              className="create-post-date-input"
-              value={dateTag}
-              onChange={(e) => setDateTag(e.target.value)}
-            />
+            <div className="create-post-picker-control">
+              <input
+                ref={dateInputRef}
+                id="post-date"
+                type="date"
+                className="create-post-date-input create-post-picker-input"
+                value={dateTag}
+                onChange={(e) => setDateTag(e.target.value)}
+              />
+              {dateTag && (
+                <button
+                  type="button"
+                  className="create-post-picker-clear"
+                  onClick={() => setDateTag('')}
+                  aria-label="Clear date"
+                  title="Clear date"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              )}
+              <button
+                type="button"
+                className="create-post-picker-btn"
+                onClick={() => openPicker(dateInputRef)}
+                aria-label="Choose date"
+                title="Choose date"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+              </button>
+            </div>
             <p className="create-post-meta-hint">Optional.</p>
+          </div>
+
+          <div className="create-post-meta-card">
+            <label className="create-post-meta-label" htmlFor="post-vanish">Vanish mode</label>
+            <select
+              id="post-vanish"
+              className="create-post-space-select"
+              value={vanishMode}
+              onChange={(e) => {
+                setVanishMode(e.target.value);
+                setSaveError('');
+              }}
+            >
+              {VANISH_PRESETS.map((preset) => (
+                <option key={preset.value} value={preset.value}>{preset.label}</option>
+              ))}
+            </select>
+            {vanishMode === 'custom' && (
+              <div className="create-post-picker-control" style={{ marginTop: 8 }}>
+                <input
+                  ref={vanishInputRef}
+                  type="datetime-local"
+                  className="create-post-date-input create-post-picker-input"
+                  value={vanishCustom}
+                  onChange={(e) => {
+                    setVanishCustom(e.target.value);
+                    setSaveError('');
+                  }}
+                />
+                <button
+                  type="button"
+                  className="create-post-picker-btn"
+                  onClick={() => openPicker(vanishInputRef)}
+                  aria-label="Choose vanish date and time"
+                  title="Choose vanish date and time"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                </button>
+              </div>
+            )}
+            <p className="create-post-meta-hint">
+              {vanishMode === 'off' ? 'Stays permanently.' : 'Asks confirmation before deleting.'}
+            </p>
           </div>
         </div>
 
@@ -247,6 +361,16 @@ export default function CreatePost() {
               </div>
             )}
           </div>
+        </div>
+
+        <div className="create-post-subtitle-row">
+          <input
+            className="create-post-subtitle-input"
+            type="text"
+            placeholder="Subtitle (optional)"
+            value={subtitle}
+            onChange={(e) => setSubtitle(e.target.value)}
+          />
         </div>
 
         {selectedTags.length > 0 && (

@@ -54,8 +54,10 @@ export async function apiUpdatePassword(password) {
   return request('/auth/password', { method: 'PUT', body: { password } });
 }
 
-export function getGoogleAuthUrl(redirect = '/') {
-  return `${API}/auth/google?redirect=${encodeURIComponent(redirect)}`;
+export function getGoogleAuthUrl(redirect = '/', mode = 'login') {
+  const params = new URLSearchParams({ redirect });
+  if (mode && mode !== 'login') params.set('mode', mode);
+  return `${API}/auth/google?${params.toString()}`;
 }
 
 export async function apiDeleteAccount() {
@@ -70,6 +72,10 @@ export async function apiGetProfile() {
 
 export async function apiUpdateProfile(updates) {
   return request('/profile', { method: 'PUT', body: updates });
+}
+
+export async function apiGenerateRecoveryCode() {
+  return request('/profile/recovery-code', { method: 'POST' });
 }
 
 // ── Posts ──
@@ -101,8 +107,19 @@ export async function apiGetCalendarPosts(year) {
   return request(`/posts/calendar?year=${encodeURIComponent(year)}`);
 }
 
+export async function apiGetDueVanishPosts() {
+  return request('/posts/vanish-due');
+}
+
 export async function apiGetPost(id) {
   return request(`/posts/${encodeURIComponent(id)}`);
+}
+
+export async function apiRecoverPost(id, credentials) {
+  return request(`/posts/${encodeURIComponent(id)}/recover`, {
+    method: 'POST',
+    body: credentials,
+  });
 }
 
 export async function apiCreatePost(data) {
@@ -215,8 +232,12 @@ export async function apiUploadImage(file) {
 
 // ── Data Export / Import ──
 
-export async function apiExportData() {
-  return request('/data/export');
+export async function apiExportData({ from = '', to = '' } = {}) {
+  const params = new URLSearchParams();
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  const qs = params.toString();
+  return request(`/data/export${qs ? `?${qs}` : ''}`);
 }
 
 export async function apiImportData(data) {

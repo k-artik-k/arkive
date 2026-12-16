@@ -7,9 +7,10 @@ import ConfirmDialog from './ConfirmDialog';
 import PostActionsMenu from './PostActionsMenu';
 import PostOrganizerDialog from './PostOrganizerDialog';
 import { stripHTML } from '../utils/sanitize';
-import { getRelativeTime } from '../utils/dateHelpers';
+import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
 import { duplicatePostWithTags } from '../utils/postActions';
 import { getPostShareUrl } from '../utils/appLinks';
+import { formatVanishBadge } from '../utils/vanishHelpers';
 import './PostCard.css';
 
 export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagClick }) {
@@ -73,6 +74,12 @@ export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagC
       navigate(`/post/${data.id}?edit=1`);
     }
   }
+
+  const vanishLabel = formatVanishBadge(currentPost.vanish_at);
+  const parsedDate = parseDateTag(currentPost.date_tag);
+  const dateLabel = parsedDate
+    ? formatDate(new Date(parsedDate.year, parsedDate.month, parsedDate.day))
+    : '';
 
   return (
     <>
@@ -142,7 +149,12 @@ export default function PostCard({ post, tags = [], onDeleted, onUpdated, onTagC
               {currentPost.spaces.icon} {currentPost.spaces.name}
             </span>
           )}
-          <span className="post-card-meta">{getRelativeTime(currentPost.created_at)}</span>
+          {vanishLabel && (
+            <span className="post-card-vanish">{vanishLabel}</span>
+          )}
+          <span className="post-card-meta">
+            {dateLabel ? `${dateLabel} · ${getRelativeTime(currentPost.created_at)}` : getRelativeTime(currentPost.created_at)}
+          </span>
         </div>
       </div>
       {showOrganizer && canManage && (

@@ -19,6 +19,7 @@ export async function duplicatePostWithTags(post, tags = []) {
       is_pinned: false,
       passphrase_hash: post.passphrase_hash || null,
       encrypted_body: post.encrypted_body || null,
+      recovery_key_wrap: post.recovery_key_wrap || null,
       date_tag: post.date_tag || null,
       space_id: post.space_id || null,
       tag_ids: tags.map((tag) => tag.id).filter(Boolean),

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
   apiDeleteAccount,
+  apiGenerateRecoveryCode,
   apiGetProfile,
   apiLogin,
   apiLogout,
@@ -99,6 +100,17 @@ export function AuthProvider({ children }) {
   async function updatePassword(newPassword) {
     try {
       const data = await apiUpdatePassword(newPassword);
+      setProfile((prev) => (prev ? { ...prev, has_password: true } : prev));
+      return { data, error: null };
+    } catch (error) {
+      return { data: null, error };
+    }
+  }
+
+  async function generateRecoveryCode() {
+    try {
+      const data = await apiGenerateRecoveryCode();
+      if (data.profile) setProfile(data.profile);
       return { data, error: null };
     } catch (error) {
       return { data: null, error };
@@ -128,6 +140,7 @@ export function AuthProvider({ children }) {
     deleteAccount,
     updateProfile,
     updateUsername,
+    generateRecoveryCode,
     fetchProfile: loadSession,
   };
 

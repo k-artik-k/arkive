@@ -176,6 +176,121 @@
   margin: 0 auto 24px;
 }
 
+.read-post-edit-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: var(--page-reading-max);
+  margin: 0 auto 16px;
+}
+
+.read-post-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.read-post-edit-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.read-post-picker-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.read-post-picker-input {
+  width: 100%;
+  padding-right: 40px;
+}
+
+.read-post-picker-input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.read-post-picker-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  opacity: 0.82;
+}
+
+.read-post-picker-btn:hover {
+  color: var(--text);
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.read-post-picker-clear {
+  position: absolute;
+  right: 34px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.read-post-picker-clear:hover {
+  color: var(--text);
+  opacity: 1;
+}
+
+.read-post-vanish-badge {
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--accent-dim);
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+}
+
+.read-post-recovery-banner {
+  width: 100%;
+  max-width: var(--page-reading-max);
+  margin: 0 auto 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.read-post-recovery-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 768px) {
   .read-post-page {
     padding: 8px 16px 32px;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Header from './Header';
 import Sidebar from './Sidebar';
+import VanishReviewDialog from './VanishReviewDialog';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import './Layout.css';
 
@@ -42,6 +43,7 @@ export default function Layout({ children, onSearch, initialSearch = '' }) {
       <main className={`layout-main ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
         {children}
       </main>
+      <VanishReviewDialog />
     </div>
   );
 }

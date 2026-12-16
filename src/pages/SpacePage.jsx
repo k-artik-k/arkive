@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { apiGetSpace, apiGetSpacePosts } from '../api';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,13 +17,19 @@ export default function SpacePage() {
   const [space, setSpace] = useState(null);
   const [posts, setPosts] = useState([]);
   const [pinnedPosts, setPinnedPosts] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(true);
-  const [page, setPage] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [selectedTag, setSelectedTag] = useState(null);
+
   const loadingRef = useRef(null);
+  const pageRef = useRef(0);
+  const hasMoreRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const queryKeyRef = useRef('');
 
   const activeTagId = selectedTag?.id || '';
 
@@ -31,75 +37,113 @@ export default function SpacePage() {
     setSelectedTag(null);
   }, [id]);
 
-  useEffect(() => {
-    if (!user) return undefined;
-    let cancelled = false;
+  const loadInitialSpaceAndPosts = useCallback(async () => {
+    if (!user) return;
+    const key = `${user.id}:${id}:${activeTagId}`;
+    queryKeyRef.current = key;
+    pageRef.current = 0;
+    hasMoreRef.current = false;
+    loadingMoreRef.current = false;
 
-    async function loadSpaceAndPosts() {
-      setLoading(true);
-      setError('');
-      setSpace(null);
-      setPosts([]);
-      setPinnedPosts([]);
-      setPage(0);
+    setLoading(true);
+    setLoadingMore(false);
+    setError('');
+    setSpace(null);
+    setPosts([]);
+    setPinnedPosts([]);
+    setTotalCount(0);
+    setHasMore(false);
 
-      try {
-        const [{ space: spaceData }, { posts: postData = [], pinnedPosts: pinnedData = [], hasMore: more = false }] =
-          await Promise.all([
-            apiGetSpace(id),
-            apiGetSpacePosts(id, { page: 0, tag: activeTagId }),
-          ]);
+    try {
+      const [
+        { space: spaceData },
+        { posts: postData = [], pinnedPosts: pinnedData = [], hasMore: more = false, totalCount: count },
+      ] = await Promise.all([
+        apiGetSpace(id),
+        apiGetSpacePosts(id, { page: 0, tag: activeTagId }),
+      ]);
 
-        if (cancelled) return;
-        setSpace(spaceData);
-        setPosts(postData);
-        setPinnedPosts(sortPostsByCreatedAt(pinnedData));
-        setHasMore(more);
-      } catch {
-        if (cancelled) return;
-        setError('This space is not available to your account.');
-      } finally {
-        if (!cancelled) setLoading(false);
+      if (queryKeyRef.current !== key) return;
+      setSpace(spaceData);
+      setPosts(postData);
+      setPinnedPosts(sortPostsByCreatedAt(pinnedData));
+      setTotalCount(typeof count === 'number' ? count : postData.length);
+      hasMoreRef.current = more;
+      setHasMore(more);
+    } catch {
+      if (queryKeyRef.current !== key) return;
+      setError('This space is not available to your account.');
+    } finally {
+      if (queryKeyRef.current === key) {
+        setLoading(false);
       }
     }
-
-    loadSpaceAndPosts();
-    return () => {
-      cancelled = true;
-    };
   }, [id, user, activeTagId]);
 
   useEffect(() => {
-    if (!loadingRef.current || !space) return undefined;
-    let cancelled = false;
+    loadInitialSpaceAndPosts();
+  }, [loadInitialSpaceAndPosts]);
 
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && hasMore && !loading) {
-        const nextPage = page + 1;
-        setPage(nextPage);
-        setLoading(true);
-        apiGetSpacePosts(id, { page: nextPage, tag: activeTagId })
-          .then(({ posts: data = [], hasMore: more = false }) => {
-            if (cancelled) return;
-            setPosts((prev) => [...prev, ...data]);
-            setHasMore(more);
-            setLoading(false);
-          })
-          .catch(() => {
-            if (!cancelled) {
-              setHasMore(false);
-              setLoading(false);
-            }
-          });
+  useEffect(() => {
+    function handleVanishRefresh() {
+      loadInitialSpaceAndPosts();
+    }
+    window.addEventListener('arkive:posts-refresh', handleVanishRefresh);
+    return () => window.removeEventListener('arkive:posts-refresh', handleVanishRefresh);
+  }, [loadInitialSpaceAndPosts]);
+
+  const loadMorePosts = useCallback(async () => {
+    if (!user || !space || !hasMoreRef.current || loadingMoreRef.current) return;
+
+    const key = queryKeyRef.current;
+    const nextPage = pageRef.current + 1;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    try {
+      const { posts: data = [], hasMore: more = false } = await apiGetSpacePosts(id, {
+        page: nextPage,
+        tag: activeTagId,
+      });
+
+      if (queryKeyRef.current !== key) return;
+      pageRef.current = nextPage;
+      hasMoreRef.current = more;
+      setHasMore(more);
+      setPosts((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const additions = data.filter((item) => !seen.has(item.id));
+        return [...prev, ...additions];
+      });
+    } catch {
+      if (queryKeyRef.current !== key) return;
+      hasMoreRef.current = false;
+      setHasMore(false);
+    } finally {
+      if (queryKeyRef.current === key) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
       }
-    }, { threshold: 0.1 });
+    }
+  }, [user, space, id, activeTagId]);
 
-    observer.observe(loadingRef.current);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [hasMore, loading, page, id, space, activeTagId]);
+  useEffect(() => {
+    const sentinel = loadingRef.current;
+    if (!sentinel || !space || loading) return undefined;
+
+    const scrollRoot = sentinel.closest('.layout-main') || null;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && hasMoreRef.current && !loadingMoreRef.current) {
+          loadMorePosts();
+        }
+      },
+      { root: scrollRoot, rootMargin: '240px 0px', threshold: 0 }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [space, loading, posts.length, hasMore, loadMorePosts]);
 
   useEffect(() => {
     if (!copied) return undefined;
@@ -114,6 +158,7 @@ export default function SpacePage() {
   function handlePostDeleted(postId) {
     setPosts((prev) => prev.filter((post) => post.id !== postId));
     setPinnedPosts((prev) => prev.filter((post) => post.id !== postId));
+    setTotalCount((prev) => Math.max(0, prev - 1));
   }
 
   function handlePostUpdated(updatedPost, updatedTags) {
@@ -153,6 +198,7 @@ export default function SpacePage() {
   }
 
   const isOwner = space?.user_id === user?.id;
+  const displayedCount = Math.max(totalCount, posts.length);
 
   if (error) {
     return (
@@ -188,7 +234,7 @@ export default function SpacePage() {
           <div className="space-page-heading-copy">
             <h1 className="space-page-title">{space?.icon} {space?.name || 'Space'}</h1>
             <div className="space-page-meta">
-              <span className="space-page-chip">{posts.length} {posts.length === 1 ? 'post' : 'posts'}</span>
+              <span className="space-page-chip">{displayedCount} {displayedCount === 1 ? 'post' : 'posts'}</span>
               <span className="space-page-chip">{isOwner ? 'Owner' : 'Shared'}</span>
             </div>
           </div>
@@ -255,8 +301,13 @@ export default function SpacePage() {
           </div>
         )}
 
-        <div ref={loadingRef}>
-          {loading && <div className="space-page-loading">Loading...</div>}
+        <div ref={loadingRef} className="space-page-pagination">
+          {(loading || loadingMore) && <div className="space-page-loading">Loading...</div>}
+          {!loading && !loadingMore && hasMore && (
+            <button type="button" className="btn btn-ghost" onClick={loadMorePosts}>
+              Load more
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -8,7 +8,7 @@ import './SettingsManager.css';
 const DEFAULT_COLORS = [
   '#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#8b5cf6',
   '#ec4899', '#06b6d4', '#f97316', '#6366f1', '#14b8a6',
-  '#e11d48', '#84cc16', '#0ea5e9', '#a855f7', '#64748b',
+  '#e11d48', '#84cc16', '#0ea5e9', '#a855f7', '#8b4513', '#64748b',
 ];
 
 export default function TagManager() {

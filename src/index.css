@@ -1,6 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap');
 
 :root {
+  color-scheme: dark;
   --bg: #0e1113;
   --bg-surface: #131619;
   --bg-elevated: #171b1f;
@@ -92,6 +93,11 @@ input, textarea, select {
 input:focus, textarea:focus, select:focus {
   border-color: var(--accent);
   box-shadow: none;
+}
+
+select option {
+  background-color: var(--bg-surface);
+  color: var(--text);
 }
 
 input::placeholder, textarea::placeholder {
@@ -266,6 +272,6 @@ input::placeholder, textarea::placeholder {
 
 @media (max-width: 768px) {
   :root {
-    --header-height: 106px;
+    --header-height: 62px;
   }
 }

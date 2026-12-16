@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { apiGetPinnedPosts, apiGetPosts } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import PostCard from '../components/PostCard';
@@ -13,86 +13,125 @@ export default function Home({ searchQuery = '' }) {
   const [posts, setPosts] = useState([]);
   const [pinnedPosts, setPinnedPosts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(true);
-  const [page, setPage] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const [draftsOnly, setDraftsOnly] = useState(false);
   const [selectedTag, setSelectedTag] = useState(null);
+
   const loadingRef = useRef(null);
+  const pageRef = useRef(0);
+  const hasMoreRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const queryKeyRef = useRef('');
 
   const activeTagId = selectedTag?.id || '';
 
-  useEffect(() => {
-    if (!user) return undefined;
-    let cancelled = false;
+  const loadInitial = useCallback(async () => {
+    if (!user) return;
+    const key = `${user.id}:${searchQuery}:${activeTagId}:${draftsOnly}`;
+    queryKeyRef.current = key;
+    pageRef.current = 0;
+    hasMoreRef.current = false;
+    loadingMoreRef.current = false;
 
-    async function loadInitial() {
-      setLoading(true);
-      setError('');
-      setPosts([]);
-      setPinnedPosts([]);
-      setPage(0);
-      setHasMore(true);
+    setLoading(true);
+    setLoadingMore(false);
+    setError('');
+    setPosts([]);
+    setPinnedPosts([]);
+    setHasMore(false);
 
-      try {
-        const [{ posts: postData = [], hasMore: more = false }, { posts: pinnedData = [] }] =
-          await Promise.all([
-            apiGetPosts({ page: 0, search: searchQuery, tag: activeTagId, drafts: draftsOnly }),
-            apiGetPinnedPosts({ search: searchQuery, tag: activeTagId, drafts: draftsOnly }),
-          ]);
-        if (cancelled) return;
-        setPosts(postData);
-        setPinnedPosts(sortPostsByCreatedAt(pinnedData));
-        setHasMore(more);
-      } catch (err) {
-        if (cancelled) return;
-        setError(err.message || 'Unable to load posts.');
-        setHasMore(false);
-      } finally {
-        if (!cancelled) setLoading(false);
+    try {
+      const [{ posts: postData = [], hasMore: more = false }, { posts: pinnedData = [] }] =
+        await Promise.all([
+          apiGetPosts({ page: 0, search: searchQuery, tag: activeTagId, drafts: draftsOnly }),
+          apiGetPinnedPosts({ search: searchQuery, tag: activeTagId, drafts: draftsOnly }),
+        ]);
+
+      if (queryKeyRef.current !== key) return;
+      setPosts(postData);
+      setPinnedPosts(sortPostsByCreatedAt(pinnedData));
+      hasMoreRef.current = more;
+      setHasMore(more);
+    } catch (err) {
+      if (queryKeyRef.current !== key) return;
+      setError(err.message || 'Unable to load posts.');
+      hasMoreRef.current = false;
+      setHasMore(false);
+    } finally {
+      if (queryKeyRef.current === key) {
+        setLoading(false);
       }
     }
-
-    loadInitial();
-    return () => {
-      cancelled = true;
-    };
   }, [user, searchQuery, activeTagId, draftsOnly]);
 
-  // Infinite scroll
   useEffect(() => {
-    if (!loadingRef.current) return undefined;
-    let cancelled = false;
+    loadInitial();
+  }, [loadInitial]);
 
+  useEffect(() => {
+    function handleVanishRefresh() {
+      loadInitial();
+    }
+    window.addEventListener('arkive:posts-refresh', handleVanishRefresh);
+    return () => window.removeEventListener('arkive:posts-refresh', handleVanishRefresh);
+  }, [loadInitial]);
+
+  const loadMorePosts = useCallback(async () => {
+    if (!user || !hasMoreRef.current || loadingMoreRef.current) return;
+
+    const key = queryKeyRef.current;
+    const nextPage = pageRef.current + 1;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    try {
+      const { posts: data = [], hasMore: more = false } = await apiGetPosts({
+        page: nextPage,
+        search: searchQuery,
+        tag: activeTagId,
+        drafts: draftsOnly,
+      });
+
+      if (queryKeyRef.current !== key) return;
+      pageRef.current = nextPage;
+      hasMoreRef.current = more;
+      setHasMore(more);
+      setPosts((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const additions = data.filter((item) => !seen.has(item.id));
+        return [...prev, ...additions];
+      });
+    } catch {
+      if (queryKeyRef.current !== key) return;
+      hasMoreRef.current = false;
+      setHasMore(false);
+    } finally {
+      if (queryKeyRef.current === key) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [user, searchQuery, activeTagId, draftsOnly]);
+
+  useEffect(() => {
+    const sentinel = loadingRef.current;
+    if (!sentinel || loading) return undefined;
+
+    const scrollRoot = sentinel.closest('.layout-main') || null;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && hasMore && !loading) {
-          const nextPage = page + 1;
-          setPage(nextPage);
-          setLoading(true);
-          apiGetPosts({ page: nextPage, search: searchQuery, tag: activeTagId, drafts: draftsOnly })
-            .then(({ posts: data = [], hasMore: more = false }) => {
-              if (cancelled) return;
-              setPosts((prev) => [...prev, ...data]);
-              setHasMore(more);
-              setLoading(false);
-            })
-            .catch(() => {
-              if (!cancelled) {
-                setHasMore(false);
-                setLoading(false);
-              }
-            });
+        if (entry.isIntersecting && hasMoreRef.current && !loadingMoreRef.current) {
+          loadMorePosts();
         }
       },
-      { threshold: 0.1 }
+      { root: scrollRoot, rootMargin: '240px 0px', threshold: 0 }
     );
-    observer.observe(loadingRef.current);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [hasMore, loading, page, searchQuery, activeTagId, draftsOnly]);
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, posts.length, hasMore, loadMorePosts]);
 
   function getPostTags(post) {
     return post.post_tags?.map((pt) => pt.tags).filter(Boolean) || [];
@@ -200,8 +239,13 @@ export default function Home({ searchQuery = '' }) {
             {i < posts.length - 1 && <hr className="post-separator" />}
           </div>
         ))}
-        <div ref={loadingRef}>
-          {loading && <div className="home-loading">Loading...</div>}
+        <div ref={loadingRef} className="home-pagination">
+          {(loading || loadingMore) && <div className="home-loading">Loading...</div>}
+          {!loading && !loadingMore && hasMore && (
+            <button type="button" className="btn btn-ghost" onClick={loadMorePosts}>
+              Load more
+            </button>
+          )}
         </div>
       </div>
     </div>

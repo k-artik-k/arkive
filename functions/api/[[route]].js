@@ -146,6 +146,138 @@ async function verifyJwt(token, secret) {
   return payload.sub;
 }
 
+async function signRecoverToken(userId, secret) {
+  const now = Math.floor(Date.now() / 1000);
+  const payloadB64 = toBase64Url(
+    new TextEncoder().encode(JSON.stringify({ sub: userId, purpose: 'recover', exp: now + 300 }))
+  );
+  const key = await getHmacKey(secret, 'sign');
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payloadB64));
+  return `${payloadB64}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+async function verifyRecoverToken(token, secret, expectedUserId) {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payloadB64, sigB64] = parts;
+  const key = await getHmacKey(secret, 'verify');
+  const valid = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    fromBase64Url(sigB64),
+    new TextEncoder().encode(payloadB64)
+  );
+  if (!valid) return false;
+  const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadB64)));
+  const now = Math.floor(Date.now() / 1000);
+  return payload.purpose === 'recover' && payload.sub === expectedUserId && payload.exp > now;
+}
+
+async function deriveServerWrappingKey(secret, userId) {
+  const hmacKey = await getHmacKey(secret, 'sign');
+  const raw = await crypto.subtle.sign(
+    'HMAC',
+    hmacKey,
+    new TextEncoder().encode(`arkive-recovery-wrap:${userId}`)
+  );
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function ensureUserRecoveryKeys(env, db, userId) {
+  const row = await db
+    .prepare('SELECT recovery_public_key, recovery_private_key FROM profiles WHERE id = ?')
+    .bind(userId)
+    .first();
+  if (row?.recovery_public_key && row?.recovery_private_key) {
+    return {
+      recoveryPublicKey: row.recovery_public_key,
+      recoveryPrivateKey: row.recovery_private_key,
+    };
+  }
+
+  const secret = env?.JWT_SECRET;
+  if (!secret) return { recoveryPublicKey: null, recoveryPrivateKey: null };
+
+  const keyPair = await crypto.subtle.generateKey(
+    {
+      name: 'RSA-OAEP',
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: 'SHA-256',
+    },
+    true,
+    ['encrypt', 'decrypt']
+  );
+
+  const spkiBuf = await crypto.subtle.exportKey('spki', keyPair.publicKey);
+  const pkcs8Buf = await crypto.subtle.exportKey('pkcs8', keyPair.privateKey);
+  const wrapKey = await deriveServerWrappingKey(secret, userId);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encryptedPriv = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, pkcs8Buf);
+
+  const recoveryPublicKey = toBase64(new Uint8Array(spkiBuf));
+  const recoveryPrivateKey = `v1:${toBase64(iv)}:${toBase64(new Uint8Array(encryptedPriv))}`;
+
+  await db
+    .prepare('UPDATE profiles SET recovery_public_key = ?, recovery_private_key = ? WHERE id = ?')
+    .bind(recoveryPublicKey, recoveryPrivateKey, userId)
+    .run();
+
+  return { recoveryPublicKey, recoveryPrivateKey };
+}
+
+async function unwrapPostCekWithRecovery(secret, userId, encryptedPrivStr, wrappedCekB64) {
+  const parts = (encryptedPrivStr || '').split(':');
+  if (parts.length !== 3 || parts[0] !== 'v1') {
+    throw new Error('Recovery key format invalid');
+  }
+  const wrapKey = await deriveServerWrappingKey(secret, userId);
+  const iv = fromBase64(parts[1]);
+  const cipherPriv = fromBase64(parts[2]);
+  const pkcs8Buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrapKey, cipherPriv);
+  const privateKey = await crypto.subtle.importKey(
+    'pkcs8',
+    pkcs8Buf,
+    { name: 'RSA-OAEP', hash: 'SHA-256' },
+    false,
+    ['decrypt']
+  );
+  const cekBuf = await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, privateKey, fromBase64(wrappedCekB64));
+  return toBase64(new Uint8Array(cekBuf));
+}
+
+function normalizeRecoveryCode(code) {
+  return String(code || '').trim().toUpperCase();
+}
+
+function generateRecoveryCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+  return `ARK-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}-${chars.slice(12, 16)}`;
+}
+
+function formatProfileForClient(profile, userRow = null) {
+  if (!profile) return null;
+  const passwordHash = userRow?.password_hash || '';
+  const hasPassword = Boolean(
+    passwordHash &&
+      !passwordHash.startsWith('GOOGLE_OAUTH:') &&
+      !passwordHash.startsWith('MIGRATION_LOCKED:')
+  );
+  return {
+    id: profile.id,
+    username: profile.username,
+    display_name: profile.display_name,
+    avatar_url: profile.avatar_url || null,
+    created_at: profile.created_at,
+    recovery_public_key: profile.recovery_public_key || null,
+    has_recovery_code: Boolean(profile.recovery_code_hash),
+    ...(userRow ? { has_password: hasPassword } : {}),
+  };
+}
+
 // ── Query & Formatting Helpers ──
 
 function nowIso() {
@@ -179,13 +311,136 @@ function normalizePostRow(row, spaceMap, tagsByPost) {
     is_pinned: Boolean(row.is_pinned),
     passphrase_hash: row.passphrase_hash || null,
     encrypted_body: row.encrypted_body || null,
+    recovery_key_wrap: row.recovery_key_wrap || null,
+    has_recovery: Boolean(row.recovery_key_wrap),
     date_tag: row.date_tag || null,
+    vanish_at: row.vanish_at || null,
     space_id: row.space_id || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     spaces: row.space_id ? spaceMap.get(row.space_id) || null : null,
     post_tags: tagsByPost.get(row.id) || [],
   };
+}
+
+const MONTH_NAME_MAP = {
+  jan: '01', january: '01',
+  feb: '02', february: '02',
+  mar: '03', march: '03',
+  apr: '04', april: '04',
+  may: '05',
+  jun: '06', june: '06',
+  jul: '07', july: '07',
+  aug: '08', august: '08',
+  sep: '09', sept: '09', september: '09',
+  oct: '10', october: '10',
+  nov: '11', november: '11',
+  dec: '12', december: '12',
+};
+
+function extractDateSearchPatterns(rawSearch) {
+  const s = (rawSearch || '').trim().toLowerCase().replace(/,/g, ' ').replace(/\s+/g, ' ');
+  if (!s) return [];
+  const patterns = new Set();
+
+  // ISO-like fragments: YYYY-MM-DD or YYYY-MM
+  const isoFull = s.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if (isoFull) {
+    patterns.add(`${isoFull[1]}-${isoFull[2].padStart(2, '0')}-${isoFull[3].padStart(2, '0')}`);
+  }
+  const isoYM = s.match(/\b(\d{4})[-/](\d{1,2})\b/);
+  if (isoYM) {
+    patterns.add(`${isoYM[1]}-${isoYM[2].padStart(2, '0')}`);
+  }
+
+  // DD/MM/YYYY or MM/DD/YYYY (supports - or /)
+  const dmy = s.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+  if (dmy) {
+    const a = parseInt(dmy[1], 10);
+    const b = parseInt(dmy[2], 10);
+    const y = dmy[3];
+    if (b >= 1 && b <= 12 && a >= 1 && a <= 31) {
+      patterns.add(`${y}-${String(b).padStart(2, '0')}-${String(a).padStart(2, '0')}`);
+    }
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) {
+      patterns.add(`${y}-${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}`);
+    }
+  }
+
+  // DD/MM or MM/DD without year
+  const dm = s.match(/^(\d{1,2})[-/](\d{1,2})$/);
+  if (dm) {
+    const a = parseInt(dm[1], 10);
+    const b = parseInt(dm[2], 10);
+    if (b >= 1 && b <= 12 && a >= 1 && a <= 31) {
+      patterns.add(`-${String(b).padStart(2, '0')}-${String(a).padStart(2, '0')}`);
+    }
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) {
+      patterns.add(`-${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}`);
+    }
+  }
+
+  // Month names: "16 Dec 2026", "Dec 16 2026", "16th December", "Dec 2026", "December"
+  const monthNamesPattern = Object.keys(MONTH_NAME_MAP).join('|');
+  const dayMonthYear = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthNamesPattern})\\s+(\\d{4})\\b`));
+  if (dayMonthYear) {
+    const day = dayMonthYear[1].padStart(2, '0');
+    const month = MONTH_NAME_MAP[dayMonthYear[2]];
+    patterns.add(`${dayMonthYear[3]}-${month}-${day}`);
+  }
+  const monthDayYear = s.match(new RegExp(`\\b(${monthNamesPattern})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s+(\\d{4})\\b`));
+  if (monthDayYear) {
+    const month = MONTH_NAME_MAP[monthDayYear[1]];
+    const day = monthDayYear[2].padStart(2, '0');
+    patterns.add(`${monthDayYear[3]}-${month}-${day}`);
+  }
+  const dayMonth = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${monthNamesPattern})\\b`));
+  if (dayMonth && !dayMonthYear) {
+    const day = dayMonth[1].padStart(2, '0');
+    const month = MONTH_NAME_MAP[dayMonth[2]];
+    patterns.add(`-${month}-${day}`);
+  }
+  const monthDay = s.match(new RegExp(`\\b(${monthNamesPattern})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`));
+  if (monthDay && !monthDayYear) {
+    const month = MONTH_NAME_MAP[monthDay[1]];
+    const day = monthDay[2].padStart(2, '0');
+    patterns.add(`-${month}-${day}`);
+  }
+  const monthYear = s.match(new RegExp(`\\b(${monthNamesPattern})\\s+(\\d{4})\\b`));
+  if (monthYear) {
+    const month = MONTH_NAME_MAP[monthYear[1]];
+    patterns.add(`${monthYear[2]}-${month}`);
+  }
+  const yearMonth = s.match(new RegExp(`\\b(\\d{4})\\s+(${monthNamesPattern})\\b`));
+  if (yearMonth) {
+    const month = MONTH_NAME_MAP[yearMonth[2]];
+    patterns.add(`${yearMonth[1]}-${month}`);
+  }
+  const monthOnly = s.match(new RegExp(`^(${monthNamesPattern})$`));
+  if (monthOnly) {
+    patterns.add(`-${MONTH_NAME_MAP[monthOnly[1]]}-`);
+  }
+
+  return [...patterns];
+}
+
+function appendSearchFilter(sql, params, search) {
+  if (!search) return sql;
+  const datePatterns = extractDateSearchPatterns(search);
+  const parts = [
+    'instr(LOWER(title), LOWER(?)) > 0',
+    'instr(LOWER(subtitle), LOWER(?)) > 0',
+    '(passphrase_hash IS NULL AND instr(LOWER(body), LOWER(?)) > 0)',
+    "instr(LOWER(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))), LOWER(?)) > 0",
+  ];
+  params.push(search, search, search, search);
+
+  for (const pat of datePatterns) {
+    parts.push("instr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), ?) > 0");
+    params.push(pat);
+  }
+
+  return `${sql} AND (${parts.join(' OR ')})`;
 }
 
 async function enrichPosts(db, rawPosts) {
@@ -500,13 +755,25 @@ app.post('/auth/register', async (c) => {
       .bind(userId, username, username, null, createdAt),
   ]);
 
+  const { recoveryPublicKey } = await ensureUserRecoveryKeys(c.env, db, userId);
   const token = await signJwt(userId, secret);
   const isHttps = new URL(c.req.url).protocol === 'https:';
   c.header('Set-Cookie', buildSessionCookie(token, isHttps));
   return c.json(
     {
       user: { id: userId, email },
-      profile: { id: userId, username, display_name: username, avatar_url: null, created_at: createdAt },
+      profile: formatProfileForClient(
+        {
+          id: userId,
+          username,
+          display_name: username,
+          avatar_url: null,
+          created_at: createdAt,
+          recovery_public_key: recoveryPublicKey,
+          recovery_code_hash: null,
+        },
+        { password_hash: passwordHash }
+      ),
     },
     201
   );
@@ -557,6 +824,7 @@ app.post('/auth/login', async (c) => {
   }
 
   await clearAuthRateLimit(db, 'login', ip);
+  await ensureUserRecoveryKeys(c.env, db, userRow.id);
   const profile = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userRow.id).first();
   const token = await signJwt(userRow.id, secret);
   const isHttps = new URL(c.req.url).protocol === 'https:';
@@ -564,7 +832,7 @@ app.post('/auth/login', async (c) => {
 
   return c.json({
     user: { id: userRow.id, email: userRow.email },
-    profile: profile || null,
+    profile: formatProfileForClient(profile, userRow),
   });
 });
 
@@ -654,6 +922,7 @@ app.get('/auth/google', async (c) => {
   }
 
   const redirectPath = sanitizeRedirect(c.req.query('redirect') || '/');
+  const mode = c.req.query('mode') === 'recover' ? 'recover' : 'login';
   const state = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
   const codeVerifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const challengeBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
@@ -664,6 +933,7 @@ app.get('/auth/google', async (c) => {
       state,
       codeVerifier,
       redirect: redirectPath,
+      mode,
       exp: Math.floor(Date.now() / 1000) + 600,
     },
     jwtSecret
@@ -757,6 +1027,34 @@ app.get('/auth/google/callback', async (c) => {
   const db = c.env.DB;
   let userRow = await db.prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)').bind(email).first();
   let userId = userRow?.id;
+
+  if (stateData.mode === 'recover') {
+    const reqCookies = parseCookies(c.req.header('Cookie') || '');
+    const sessionToken = reqCookies[SESSION_COOKIE] || '';
+    const sessionUserId = sessionToken ? await verifyJwt(sessionToken, jwtSecret).catch(() => null) : null;
+    if (!sessionUserId || !userId || sessionUserId !== userId) {
+      const targetRedirect = sanitizeRedirect(stateData.redirect);
+      const sep = targetRedirect.includes('?') ? '&' : '?';
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: `${origin}${targetRedirect}${sep}recover_error=${encodeURIComponent('Sign in with the Google account that owns this diary.')}`,
+          'Set-Cookie': clearCookie,
+        },
+      });
+    }
+
+    const recoverToken = await signRecoverToken(userId, jwtSecret);
+    const targetRedirect = sanitizeRedirect(stateData.redirect);
+    const sep = targetRedirect.includes('?') ? '&' : '?';
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: `${origin}${targetRedirect}${sep}recover_token=${encodeURIComponent(recoverToken)}`,
+        'Set-Cookie': clearCookie,
+      },
+    });
+  }
 
   if (!userId) {
     userId = crypto.randomUUID();
@@ -862,12 +1160,37 @@ app.delete('/auth/account', requireAuth, async (c) => {
 app.get('/profile', requireAuth, async (c) => {
   const userId = c.get('userId');
   const db = c.env.DB;
-  const userRow = await db.prepare('SELECT id, email FROM users WHERE id = ?').bind(userId).first();
+  const userRow = await db.prepare('SELECT id, email, password_hash FROM users WHERE id = ?').bind(userId).first();
   if (!userRow) {
     return c.json({ error: 'Account not found' }, 404);
   }
+  await ensureUserRecoveryKeys(c.env, db, userId);
   const profile = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userId).first();
-  return c.json({ user: userRow, profile });
+  return c.json({
+    user: { id: userRow.id, email: userRow.email },
+    profile: formatProfileForClient(profile, userRow),
+  });
+});
+
+app.post('/profile/recovery-code', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  await ensureUserRecoveryKeys(c.env, db, userId);
+  const recoveryCode = generateRecoveryCode();
+  const recoveryCodeHash = await hashPassword(normalizeRecoveryCode(recoveryCode));
+
+  await db
+    .prepare('UPDATE profiles SET recovery_code_hash = ? WHERE id = ?')
+    .bind(recoveryCodeHash, userId)
+    .run();
+
+  const userRow = await db.prepare('SELECT id, email, password_hash FROM users WHERE id = ?').bind(userId).first();
+  const profile = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userId).first();
+
+  return c.json({
+    recovery_code: recoveryCode,
+    profile: formatProfileForClient(profile, userRow),
+  });
 });
 
 app.put('/profile', requireAuth, async (c) => {
@@ -934,8 +1257,9 @@ app.put('/profile', requireAuth, async (c) => {
   if (currentProfile.avatar_url && currentProfile.avatar_url !== nextAvatarUrl) {
     await cleanupUnusedOwnedImage(c.env, db, userId, currentProfile.avatar_url);
   }
+  const userRow = await db.prepare('SELECT id, email, password_hash FROM users WHERE id = ?').bind(userId).first();
   const updated = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userId).first();
-  return c.json({ profile: updated });
+  return c.json({ profile: formatProfileForClient(updated, userRow) });
 });
 
 // ── Posts Routes ──
@@ -958,9 +1282,7 @@ app.get('/posts', requireAuth, async (c) => {
     params.push(tagId);
   }
   if (search) {
-    sql +=
-      ' AND (instr(LOWER(title), LOWER(?)) > 0 OR instr(LOWER(subtitle), LOWER(?)) > 0 OR (passphrase_hash IS NULL AND instr(LOWER(body), LOWER(?)) > 0))';
-    params.push(search, search, search);
+    sql = appendSearchFilter(sql, params, search);
   }
 
   sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
@@ -991,14 +1313,27 @@ app.get('/posts/pinned', requireAuth, async (c) => {
     params.push(tagId);
   }
   if (search) {
-    sql +=
-      ' AND (instr(LOWER(title), LOWER(?)) > 0 OR instr(LOWER(subtitle), LOWER(?)) > 0 OR (passphrase_hash IS NULL AND instr(LOWER(body), LOWER(?)) > 0))';
-    params.push(search, search, search);
+    sql = appendSearchFilter(sql, params, search);
   }
 
   sql += ' ORDER BY created_at DESC';
 
   const { results } = await c.env.DB.prepare(sql).bind(...params).all();
+  const posts = await enrichPosts(c.env.DB, results || []);
+  return c.json({ posts });
+});
+
+app.get('/posts/vanish-due', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const now = nowIso();
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM posts
+     WHERE user_id = ? AND vanish_at IS NOT NULL AND vanish_at <= ?
+     ORDER BY vanish_at ASC`
+  )
+    .bind(userId, now)
+    .all();
+
   const posts = await enrichPosts(c.env.DB, results || []);
   return c.json({ posts });
 });
@@ -1058,6 +1393,16 @@ app.get('/posts/:id', requireAuth, async (c) => {
   return c.json({ post: enriched });
 });
 
+function parseVanishAtInput(raw) {
+  if (raw === null || raw === '') return { value: null };
+  if (typeof raw !== 'string') return { error: 'Invalid vanish date/time' };
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    return { error: 'Invalid vanish date/time' };
+  }
+  return { value: parsed.toISOString() };
+}
+
 app.post('/posts', requireAuth, async (c) => {
   const userId = c.get('userId');
   const db = c.env.DB;
@@ -1066,6 +1411,13 @@ app.post('/posts', requireAuth, async (c) => {
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   if (!title) {
     return c.json({ error: 'Title is required' }, 400);
+  }
+
+  let vanishAt = null;
+  if (body.vanish_at !== undefined) {
+    const parsedVanish = parseVanishAtInput(body.vanish_at);
+    if (parsedVanish.error) return c.json({ error: parsedVanish.error }, 400);
+    vanishAt = parsedVanish.value;
   }
 
   const spaceId = body.space_id || null;
@@ -1095,6 +1447,7 @@ app.post('/posts', requireAuth, async (c) => {
   const timestamp = nowIso();
   const passphraseHash = body.passphrase_hash || null;
   const encryptedBody = body.encrypted_body || null;
+  const recoveryKeyWrap = passphraseHash ? body.recovery_key_wrap || null : null;
   const postBody = passphraseHash ? '' : typeof body.body === 'string' ? body.body : '';
 
   const stmts = [
@@ -1102,8 +1455,8 @@ app.post('/posts', requireAuth, async (c) => {
       .prepare(
         `INSERT INTO posts (
           id, user_id, title, subtitle, body, is_markdown, is_draft, is_pinned,
-          passphrase_hash, encrypted_body, date_tag, space_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, space_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         postId,
@@ -1116,7 +1469,9 @@ app.post('/posts', requireAuth, async (c) => {
         body.is_pinned ? 1 : 0,
         passphraseHash,
         encryptedBody,
+        recoveryKeyWrap,
         body.date_tag || null,
+        vanishAt,
         spaceId,
         timestamp,
         timestamp
@@ -1183,10 +1538,21 @@ app.put('/posts/:id', requireAuth, async (c) => {
   const nextIsDraft = body.is_draft !== undefined ? (body.is_draft ? 1 : 0) : existing.is_draft;
   const nextIsPinned = body.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : existing.is_pinned;
   const nextDateTag = body.date_tag !== undefined ? body.date_tag || null : existing.date_tag;
+  let nextVanishAt = existing.vanish_at || null;
+  if (body.vanish_at !== undefined) {
+    const parsedVanish = parseVanishAtInput(body.vanish_at);
+    if (parsedVanish.error) return c.json({ error: parsedVanish.error }, 400);
+    nextVanishAt = parsedVanish.value;
+  }
   const nextPassphraseHash =
     body.passphrase_hash !== undefined ? body.passphrase_hash || null : existing.passphrase_hash;
   const nextEncryptedBody =
     body.encrypted_body !== undefined ? body.encrypted_body || null : existing.encrypted_body;
+  const nextRecoveryKeyWrap = !nextPassphraseHash
+    ? null
+    : body.recovery_key_wrap !== undefined
+      ? body.recovery_key_wrap || null
+      : existing.recovery_key_wrap || null;
   const nextBody = nextPassphraseHash
     ? ''
     : body.body !== undefined
@@ -1198,7 +1564,7 @@ app.put('/posts/:id', requireAuth, async (c) => {
       .prepare(
         `UPDATE posts SET
           title = ?, subtitle = ?, body = ?, is_markdown = ?, is_draft = ?, is_pinned = ?,
-          passphrase_hash = ?, encrypted_body = ?, date_tag = ?, space_id = ?, updated_at = ?
+          passphrase_hash = ?, encrypted_body = ?, recovery_key_wrap = ?, date_tag = ?, vanish_at = ?, space_id = ?, updated_at = ?
          WHERE id = ? AND user_id = ?`
       )
       .bind(
@@ -1210,7 +1576,9 @@ app.put('/posts/:id', requireAuth, async (c) => {
         nextIsPinned,
         nextPassphraseHash,
         nextEncryptedBody,
+        nextRecoveryKeyWrap,
         nextDateTag,
+        nextVanishAt,
         nextSpaceId,
         nowIso(),
         postId,
@@ -1229,6 +1597,78 @@ app.put('/posts/:id', requireAuth, async (c) => {
   const updated = await db.prepare('SELECT * FROM posts WHERE id = ?').bind(postId).first();
   const [enriched] = await enrichPosts(db, [updated]);
   return c.json({ post: enriched });
+});
+
+app.post('/posts/:id/recover', requireAuth, async (c) => {
+  const secret = c.env?.JWT_SECRET;
+  if (!secret) {
+    return c.json({ error: 'Server misconfigured: JWT_SECRET secret is not set.' }, 500);
+  }
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+
+  const post = await db
+    .prepare('SELECT id, user_id, passphrase_hash, encrypted_body, recovery_key_wrap FROM posts WHERE id = ? AND user_id = ?')
+    .bind(postId, userId)
+    .first();
+
+  if (!post) {
+    return c.json({ error: 'Post not found' }, 404);
+  }
+  if (!post.passphrase_hash || !post.encrypted_body) {
+    return c.json({ error: 'This post is not locked' }, 400);
+  }
+  if (!post.recovery_key_wrap || !post.encrypted_body.startsWith('v3:')) {
+    return c.json(
+      { error: 'Recovery was not enabled on this older post. Only posts locked with recovery support can be recovered.' },
+      400
+    );
+  }
+
+  const userRow = await db.prepare('SELECT id, password_hash FROM users WHERE id = ?').bind(userId).first();
+  const profileRow = await db
+    .prepare('SELECT recovery_private_key, recovery_code_hash FROM profiles WHERE id = ?')
+    .bind(userId)
+    .first();
+
+  if (!userRow || !profileRow?.recovery_private_key) {
+    return c.json({ error: 'Recovery keys are not available for this account' }, 400);
+  }
+
+  let verified = false;
+  if (typeof body.password === 'string' && body.password) {
+    if (
+      userRow.password_hash &&
+      !userRow.password_hash.startsWith('GOOGLE_OAUTH:') &&
+      !userRow.password_hash.startsWith('MIGRATION_LOCKED:')
+    ) {
+      verified = await verifyPassword(body.password, userRow.password_hash);
+    }
+  } else if (typeof body.recovery_code === 'string' && body.recovery_code.trim()) {
+    if (profileRow.recovery_code_hash) {
+      verified = await verifyPassword(normalizeRecoveryCode(body.recovery_code), profileRow.recovery_code_hash);
+    }
+  } else if (typeof body.recover_token === 'string' && body.recover_token) {
+    verified = await verifyRecoverToken(body.recover_token, secret, userId).catch(() => false);
+  }
+
+  if (!verified) {
+    return c.json({ error: 'Verification failed. Check your password or recovery code.' }, 401);
+  }
+
+  try {
+    const cek = await unwrapPostCekWithRecovery(
+      secret,
+      userId,
+      profileRow.recovery_private_key,
+      post.recovery_key_wrap
+    );
+    return c.json({ cek });
+  } catch {
+    return c.json({ error: 'Unable to unwrap post recovery key.' }, 500);
+  }
 });
 
 function extractOwnedImageKeys(bodyText, userId) {
@@ -1413,6 +1853,14 @@ app.post('/spaces', requireAuth, async (c) => {
     return c.json({ error: 'Space name is required' }, 400);
   }
 
+  const duplicateSpace = await db
+    .prepare('SELECT id FROM spaces WHERE user_id = ? AND LOWER(TRIM(name)) = LOWER(?)')
+    .bind(userId, name)
+    .first();
+  if (duplicateSpace) {
+    return c.json({ error: 'A space with this name already exists' }, 409);
+  }
+
   const tagId = body.tag_id || null;
   if (tagId) {
     const ownedTag = await db.prepare('SELECT id FROM tags WHERE id = ? AND user_id = ?').bind(tagId, userId).first();
@@ -1479,6 +1927,14 @@ app.put('/spaces/:id', requireAuth, async (c) => {
     return c.json({ error: 'Space name is required' }, 400);
   }
 
+  const duplicateSpace = await db
+    .prepare('SELECT id FROM spaces WHERE user_id = ? AND LOWER(TRIM(name)) = LOWER(?) AND id != ?')
+    .bind(userId, name, spaceId)
+    .first();
+  if (duplicateSpace) {
+    return c.json({ error: 'A space with this name already exists' }, 409);
+  }
+
   const icon =
     body.icon !== undefined
       ? typeof body.icon === 'string' && body.icon.trim()
@@ -1533,14 +1989,21 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
     return c.json({ error: 'Space not available' }, 404);
   }
 
-  let postSql = 'SELECT * FROM posts WHERE space_id = ? AND (is_draft = 0 OR user_id = ?)';
-  const postParams = [spaceId, userId];
+  let baseWhere = 'space_id = ? AND (is_draft = 0 OR user_id = ?)';
+  const baseParams = [spaceId, userId];
   if (tagId) {
-    postSql += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
-    postParams.push(tagId);
+    baseWhere += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
+    baseParams.push(tagId);
   }
-  postSql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-  postParams.push(PAGE_SIZE + 1, page * PAGE_SIZE);
+
+  const countRow = await db
+    .prepare(`SELECT COUNT(*) AS total FROM posts WHERE ${baseWhere}`)
+    .bind(...baseParams)
+    .first();
+  const totalCount = Number(countRow?.total || 0);
+
+  const postSql = `SELECT * FROM posts WHERE ${baseWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+  const postParams = [...baseParams, PAGE_SIZE + 1, page * PAGE_SIZE];
 
   const { results: rows } = await db.prepare(postSql).bind(...postParams).all();
 
@@ -1550,19 +2013,12 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
 
   let pinnedPosts = [];
   if (page === 0) {
-    let pinnedSql = 'SELECT * FROM posts WHERE space_id = ? AND is_pinned = 1 AND (is_draft = 0 OR user_id = ?)';
-    const pinnedParams = [spaceId, userId];
-    if (tagId) {
-      pinnedSql += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
-      pinnedParams.push(tagId);
-    }
-    pinnedSql += ' ORDER BY created_at DESC';
-
-    const { results: pinnedRows } = await db.prepare(pinnedSql).bind(...pinnedParams).all();
+    const pinnedSql = `SELECT * FROM posts WHERE ${baseWhere} AND is_pinned = 1 ORDER BY created_at DESC`;
+    const { results: pinnedRows } = await db.prepare(pinnedSql).bind(...baseParams).all();
     pinnedPosts = await enrichPosts(db, pinnedRows || []);
   }
 
-  return c.json({ posts, pinnedPosts, hasMore });
+  return c.json({ posts, pinnedPosts, hasMore, totalCount });
 });
 
 app.get('/spaces/:id/members', requireAuth, async (c) => {
@@ -1866,12 +2322,35 @@ app.delete('/images/*', requireAuth, async (c) => {
 app.get('/data/export', requireAuth, async (c) => {
   const userId = c.get('userId');
   const db = c.env.DB;
+  const from = (c.req.query('from') || '').trim();
+  const to = (c.req.query('to') || '').trim();
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 
-  const [profile, tagsRes, spacesRes, postsRes] = await Promise.all([
+  if ((from && !dateRe.test(from)) || (to && !dateRe.test(to))) {
+    return c.json({ error: 'Export date range must use YYYY-MM-DD format' }, 400);
+  }
+  if (from && to && from > to) {
+    return c.json({ error: 'Start date must be on or before end date' }, 400);
+  }
+
+  let postsSql = 'SELECT * FROM posts WHERE user_id = ?';
+  const postsParams = [userId];
+  if (from) {
+    postsSql += " AND COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) >= ?";
+    postsParams.push(from);
+  }
+  if (to) {
+    postsSql += " AND COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) <= ?";
+    postsParams.push(to);
+  }
+  postsSql += ' ORDER BY created_at DESC';
+
+  const [userRow, profile, tagsRes, spacesRes, postsRes] = await Promise.all([
+    db.prepare('SELECT id, email, password_hash FROM users WHERE id = ?').bind(userId).first(),
     db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userId).first(),
     db.prepare('SELECT * FROM tags WHERE user_id = ? ORDER BY created_at ASC').bind(userId).all(),
     db.prepare('SELECT * FROM spaces WHERE user_id = ? ORDER BY created_at ASC').bind(userId).all(),
-    db.prepare('SELECT * FROM posts WHERE user_id = ? ORDER BY created_at DESC').bind(userId).all(),
+    db.prepare(postsSql).bind(...postsParams).all(),
   ]);
 
   const rawPosts = postsRes.results || [];
@@ -1886,7 +2365,22 @@ app.get('/data/export', requireAuth, async (c) => {
     postTags.push(...(results || []));
   }
 
-  const spaces = (spacesRes.results || []).map((s) => ({
+  const isFiltered = Boolean(from || to);
+  let exportedSpaces = spacesRes.results || [];
+  let exportedTags = tagsRes.results || [];
+
+  if (isFiltered) {
+    const usedSpaceIds = new Set(rawPosts.map((p) => p.space_id).filter(Boolean));
+    exportedSpaces = exportedSpaces.filter((s) => usedSpaceIds.has(s.id));
+
+    const usedTagIds = new Set(postTags.map((pt) => pt.tag_id).filter(Boolean));
+    for (const s of exportedSpaces) {
+      if (s.tag_id) usedTagIds.add(s.tag_id);
+    }
+    exportedTags = exportedTags.filter((t) => usedTagIds.has(t.id));
+  }
+
+  const spaces = exportedSpaces.map((s) => ({
     ...s,
     show_in_menu: Boolean(s.show_in_menu),
   }));
@@ -1901,8 +2395,9 @@ app.get('/data/export', requireAuth, async (c) => {
   return c.json({
     version: 2,
     exported_at: nowIso(),
-    profile: profile || null,
-    tags: tagsRes.results || [],
+    ...(isFiltered ? { export_range: { from: from || null, to: to || null } } : {}),
+    profile: formatProfileForClient(profile, userRow),
+    tags: exportedTags,
     spaces,
     posts,
     post_tags: postTags,
@@ -1918,7 +2413,10 @@ app.post('/data/import', requireAuth, async (c) => {
     return c.json({ error: 'Invalid export file' }, 400);
   }
 
-  const existingTagsRes = await db.prepare('SELECT id, name FROM tags WHERE user_id = ?').bind(userId).all();
+  const [existingTagsRes, existingSpacesRes] = await Promise.all([
+    db.prepare('SELECT id, name FROM tags WHERE user_id = ?').bind(userId).all(),
+    db.prepare('SELECT id, name FROM spaces WHERE user_id = ?').bind(userId).all(),
+  ]);
   const tagNameMap = new Map((existingTagsRes.results || []).map((t) => [t.name, t.id]));
   const tagIdMap = new Map();
 
@@ -1942,12 +2440,21 @@ app.post('/data/import', requireAuth, async (c) => {
     );
   }
 
+  const spaceNameMap = new Map(
+    (existingSpacesRes.results || []).map((s) => [s.name.trim().toLowerCase(), s.id])
+  );
   const spaceIdMap = new Map();
   const spaceInserts = [];
   for (const space of data.spaces || []) {
     const name = typeof space.name === 'string' ? space.name.trim() : '';
     if (!name) continue;
+    const nameKey = name.toLowerCase();
+    if (spaceNameMap.has(nameKey)) {
+      if (space.id) spaceIdMap.set(space.id, spaceNameMap.get(nameKey));
+      continue;
+    }
     const newId = crypto.randomUUID();
+    spaceNameMap.set(nameKey, newId);
     if (space.id) spaceIdMap.set(space.id, newId);
     const mappedTagId = space.tag_id ? tagIdMap.get(space.tag_id) || null : null;
     spaceInserts.push(
@@ -1974,13 +2481,17 @@ app.post('/data/import', requireAuth, async (c) => {
     const newId = crypto.randomUUID();
     if (post.id) postIdMap.set(post.id, newId);
     const mappedSpaceId = post.space_id ? spaceIdMap.get(post.space_id) || null : null;
+    const parsedVanish =
+      post.vanish_at !== undefined && post.vanish_at !== null && post.vanish_at !== ''
+        ? parseVanishAtInput(post.vanish_at)
+        : { value: null };
     postInserts.push(
       db
         .prepare(
           `INSERT INTO posts (
             id, user_id, title, subtitle, body, is_markdown, is_draft, is_pinned,
-            passphrase_hash, encrypted_body, date_tag, space_id, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, space_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           newId,
@@ -1993,7 +2504,9 @@ app.post('/data/import', requireAuth, async (c) => {
           post.is_pinned ? 1 : 0,
           post.passphrase_hash || null,
           post.encrypted_body || null,
+          post.recovery_key_wrap || null,
           post.date_tag || null,
+          parsedVanish.value || null,
           mappedSpaceId,
           post.created_at || nowIso(),
           post.updated_at || post.created_at || nowIso()

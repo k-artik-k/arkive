@@ -88,7 +88,7 @@ Replace messy notes, scattered tabs, and noisy social writing apps with a space 
 - **Backend & Storage:** Cloudflare Pages Functions (Hono) + Cloudflare D1 (SQLite + chunked media storage)
 - **Auth & Security:** `HttpOnly` JWT cookies, PBKDF2 passwords, server-side Google OAuth (PKCE), D1 rate limiting, strict CSP headers, and client-side AES-GCM post locking
 
-For architecture, database schema, API endpoints, and deployment commands, see [documentation.md](documentation.md).
+For full guides, see the [docs folder](docs/README.md) ([User Manual](docs/user-manual.md), [How It Works](docs/how-it-works.md), [API Reference](docs/api-reference.md), [Deployment](docs/deployment.md)) and [documentation.md](documentation.md).
 
 ---
 

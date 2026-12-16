@@ -140,7 +140,7 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
           <span>Create</span>
         </button>
 
-        <div ref={profileRef} style={{ position: 'relative' }}>
+        <div ref={profileRef} className="header-profile-wrap">
           <button
             type="button"
             className="header-avatar"
@@ -151,7 +151,7 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
             <Avatar
               avatarUrl={profile?.avatar_url}
               identiconValue={identiconSeed}
-              size={32}
+              size={36}
               alt="Profile picture"
             />
           </button>
