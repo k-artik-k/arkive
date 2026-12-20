@@ -27,9 +27,9 @@
 }
 
 .calendar-year-step {
-  width: 34px;
-  height: 38px;
-  border-radius: 6px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text-secondary);
@@ -54,8 +54,9 @@
 }
 
 .calendar-year-select .themed-select-trigger {
-  min-height: 38px;
-  font-size: 13px;
+  height: 36px;
+  min-height: 36px;
+  font-size: 12.5px;
 }
 
 .calendar-date-jump {
@@ -63,7 +64,10 @@
 }
 
 .calendar-date-jump .themed-picker-trigger {
-  min-height: 38px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: var(--radius-pill);
+  padding: 0 56px 0 14px;
   font-size: 12.5px;
 }
 
@@ -136,12 +140,19 @@
   flex-wrap: wrap;
 }
 
+.calendar-controls .feed-filter-btn {
+  height: 36px;
+  min-height: 36px;
+}
+
 .calendar-mood-filter {
-  width: 132px;
+  width: 134px;
 }
 
 .calendar-mood-filter .themed-select-trigger {
-  min-height: 38px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: var(--radius-pill);
   font-size: 12.5px;
 }
 

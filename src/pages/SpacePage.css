@@ -60,9 +60,10 @@
 .space-page-chip {
   display: inline-flex;
   align-items: center;
-  padding: 4px 8px;
+  height: 24px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   font-size: 11px;
   color: var(--text-muted);
 }
@@ -75,8 +76,15 @@
 
 .space-page-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
+}
+
+.space-page-actions .btn {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 15px;
 }
 
 .space-page-feed {
@@ -179,14 +187,20 @@
 
 .space-page-search {
   width: 100%;
-  padding: 6px 10px;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
   font-size: 12.5px;
-  height: 34px;
 }
 
 .space-page-mood-wrap {
   width: 128px;
   flex-shrink: 0;
+}
+
+.space-page-mood-wrap .themed-select-trigger {
+  border-radius: var(--radius-pill);
 }
 
 .space-calendar-panel {

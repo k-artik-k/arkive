@@ -93,6 +93,12 @@ export default function PostCard({
     }
   }
 
+  const plainSnippet = !currentPost.is_time_locked && !currentPost.passphrase_hash && currentPost.body
+    ? stripHTML(currentPost.body)
+    : '';
+  const wordCount = plainSnippet ? plainSnippet.trim().split(/\s+/).length : 0;
+  const readTimeLabel = wordCount >= 30 ? `${Math.max(1, Math.ceil(wordCount / 200))} min` : '';
+
   const vanishLabel = formatVanishBadge(currentPost.vanish_at);
   const moodOption = getMoodOption(currentPost.mood);
   const parsedDate = parseDateTag(currentPost.date_tag);
@@ -218,6 +224,7 @@ export default function PostCard({
             <span className="post-card-vanish">{vanishLabel}</span>
           )}
           <span className="post-card-meta">
+            {readTimeLabel ? `${readTimeLabel} · ` : ''}
             {dateLabel ? `${dateLabel} · ${getRelativeTime(currentPost.created_at)}` : getRelativeTime(currentPost.created_at)}
           </span>
         </div>

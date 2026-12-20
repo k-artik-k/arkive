@@ -29,13 +29,21 @@
   min-height: 168px;
   padding: 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   text-align: left;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   color: var(--text);
+  transition: border-color var(--transition), background-color var(--transition), transform var(--transition);
+}
+
+.pinned-post-card:hover,
+.pinned-post-create:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: var(--bg-elevated);
+  transform: translateY(-1px);
 }
 
 .pinned-post-card-top {

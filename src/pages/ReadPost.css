@@ -24,6 +24,12 @@
   gap: 8px;
 }
 
+.read-post-nav-actions .btn {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+}
+
 .read-post-nav-btn {
   width: 28px;
   height: 28px;
@@ -93,11 +99,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
+  height: 24px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .read-post-pin {
@@ -261,10 +269,13 @@
 }
 
 .read-post-vanish-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
   font-size: 11px;
   color: var(--accent);
   background: var(--accent-dim);
-  padding: 2px 9px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
 }
 
@@ -316,8 +327,11 @@
 
 .read-post-mood-badge,
 .read-post-author-pill {
-  font-size: 11px;
-  padding: 2px 9px;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  font-size: 11.5px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -406,15 +420,18 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 11px;
+  height: 32px;
+  padding: 0 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--bg-surface);
   font-size: 14px;
+  transition: border-color var(--transition), background-color var(--transition), transform var(--transition);
 }
 
 .read-post-reaction-btn:hover {
   border-color: var(--text-muted);
+  transform: translateY(-1px);
 }
 
 .read-post-reaction-btn.active {

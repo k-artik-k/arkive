@@ -12,8 +12,10 @@
 
 .themed-picker-trigger {
   width: 100%;
+  height: 40px;
   min-height: 40px;
-  padding: 9px 62px 9px 12px;
+  box-sizing: border-box;
+  padding: 0 62px 0 12px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -22,14 +24,14 @@
   text-align: left;
   display: flex;
   align-items: center;
-  transition: border-color var(--transition), background-color var(--transition);
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
 }
 
 .themed-picker.compact .themed-picker-trigger {
   height: 34px;
   min-height: 34px;
-  padding: 5px 54px 5px 10px;
-  font-size: 12px;
+  padding: 0 54px 0 12px;
+  font-size: 12.5px;
   line-height: 1.25;
   box-sizing: border-box;
 }
@@ -114,7 +116,7 @@
   width: 296px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 14px;
   box-shadow: var(--shadow-lg);
   padding: 12px;
   color: var(--text);

@@ -493,9 +493,15 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         </div>
         <div className="home-momentum-stats">
           <span className="home-momentum-streak">
-            {momentum.currentStreak > 0
-              ? `${momentum.currentStreak}d streak`
-              : 'Write today to start a streak'}
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 2c.5 4-2 6-2 9a4 4 0 0 0 8 0c0-2-1-4-2-5 0 2-1.5 3-2.5 3 .5-2.5.5-5-1.5-7z" />
+              <path d="M8.5 14.5A4.5 4.5 0 0 0 13 21a4.5 4.5 0 0 0 4.5-4.5" />
+            </svg>
+            <span>
+              {momentum.currentStreak > 0
+                ? `${momentum.currentStreak}d streak`
+                : 'Start your streak'}
+            </span>
           </span>
           <span className="home-momentum-sep">·</span>
           <span>{momentum.monthEntries} this month</span>

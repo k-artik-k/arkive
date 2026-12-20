@@ -48,10 +48,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 9px;
+  height: 26px;
+  padding: 0 11px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.03);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--text-secondary);
   font-size: 12px;
 }
@@ -61,7 +62,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
   font-size: 12.5px;
 }
 
@@ -82,9 +85,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  height: 28px;
+  padding: 0 11px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--bg-surface);
   font-size: 11.5px;
   color: var(--text-secondary);
@@ -119,6 +123,8 @@
 
 .create-post-option-field {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .create-post-option-sub {
@@ -129,6 +135,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.create-post-template-inline .themed-select {
+  flex: 1;
+  min-width: 0;
 }
 
 .create-post-shell {
@@ -164,6 +175,7 @@
 .create-post-meta-label {
   display: block;
   font-size: 11px;
+  line-height: 1.25;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -243,12 +255,14 @@
 .create-post-title-input {
   flex: 1;
   min-width: 0;
-  padding: 14px 18px;
+  height: 50px !important;
+  min-height: 50px !important;
+  padding: 0 18px;
   font-size: 20px;
   font-weight: 600;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   font-family: var(--font);
   letter-spacing: -0.3px;
 }
@@ -286,13 +300,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 14px;
-  height: 100%;
-  min-height: 46px;
+  padding: 0 16px;
+  height: 50px;
+  min-height: 50px;
+  box-sizing: border-box;
   font-size: 13px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
@@ -411,8 +426,9 @@
 }
 
 .create-post-save-tpl-btn {
-  height: 34px;
-  padding: 0 12px;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 14px !important;
   font-size: 12px;
   flex-shrink: 0;
 }

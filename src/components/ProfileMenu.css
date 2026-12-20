@@ -2,13 +2,14 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 244px;
-  background: #000000;
+  width: 248px;
+  background: rgba(16, 19, 22, 0.96);
+  backdrop-filter: blur(12px);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 6px;
   z-index: 200;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-lg);
 }
 
 .profile-menu-profile {
@@ -52,19 +53,22 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 9px 12px;
+  border-radius: 8px;
   font-size: 14px;
   color: var(--text-secondary);
-  opacity: 0.86;
+  opacity: 0.88;
   cursor: pointer;
   width: 100%;
   text-align: left;
   border: none;
   background: none;
+  transition: background-color var(--transition), color var(--transition), opacity var(--transition);
 }
 
 .profile-menu-item:hover {
   color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
   opacity: 1;
 }
 

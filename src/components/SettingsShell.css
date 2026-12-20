@@ -17,7 +17,7 @@
   width: 36px;
   height: 36px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -239,8 +239,9 @@
 }
 
 .settings-check-row input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
   padding: 0;
   accent-color: var(--accent);
   cursor: pointer;

@@ -867,7 +867,7 @@ export default function ReadPost() {
               <span className="read-post-date">{wordCount} {wordCount === 1 ? 'word' : 'words'} · {readMinutes} min read</span>
             )}
             {post.is_draft && (
-              <span style={{ fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-elevated)', padding: '1px 8px', borderRadius: 'var(--radius-pill)' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', height: 24, fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-elevated)', padding: '0 10px', borderRadius: 'var(--radius-pill)' }}>
                 Draft
               </span>
             )}
