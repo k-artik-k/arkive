@@ -103,6 +103,9 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const loadingMoreRef = useRef(false);
   const queryKeyRef = useRef('');
 
+  const activeTagId = selectedTag?.id || initialTagId || '';
+  const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
+
   useEffect(() => {
     if (searchParams.get('quick') === '1') {
       window.requestAnimationFrame(() => quickInputRef.current?.focus?.());
@@ -113,7 +116,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   }, [searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (!profile?.id) return;
+    if (!profile?.id || loading) return;
     if (isFiltering || scope !== 'mine') return;
     syncWidgetFromApp({
       profile,
@@ -121,7 +124,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       latestPost: posts[0] || null,
       biometricEnabled,
     });
-  }, [profile, momentum, posts, biometricEnabled, isFiltering, scope]);
+  }, [profile, momentum, posts, biometricEnabled, isFiltering, scope, loading]);
 
   useEffect(() => {
     if (!searchQuery) {
@@ -131,9 +134,6 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 220);
     return () => clearTimeout(timer);
   }, [searchQuery]);
-
-  const activeTagId = selectedTag?.id || initialTagId || '';
-  const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
 
   const loadMomentum = useCallback(async () => {
     if (!user?.id) return;
@@ -194,7 +194,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   }, [draftsOnly, scope, selectedMood, selectedTag]);
 
   const loadInitial = useCallback(async (forceRefresh = false) => {
-    if (!user) return;
+    if (!user?.id) return;
     const isForced = forceRefresh === true;
     const excludePinned = !isFiltering;
     const key = `${user.id}:${debouncedSearch}:${activeTagId}:${draftsOnly}:${selectedMood}:${scope}:${excludePinned}`;
@@ -275,7 +275,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         setLoading(false);
       }
     }
-  }, [user, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
+  }, [user?.id, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
 
   useEffect(() => {
     loadInitial();
@@ -302,7 +302,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   }, [loadInitial, loadMomentum]);
 
   const loadMorePosts = useCallback(async () => {
-    if (!user || !hasMoreRef.current || loadingMoreRef.current) return;
+    if (!user?.id || !hasMoreRef.current || loadingMoreRef.current) return;
 
     const excludePinned = !isFiltering;
     const key = queryKeyRef.current;
@@ -340,7 +340,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         setLoadingMore(false);
       }
     }
-  }, [user, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
+  }, [user?.id, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
 
   useEffect(() => {
     const sentinel = loadingRef.current;

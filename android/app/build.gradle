@@ -14,8 +14,8 @@ android {
         applicationId "app.arkive.diary"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "3.0.2"
+        versionCode 6
+        versionName "3.0.3"
         resConfigs "en"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
