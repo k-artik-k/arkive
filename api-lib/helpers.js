@@ -33,6 +33,7 @@ export const ALLOWED_MEDIA_TYPES = {
 
 export const DEFAULT_PREFERENCES = {
   theme: 'slate',
+  accentColor: '#b94d3f',
   readingFont: 'sans',
   readingWidth: 'standard',
   autoLockMinutes: 5,
@@ -45,11 +46,12 @@ export const DEFAULT_PREFERENCES = {
   },
 };
 
-const VALID_THEMES = new Set(['slate', 'oled']);
+const VALID_THEMES = new Set(['slate', 'oled', 'warm-paper', 'sepia']);
 const VALID_FONTS = new Set(['sans', 'serif', 'mono']);
 const VALID_WIDTHS = new Set(['standard', 'wide']);
 const VALID_LOCK_MINUTES = new Set([0, 1, 5, 15, 30]);
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export function normalizeMimeType(rawType) {
   if (typeof rawType !== 'string') return '';
@@ -69,6 +71,14 @@ export function sanitizePreferences(input, base = DEFAULT_PREFERENCES) {
     : VALID_THEMES.has(safeBase.theme)
       ? safeBase.theme
       : DEFAULT_PREFERENCES.theme;
+
+  const rawAccent = typeof src.accentColor === 'string' ? src.accentColor.trim() : '';
+  const baseAccent = typeof safeBase.accentColor === 'string' ? safeBase.accentColor.trim() : '';
+  const accentColor = HEX_COLOR_RE.test(rawAccent)
+    ? rawAccent.toLowerCase()
+    : HEX_COLOR_RE.test(baseAccent)
+      ? baseAccent.toLowerCase()
+      : DEFAULT_PREFERENCES.accentColor;
 
   const readingFont = VALID_FONTS.has(src.readingFont)
     ? src.readingFont
@@ -103,6 +113,7 @@ export function sanitizePreferences(input, base = DEFAULT_PREFERENCES) {
 
   return {
     theme,
+    accentColor,
     readingFont,
     readingWidth,
     autoLockMinutes,

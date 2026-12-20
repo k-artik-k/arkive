@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiDeletePost, apiGetDueVanishPosts, apiUpdatePost } from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { formatDate } from '../utils/dateHelpers';
+import { notifyToast } from '../utils/toast';
 import './VanishReviewDialog.css';
 
 export default function VanishReviewDialog() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const modalRef = useRef(null);
+  const titleId = useId();
   const [duePosts, setDuePosts] = useState([]);
   const [snoozedIds, setSnoozedIds] = useState(() => new Set());
   const [workingId, setWorkingId] = useState('');
@@ -37,6 +41,19 @@ export default function VanishReviewDialog() {
   }, [checkDuePosts]);
 
   const visiblePosts = duePosts.filter((post) => !snoozedIds.has(post.id));
+
+  function handleAskLater() {
+    setSnoozedIds((prev) => {
+      const next = new Set(prev);
+      for (const post of visiblePosts) {
+        next.add(post.id);
+      }
+      return next;
+    });
+  }
+
+  useFocusTrap(modalRef, { active: visiblePosts.length > 0, onEscape: handleAskLater });
+
   if (visiblePosts.length === 0) return null;
 
   async function handleConfirmDelete(postId) {
@@ -46,8 +63,9 @@ export default function VanishReviewDialog() {
       await apiDeletePost(postId);
       setDuePosts((prev) => prev.filter((item) => item.id !== postId));
       window.dispatchEvent(new Event('arkive:posts-refresh'));
+      notifyToast('Entry moved to Trash (recoverable for 30 days).', 'success');
     } catch (err) {
-      setError(err?.message || 'Could not delete post.');
+      setError(err?.message || 'Could not move post to Trash.');
     } finally {
       setWorkingId('');
     }
@@ -92,31 +110,25 @@ export default function VanishReviewDialog() {
       const deletedIds = new Set(visiblePosts.map((p) => p.id));
       setDuePosts((prev) => prev.filter((item) => !deletedIds.has(item.id)));
       window.dispatchEvent(new Event('arkive:posts-refresh'));
+      notifyToast(
+        `${visiblePosts.length} vanished ${visiblePosts.length === 1 ? 'entry' : 'entries'} moved to Trash (recoverable for 30 days).`,
+        'success'
+      );
     } catch (err) {
-      setError(err?.message || 'Could not delete all expired posts.');
+      setError(err?.message || 'Could not move all expired posts to Trash.');
     } finally {
       setWorkingId('');
     }
   }
 
-  function handleAskLater() {
-    setSnoozedIds((prev) => {
-      const next = new Set(prev);
-      for (const post of visiblePosts) {
-        next.add(post.id);
-      }
-      return next;
-    });
-  }
-
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Vanish confirmation">
-      <div className="modal-content vanish-dialog" onClick={(event) => event.stopPropagation()}>
-        <h3>Confirm vanish deletion</h3>
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={modalRef} tabIndex={-1} className="modal-content vanish-dialog" onClick={(event) => event.stopPropagation()}>
+        <h3 id={titleId}>Vanish timer reached</h3>
         <p className="vanish-dialog-copy">
           {visiblePosts.length === 1
-            ? 'This post has reached its vanish time. Confirm whether to delete it permanently or keep it.'
-            : `${visiblePosts.length} posts have reached their vanish time. Confirm before deleting them permanently.`}
+            ? 'This post has reached its vanish time. Move it to Trash now, or extend/keep it? Moved entries remain recoverable from Trash for 30 days.'
+            : `${visiblePosts.length} posts have reached their vanish time. Move them to Trash now, or keep/extend each entry? Moved entries remain recoverable from Trash for 30 days.`}
         </p>
 
         <div className="vanish-dialog-list">
@@ -163,7 +175,7 @@ export default function VanishReviewDialog() {
                     onClick={() => handleConfirmDelete(post.id)}
                     disabled={isBusy}
                   >
-                    {workingId === post.id ? 'Deleting...' : 'Delete'}
+                    {workingId === post.id ? 'Moving...' : 'Move to Trash'}
                   </button>
                 </div>
               </div>
@@ -189,7 +201,7 @@ export default function VanishReviewDialog() {
               onClick={handleDeleteAll}
               disabled={Boolean(workingId)}
             >
-              {workingId === 'all' ? 'Deleting...' : 'Delete all'}
+              {workingId === 'all' ? 'Moving...' : 'Move all to Trash'}
             </button>
           )}
         </div>

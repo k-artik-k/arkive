@@ -1,7 +1,9 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useNavigationType } from 'react-router-dom';
 import { apiGetCalendarPosts } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
+import { getFeedCache, setFeedCache } from '../utils/scrollAndCache';
 import CalendarGrid from '../components/CalendarGrid';
 import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
@@ -21,21 +23,46 @@ function buildDefaultYears(anchorYear) {
 
 export default function Calendar() {
   const { user } = useAuth();
+  const navigationType = useNavigationType();
+  const restorePopRef = useRef(navigationType === 'POP');
+  const savedCalUi = restorePopRef.current ? getFeedCache('calendar:ui') : null;
   const currentYear = new Date().getFullYear();
-  const [year, setYear] = useState(currentYear);
+  const [year, setYear] = useState(() => savedCalUi?.year ?? currentYear);
   const [years, setYears] = useState(() => buildDefaultYears(currentYear));
   const [activeYears, setActiveYears] = useState([]);
   const [posts, setPosts] = useState([]);
   const [stats, setStats] = useState({ totalEntries: 0, activeDays: 0, longestStreak: 0, moodCounts: {} });
-  const [includeAll, setIncludeAll] = useState(true);
-  const [includeShared, setIncludeShared] = useState(false);
-  const [moodFilter, setMoodFilter] = useState('');
-  const [selectedDate, setSelectedDate] = useState('');
+  const [includeAll, setIncludeAll] = useState(() => (savedCalUi ? Boolean(savedCalUi.includeAll) : true));
+  const [includeShared, setIncludeShared] = useState(() => Boolean(savedCalUi?.includeShared));
+  const [moodFilter, setMoodFilter] = useState(() => savedCalUi?.moodFilter || '');
+  const [selectedDate, setSelectedDate] = useState(() => savedCalUi?.selectedDate || '');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
 
-  const fetchDiaryPosts = useCallback(async () => {
+  useEffect(() => {
+    setFeedCache('calendar:ui', { year, includeAll, includeShared, moodFilter, selectedDate });
+  }, [year, includeAll, includeShared, moodFilter, selectedDate]);
+
+  const fetchDiaryPosts = useCallback(async (forceRefresh = false) => {
     if (!user) return;
+    const isForced = forceRefresh === true;
+    const cacheKey = `calendar:${user.id}:${year}:${includeAll}:${includeShared}:${moodFilter}`;
+
+    if (!isForced && restorePopRef.current) {
+      restorePopRef.current = false;
+      const cached = getFeedCache(cacheKey);
+      if (cached) {
+        setPosts(cached.posts || []);
+        if (Array.isArray(cached.years) && cached.years.length > 0) setYears(cached.years);
+        if (Array.isArray(cached.activeYears)) setActiveYears(cached.activeYears);
+        if (cached.stats) setStats(cached.stats);
+        setLoadError(null);
+        setLoading(false);
+        return;
+      }
+    }
+    restorePopRef.current = false;
+
     setLoading(true);
     setLoadError(null);
     try {
@@ -54,6 +81,12 @@ export default function Calendar() {
       if (res.stats) {
         setStats(res.stats);
       }
+      setFeedCache(cacheKey, {
+        posts: res.posts || [],
+        years: res.years,
+        activeYears: res.activeYears,
+        stats: res.stats,
+      });
     } catch (err) {
       setPosts([]);
       setLoadError({

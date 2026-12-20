@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useNavigationType } from 'react-router-dom';
 import {
   apiGetSpace,
   apiGetSpaceCalendar,
+  apiGetSpaceGallery,
   apiGetSpacePosts,
 } from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
 import CalendarGrid from '../components/CalendarGrid';
@@ -14,10 +16,18 @@ import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
 import { SpaceIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import { resolveMediaUrl } from '../utils/nativeMobile';
 import { MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
+import {
+  getFeedCache,
+  invalidateFeedCache,
+  removePostFromFeedCache,
+  setFeedCache,
+  updatePostInFeedCache,
+} from '../utils/scrollAndCache';
 import './SpacePage.css';
 
 function buildSpaceDefaultYears(anchorYear) {
@@ -26,32 +36,14 @@ function buildSpaceDefaultYears(anchorYear) {
   return list;
 }
 
-function extractPhotoItems(postsList) {
-  const items = [];
-  const seen = new Set();
-  const re = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
-  for (const post of postsList) {
-    if (!post?.body || post.passphrase_hash || post.is_time_locked) continue;
-    let m;
-    while ((m = re.exec(post.body)) !== null) {
-      const src = resolveMediaUrl(m[1]);
-      if (!src || seen.has(`${post.id}:${src}`)) continue;
-      seen.add(`${post.id}:${src}`);
-      items.push({
-        src,
-        postId: post.id,
-        title: post.title || 'Untitled',
-        date: post.date_tag || (post.created_at || '').slice(0, 10),
-      });
-    }
-  }
-  return items;
-}
-
 export default function SpacePage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const restorePopRef = useRef(navigationType === 'POP');
+  const prevIdRef = useRef(id);
+  const savedUi = restorePopRef.current ? getFeedCache(`space:ui:${id}`) : null;
   const [space, setSpace] = useState(null);
   const [myRole, setMyRole] = useState('owner');
   const [posts, setPosts] = useState([]);
@@ -65,12 +57,23 @@ export default function SpacePage() {
   const [errorInfo, setErrorInfo] = useState(null);
   const [searchSyntaxError, setSearchSyntaxError] = useState('');
   const [copied, setCopied] = useState(false);
-  const [selectedTag, setSelectedTag] = useState(null);
-  const [searchInput, setSearchInput] = useState('');
-  const [spaceSearch, setSpaceSearch] = useState('');
-  const [selectedMood, setSelectedMood] = useState('');
-  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'gallery' | 'calendar'
+  const [selectedTag, setSelectedTag] = useState(() => savedUi?.selectedTag || null);
+  const [searchInput, setSearchInput] = useState(() => savedUi?.searchInput || '');
+  const [spaceSearch, setSpaceSearch] = useState(() => savedUi?.spaceSearch || '');
+  const [selectedMood, setSelectedMood] = useState(() => savedUi?.selectedMood || '');
+  const [activeTab, setActiveTab] = useState(() => savedUi?.activeTab || 'posts'); // 'posts' | 'gallery' | 'calendar'
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  const lightboxRef = useRef(null);
+  const [galleryPhotos, setGalleryPhotos] = useState([]);
+  const [galleryPage, setGalleryPage] = useState(0);
+  const [galleryHasMore, setGalleryHasMore] = useState(false);
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [galleryLoadingMore, setGalleryLoadingMore] = useState(false);
+
+  useFocusTrap(lightboxRef, {
+    active: Boolean(lightboxPhoto),
+    onEscape: () => setLightboxPhoto(null),
+  });
 
   const currentYear = new Date().getFullYear();
   const [calYear, setCalYear] = useState(currentYear);
@@ -91,6 +94,8 @@ export default function SpacePage() {
   const isFiltering = Boolean(activeTagId || spaceSearch || selectedMood);
 
   useEffect(() => {
+    if (prevIdRef.current === id) return;
+    prevIdRef.current = id;
     setSelectedTag(null);
     setSearchInput('');
     setSpaceSearch('');
@@ -98,6 +103,10 @@ export default function SpacePage() {
     setActiveTab('posts');
     setCalSelectedDate('');
   }, [id]);
+
+  useEffect(() => {
+    setFeedCache(`space:ui:${id}`, { selectedTag, searchInput, spaceSearch, selectedMood, activeTab });
+  }, [id, selectedTag, searchInput, spaceSearch, selectedMood, activeTab]);
 
   // Debounce search inside space
   useEffect(() => {
@@ -107,10 +116,36 @@ export default function SpacePage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const loadInitialSpaceAndPosts = useCallback(async () => {
+  const loadInitialSpaceAndPosts = useCallback(async (forceRefresh = false) => {
     if (!user) return;
+    const isForced = forceRefresh === true;
     const excludePinned = !isFiltering;
     const key = `${user.id}:${id}:${activeTagId}:${spaceSearch}:${selectedMood}:${excludePinned}`;
+
+    if (!isForced && restorePopRef.current) {
+      restorePopRef.current = false;
+      const cached = getFeedCache(`space:${key}`);
+      if (cached) {
+        queryKeyRef.current = key;
+        pageRef.current = cached.page ?? 0;
+        hasMoreRef.current = Boolean(cached.hasMore);
+        loadingMoreRef.current = false;
+        setSpace(cached.space || null);
+        setMyRole(cached.myRole || 'owner');
+        setPosts(cached.posts || []);
+        setPinnedPosts(cached.pinnedPosts || []);
+        setTotalCount(cached.totalCount || 0);
+        setNewSinceVisit(cached.newSinceVisit || 0);
+        setLastReadAt(cached.lastReadAt || null);
+        setHasMore(Boolean(cached.hasMore));
+        setErrorInfo(null);
+        setSearchSyntaxError('');
+        setLoading(false);
+        return;
+      }
+    }
+    restorePopRef.current = false;
+
     queryKeyRef.current = key;
     pageRef.current = 0;
     hasMoreRef.current = false;
@@ -183,8 +218,24 @@ export default function SpacePage() {
   }, [loadInitialSpaceAndPosts]);
 
   useEffect(() => {
+    if (loading || !user || !space || !queryKeyRef.current) return;
+    setFeedCache(`space:${queryKeyRef.current}`, {
+      space,
+      myRole,
+      posts,
+      pinnedPosts,
+      totalCount,
+      newSinceVisit,
+      lastReadAt,
+      page: pageRef.current,
+      hasMore,
+    });
+  }, [loading, user, space, myRole, posts, pinnedPosts, totalCount, newSinceVisit, lastReadAt, hasMore]);
+
+  useEffect(() => {
     function handleVanishRefresh() {
-      loadInitialSpaceAndPosts();
+      invalidateFeedCache(`space:`);
+      loadInitialSpaceAndPosts(true);
     }
     window.addEventListener('arkive:posts-refresh', handleVanishRefresh);
     return () => window.removeEventListener('arkive:posts-refresh', handleVanishRefresh);
@@ -261,6 +312,7 @@ export default function SpacePage() {
     setPosts((prev) => prev.filter((post) => post.id !== postId));
     setPinnedPosts((prev) => prev.filter((post) => post.id !== postId));
     setTotalCount((prev) => Math.max(0, prev - 1));
+    removePostFromFeedCache(postId);
   }
 
   function handlePostUpdated(updatedPost, updatedTags) {
@@ -268,6 +320,7 @@ export default function SpacePage() {
       ...updatedPost,
       post_tags: updatedTags.map((tag) => ({ tag_id: tag.id, tags: tag })),
     };
+    updatePostInFeedCache(nextPost);
 
     if (updatedPost.space_id !== id || (!isFiltering && updatedPost.is_pinned)) {
       setPosts((prev) => prev.filter((post) => post.id !== updatedPost.id));
@@ -341,6 +394,46 @@ export default function SpacePage() {
   const calMinYear = calYears.length > 0 ? calYears[calYears.length - 1] : 1970;
   const calMaxYear = calYears.length > 0 ? calYears[0] : currentYear + 2;
 
+  const loadSpaceGallery = useCallback(
+    async (nextPage = 0, append = false) => {
+      if (!user || !space) return;
+      if (append) {
+        setGalleryLoadingMore(true);
+      } else {
+        setGalleryLoading(true);
+      }
+      try {
+        const res = await apiGetSpaceGallery(id, { page: nextPage });
+        const items = (res.photos || []).map((item) => ({
+          ...item,
+          src: resolveMediaUrl(item.src),
+        }));
+        setGalleryPhotos((prev) => {
+          if (!append) return items;
+          const seen = new Set(prev.map((p) => `${p.postId}:${p.src}`));
+          return [...prev, ...items.filter((item) => !seen.has(`${item.postId}:${item.src}`))];
+        });
+        setGalleryPage(nextPage);
+        setGalleryHasMore(Boolean(res.hasMore));
+      } catch {
+        if (!append) {
+          setGalleryPhotos([]);
+          setGalleryHasMore(false);
+        }
+      } finally {
+        setGalleryLoading(false);
+        setGalleryLoadingMore(false);
+      }
+    },
+    [user, space, id]
+  );
+
+  useEffect(() => {
+    if (activeTab === 'gallery' && space) {
+      loadSpaceGallery(0, false);
+    }
+  }, [activeTab, space, loadSpaceGallery]);
+
   function handleCalJumpToDate(dateStr) {
     if (!dateStr) {
       setCalSelectedDate('');
@@ -357,11 +450,6 @@ export default function SpacePage() {
     setCalYear(nextY);
     setCalSelectedDate('');
   }
-
-  const galleryPhotos = useMemo(
-    () => extractPhotoItems([...pinnedPosts, ...posts]),
-    [pinnedPosts, posts]
-  );
 
   // Locate index of first older/already-read post to render unread divider cleanly
   const firstReadIdx = useMemo(() => {
@@ -396,7 +484,7 @@ export default function SpacePage() {
     return (
       <div className="space-page">
         <div className="space-page-feed">
-          <div className="space-page-loading">Loading...</div>
+          <LoadingSkeleton variant="feed" count={3} label="Loading space" />
         </div>
       </div>
     );
@@ -609,32 +697,45 @@ export default function SpacePage() {
             />
           </div>
         ) : activeTab === 'gallery' ? (
-          galleryPhotos.length === 0 ? (
+          galleryLoading ? (
+            <LoadingSkeleton variant="feed" count={2} label="Loading gallery" />
+          ) : galleryPhotos.length === 0 ? (
             <div className="space-page-empty">
-              <h2>No photos in loaded posts yet</h2>
+              <h2>No photos in this space yet</h2>
               <p>Images from unlocked entries in this space appear here automatically.</p>
             </div>
           ) : (
-            <div className="space-gallery-grid">
-              {galleryPhotos.map((photo, idx) => (
-                <div
-                  key={`${photo.postId}-${idx}`}
-                  className="space-gallery-card"
-                  onClick={() => setLightboxPhoto(photo)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') setLightboxPhoto(photo);
-                  }}
-                >
-                  <img src={photo.src} alt={photo.title} loading="lazy" />
-                  <div className="space-gallery-caption">
-                    <span>{photo.title}</span>
-                    <span>{photo.date}</span>
-                  </div>
+            <>
+              <div className="space-gallery-grid">
+                {galleryPhotos.map((photo, idx) => (
+                  <button
+                    key={`${photo.postId}-${idx}`}
+                    type="button"
+                    className="space-gallery-card"
+                    onClick={() => setLightboxPhoto(photo)}
+                    aria-label={`Open photo from ${photo.title}`}
+                  >
+                    <img src={photo.src} alt={photo.title} loading="lazy" />
+                    <div className="space-gallery-caption">
+                      <span>{photo.title}</span>
+                      <span>{photo.date}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              {galleryHasMore && (
+                <div className="space-page-pagination">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={galleryLoadingMore}
+                    onClick={() => loadSpaceGallery(galleryPage + 1, true)}
+                  >
+                    {galleryLoadingMore ? 'Loading...' : 'Load more photos'}
+                  </button>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )
         ) : (
           <>
@@ -679,7 +780,8 @@ export default function SpacePage() {
 
         {activeTab === 'posts' && (
           <div ref={loadingRef} className="space-page-pagination">
-            {(loading || loadingMore) && <div className="space-page-loading">Loading...</div>}
+            {loading && <LoadingSkeleton variant="feed" count={3} label="Loading entries" />}
+            {!loading && loadingMore && <LoadingSkeleton variant="feed" count={1} label="Loading more entries" />}
             {!loading && !loadingMore && hasMore && (
               <button type="button" className="btn btn-ghost" onClick={loadMorePosts}>
                 Load more
@@ -695,8 +797,14 @@ export default function SpacePage() {
           onClick={() => setLightboxPhoto(null)}
           role="dialog"
           aria-modal="true"
+          aria-label={lightboxPhoto.title ? `Photo from ${lightboxPhoto.title}` : 'Photo preview'}
         >
-          <div className="space-gallery-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={lightboxRef}
+            tabIndex={-1}
+            className="space-gallery-lightbox-inner"
+            onClick={(e) => e.stopPropagation()}
+          >
             <img src={lightboxPhoto.src} alt={lightboxPhoto.title} />
             <div className="space-gallery-lightbox-footer">
               <span>{lightboxPhoto.title}</span>

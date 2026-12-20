@@ -43,21 +43,27 @@ export default function Register() {
         <h1 className="auth-title">arKive</h1>
         <p className="auth-subtitle">Create your arKive account</p>
         <form className="auth-form" onSubmit={handleSubmit}>
+          <label htmlFor="register-username" className="sr-only">Username</label>
           <input
+            id="register-username"
             type="text"
             placeholder="Username"
             autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
+          <label htmlFor="register-email" className="sr-only">Email</label>
           <input
+            id="register-email"
             type="email"
             placeholder="Email"
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
+          <label htmlFor="register-password" className="sr-only">Password</label>
           <input
+            id="register-password"
             type="password"
             placeholder="Password (min 6 chars)"
             autoComplete="new-password"

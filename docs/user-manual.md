@@ -19,11 +19,14 @@ This guide explains every feature in **arKive** and how to use it day-to-day.
 - **View Profile Picture:** Open **Profile** (from the top-right avatar menu) -> **Profile Picture** -> click your avatar thumbnail or **View picture** to inspect it full-size, **Choose photo / Change photo**, or **Use identicon**.
 - **Contacts:** Click any member's avatar in **Sidebar -> People**, **Profile -> People**, or on `/people/:username` -> **View picture** to inspect their picture.
 
-### Appearance & Reading Customization
-Under **Profile -> Appearance & Reading**:
-- **Theme:** Switch between **Slate Dark** (default) and **Pitch Black (OLED)**.
+### Appearance, Themes, Custom Accents & Reading Customization
+Under **Profile -> Profile & Appearance**:
+- **Theme:** Switch between **Slate Dark** (default), **Pitch Black (OLED)**, **Warm Paper** (daylight light theme), and **Espresso Dusk** (warm low-glare reading theme).
+- **Accent color:** Pick any curated accent swatch (*Terracotta*, *Cobalt*, *Forest Sage*, *Plum Iris*, *Ochre Amber*, *Deep Teal*, *Mulberry*, *Slate Steel*) or choose any custom `#hex` accent color — synced cleanly across devices.
 - **Reading font:** Choose **Sans-serif**, **Serif (Book)**, or **Monospace (Typewriter)**.
 - **Reading width:** Switch between **Standard (860px)** and **Wide (1120px)**.
+
+(Profile Settings is organized into three quick tabs: **Profile & Appearance**, **Security & Recovery**, and **Reminders & Data**.)
 
 ### Daily Writing Reminders
 Under **Profile -> Daily Writing Reminder**:
@@ -37,7 +40,7 @@ Under **Profile -> Daily Writing Reminder**:
 
 ### Quick Capture, Momentum & New Post
 - **Writing Momentum & Daily Prompts:** Home displays a 7-day writing cadence bar (`M T W T F S S`), your active streak, monthly count, and a clickable reflection prompt button right above Quick Thought.
-- **Quick Thought Bar:** Type a single line directly in the **Quick thought for today...** bar on Home, pick an optional mood from the themed dropdown, and press **Save** to log a fast entry.
+- **Quick Thought Bar:** Type a single line directly in the **Quick thought for today...** bar on Home, pick an optional mood from the themed dropdown, and press **Save** to log a fast entry automatically organized into your dedicated **Quick Thoughts** space (auto-created on first use if needed).
 - **Streamlined Composer:** Click **Create** in the top-right header (or press `Ctrl + K` / `Cmd + K`) to open **New Post** with **Title**, **Subtitle**, a compact toolbar (**Space**, **Date**, **Mood**, **Tags**), and an expandable **Options** panel at the top right for **Vanish mode**, **Time-lock (Future Me)**, and **Templates**.
 - **Auto-Save Drafts:** Unsaved composer text is backed up automatically in local storage (`Draft saved at ...` indicator in the composer footer). If a tab closes unexpectedly, arKive offers a **Restore draft** banner when you return.
 
@@ -67,7 +70,7 @@ Under **Profile -> Daily Writing Reminder**:
 
 ### Vanish Mode (Timed Rant with Confirmation)
 1. Click **Options -> Vanish mode** in **New Post** and pick `1 hour`, `6 hours`, `24 hours`, `3 days`, `7 days`, or a custom future date/time.
-2. When expired, a confirmation dialog prompts you to **Delete** (moves to Trash), **Keep**, **+24h**, or **Ask later**. Nothing deletes silently.
+2. When expired, a confirmation dialog prompts you to **Move to Trash** (recoverable in Trash for 30 days), **Keep**, **+24h**, or **Ask later**. Nothing deletes permanently without going through Trash recovery or explicit purge.
 
 ### Time-Locked Letters ("Letter to Future Me")
 1. Open **Options -> Time-lock (Future Me)** when creating an entry and choose any future date/time (past dates/times are disabled and rejected server-side).
@@ -98,7 +101,8 @@ Under **Profile -> Daily Writing Reminder**:
   - **Shared members** manage **(4) View Preferences**: **Mute** unread badges, **Hide** from sidebar (re-enable anytime under **Profile -> Spaces -> Hidden Shared Spaces**), **Mark all as read**, or **Leave shared space**.
 - **Shared Space Calendar Tab:** When a space is shared and contains dated entries (and the owner has not disabled the toggle), a **Calendar** tab appears beside **Posts** and **Gallery** inside that space so members can browse dated shared memories by day and year (writers see an option to add entries for any date).
 - **Unread Badges & Divider:** Shared spaces display unread post counts in parenthesis in the sidebar (e.g. `Dinacharya (2)`). When opening a space with new entries, a **New posts above · Previously read below** divider marks where you last caught up.
-- **Reactions, Replies & Gallery:** Readers and members can react with clean vector icons (Love, Appreciate, Smile, Insightful, Save, Notable) and post replies/comments at the bottom of published space entries, search inside the space, or switch to the **Gallery** tab to browse photos across entries.
+- **Reactions, Replies & Paginated Gallery:** Readers and members can react with clean vector icons (Love, Appreciate, Smile, Insightful, Save, Notable) and post replies/comments at the bottom of published space entries, search inside the space, or switch to the **Gallery** tab to browse unlocked images across the entire space (with **Load more photos** pagination).
+- **Scroll Preservation:** Opening an entry from Home, a Space, or Calendar and returning with **Back** keeps your loaded entries and exact scroll position intact.
 
 ---
 

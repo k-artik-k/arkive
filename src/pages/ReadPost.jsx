@@ -28,12 +28,14 @@ import {
   SpaceIcon,
 } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
 import { getMoodOption, MOOD_OPTIONS, REACTION_OPTIONS } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
 import { notifyError } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
+import { removePostFromFeedCache, updatePostInFeedCache } from '../utils/scrollAndCache';
 import { lockPostBody, unlockPostBody, unlockPostBodyWithCek } from '../utils/postCrypto';
 import { formatVanishBadge, resolveVanishAt, toLocalDateTimeInput, VANISH_PRESETS } from '../utils/vanishHelpers';
 import './ReadPost.css';
@@ -80,6 +82,7 @@ export default function ReadPost() {
   const [comments, setComments] = useState([]);
   const [commentInput, setCommentInput] = useState('');
   const [commentSaving, setCommentSaving] = useState(false);
+  const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState(null);
   const [interactionError, setInteractionError] = useState('');
 
   useEffect(() => {
@@ -330,6 +333,7 @@ export default function ReadPost() {
       if (data) {
         setPost((prev) => ({ ...prev, ...data }));
         setTags(data.post_tags?.map((item) => item.tags).filter(Boolean) || []);
+        updatePostInFeedCache(data);
         setEditDateTag(data.date_tag || '');
         setEditMood(data.mood || '');
         setEditVanishMode(data.vanish_at ? 'keep' : 'off');
@@ -357,6 +361,7 @@ export default function ReadPost() {
   async function handleDelete() {
     try {
       await apiDeletePost(id);
+      removePostFromFeedCache(id);
       navigate(post?.space_id ? `/space/${post.space_id}` : '/');
     } catch (err) {
       setShowDelete(false);
@@ -370,6 +375,7 @@ export default function ReadPost() {
       const { post: data } = await apiUpdatePost(post.id, { is_draft: !post.is_draft });
       if (data) {
         setPost((prev) => ({ ...prev, ...data }));
+        updatePostInFeedCache(data);
       }
     } catch (err) {
       notifyError(err);
@@ -382,6 +388,7 @@ export default function ReadPost() {
       const { post: data } = await apiUpdatePost(post.id, { is_pinned: !post.is_pinned });
       if (data) {
         setPost((prev) => ({ ...prev, ...data }));
+        updatePostInFeedCache(data);
       }
     } catch (err) {
       notifyError(err);
@@ -402,8 +409,13 @@ export default function ReadPost() {
   }
 
   function handlePostUpdated(updatedPost, updatedTags) {
+    const nextPost = {
+      ...updatedPost,
+      post_tags: updatedTags.map((tag) => ({ tag_id: tag.id, tags: tag })),
+    };
     setPost((prev) => ({ ...prev, ...updatedPost }));
     setTags(updatedTags);
+    updatePostInFeedCache(nextPost);
   }
 
   function handleBodyClick(e) {
@@ -457,13 +469,15 @@ export default function ReadPost() {
       setComments(res.comments || []);
     } catch (err) {
       setInteractionError(err.message || 'Could not delete comment.');
+    } finally {
+      setConfirmDeleteCommentId(null);
     }
   }
 
   if (loading) {
     return (
       <div className="read-post-page">
-        <p style={{ color: 'var(--text-muted)' }}>Loading...</p>
+        <LoadingSkeleton variant="post" label="Loading entry" />
       </div>
     );
   }
@@ -935,6 +949,7 @@ export default function ReadPost() {
                 <form className="read-post-comment-form" onSubmit={handleAddComment}>
                   <input
                     type="text"
+                    aria-label="Write a reply"
                     value={commentInput}
                     onChange={(e) => setCommentInput(e.target.value)}
                     placeholder="Write a reply..."
@@ -967,7 +982,7 @@ export default function ReadPost() {
                                 <button
                                   type="button"
                                   className="read-post-comment-del"
-                                  onClick={() => handleDeleteComment(comment.id)}
+                                  onClick={() => setConfirmDeleteCommentId(comment.id)}
                                   title="Delete reply"
                                 >
                                   Delete
@@ -1033,6 +1048,17 @@ export default function ReadPost() {
           onConfirm={handleDelete}
           onCancel={() => setShowDelete(false)}
           confirmText="Move to Trash"
+          danger
+        />
+      )}
+
+      {confirmDeleteCommentId && (
+        <ConfirmDialog
+          title="Delete reply?"
+          message="Remove this reply permanently?"
+          onConfirm={() => handleDeleteComment(confirmDeleteCommentId)}
+          onCancel={() => setConfirmDeleteCommentId(null)}
+          confirmText="Delete reply"
           danger
         />
       )}

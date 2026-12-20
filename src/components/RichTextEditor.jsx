@@ -317,6 +317,7 @@ export default function RichTextEditor({
           onClick={() => editor.chain().focus().undo().run()}
           disabled={!editor.can().undo()}
           title="Undo"
+          aria-label="Undo"
         >
           ↺
         </button>
@@ -325,6 +326,7 @@ export default function RichTextEditor({
           onClick={() => editor.chain().focus().redo().run()}
           disabled={!editor.can().redo()}
           title="Redo"
+          aria-label="Redo"
         >
           ↻
         </button>
@@ -335,7 +337,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleBold().run()}
           className={editor.isActive('bold') ? 'active' : ''}
+          aria-pressed={editor.isActive('bold')}
           title="Bold"
+          aria-label="Bold"
         >
           <strong>B</strong>
         </button>
@@ -343,7 +347,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleItalic().run()}
           className={editor.isActive('italic') ? 'active' : ''}
+          aria-pressed={editor.isActive('italic')}
           title="Italic"
+          aria-label="Italic"
         >
           <em>I</em>
         </button>
@@ -351,7 +357,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleStrike().run()}
           className={editor.isActive('strike') ? 'active' : ''}
+          aria-pressed={editor.isActive('strike')}
           title="Strikethrough"
+          aria-label="Strikethrough"
         >
           <s style={{ fontSize: 13 }}>S</s>
         </button>
@@ -359,7 +367,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleUnderline().run()}
           className={editor.isActive('underline') ? 'active' : ''}
+          aria-pressed={editor.isActive('underline')}
           title="Underline"
+          aria-label="Underline"
         >
           <span style={{ textDecoration: 'underline' }}>U</span>
         </button>
@@ -370,7 +380,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
           className={editor.isActive('heading', { level: 1 }) ? 'active' : ''}
+          aria-pressed={editor.isActive('heading', { level: 1 })}
           title="Heading 1"
+          aria-label="Heading 1"
           style={{ fontSize: 13, fontWeight: 700 }}
         >
           H1
@@ -379,7 +391,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
           className={editor.isActive('heading', { level: 2 }) ? 'active' : ''}
+          aria-pressed={editor.isActive('heading', { level: 2 })}
           title="Heading 2"
+          aria-label="Heading 2"
           style={{ fontSize: 12, fontWeight: 700 }}
         >
           H2
@@ -388,7 +402,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
           className={editor.isActive('heading', { level: 3 }) ? 'active' : ''}
+          aria-pressed={editor.isActive('heading', { level: 3 })}
           title="Heading 3"
+          aria-label="Heading 3"
           style={{ fontSize: 11, fontWeight: 700 }}
         >
           H3
@@ -400,7 +416,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleBulletList().run()}
           className={editor.isActive('bulletList') ? 'active' : ''}
+          aria-pressed={editor.isActive('bulletList')}
           title="Bullet list"
+          aria-label="Bullet list"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><circle cx="4" cy="6" r="1" fill="currentColor" /><circle cx="4" cy="12" r="1" fill="currentColor" /><circle cx="4" cy="18" r="1" fill="currentColor" /></svg>
         </button>
@@ -408,7 +426,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
           className={editor.isActive('orderedList') ? 'active' : ''}
+          aria-pressed={editor.isActive('orderedList')}
           title="Numbered list"
+          aria-label="Numbered list"
           style={{ fontSize: 11, fontWeight: 700 }}
         >
           1.
@@ -417,6 +437,7 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleTaskList().run()}
           className={editor.isActive('taskList') ? 'active' : ''}
+          aria-pressed={editor.isActive('taskList')}
           title="Interactive checklist"
           aria-label="Interactive checklist"
         >
@@ -429,7 +450,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
           className={editor.isActive('blockquote') ? 'active' : ''}
+          aria-pressed={editor.isActive('blockquote')}
           title="Blockquote"
+          aria-label="Blockquote"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M10 7L8 11H11V17H5V11L7 7H10ZM18 7L16 11H19V17H13V11L15 7H18Z" /></svg>
         </button>
@@ -437,7 +460,9 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().toggleCodeBlock().run()}
           className={editor.isActive('codeBlock') ? 'active' : ''}
+          aria-pressed={editor.isActive('codeBlock')}
           title="Code block"
+          aria-label="Code block"
           style={{ fontSize: 11, fontFamily: 'monospace', fontWeight: 700 }}
         >
           {'</>'}
@@ -446,6 +471,7 @@ export default function RichTextEditor({
           type="button"
           onClick={() => editor.chain().focus().setHorizontalRule().run()}
           title="Divider line"
+          aria-label="Divider line"
         >
           ―
         </button>
@@ -456,6 +482,7 @@ export default function RichTextEditor({
           type="button"
           onClick={openLinkEditor}
           className={editor.isActive('link') || linkOpen ? 'active' : ''}
+          aria-pressed={editor.isActive('link') || linkOpen}
           title="Insert link"
           aria-label="Insert link"
         >
@@ -471,7 +498,9 @@ export default function RichTextEditor({
             setEntryPickerOpen((prev) => !prev);
           }}
           className={entryPickerOpen ? 'active' : ''}
+          aria-pressed={entryPickerOpen}
           title="Link another diary entry [[Title]]"
+          aria-label="Link another diary entry"
           style={{ fontSize: 11, fontWeight: 700 }}
         >
           [[]]
@@ -480,11 +509,13 @@ export default function RichTextEditor({
           type="button"
           className="image-upload-btn"
           title={uploading ? 'Uploading...' : 'Upload image or audio'}
+          aria-label={uploading ? 'Uploading media' : 'Upload image or audio'}
           disabled={uploading}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
           <input
             type="file"
+            aria-label="Select image or audio file"
             accept="image/png,image/jpeg,image/webp,image/gif,image/avif,audio/*"
             onChange={handleFileInputChange}
             disabled={uploading}
@@ -521,6 +552,7 @@ export default function RichTextEditor({
         <form className="rich-editor-popover" onSubmit={applyLink}>
           <input
             type="text"
+            aria-label="Link URL"
             value={linkUrl}
             onChange={(e) => setLinkUrl(e.target.value)}
             placeholder="https://example.com (leave empty to remove link)"
@@ -545,6 +577,7 @@ export default function RichTextEditor({
           <div className="rich-editor-popover" style={{ borderBottom: 'none', paddingBottom: 4 }}>
             <input
               type="text"
+              aria-label="Search entries to link"
               value={entryQuery}
               onChange={(e) => setEntryQuery(e.target.value)}
               placeholder="Search entries to link..."

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import Avatar from './Avatar';
 import './AppLockOverlay.css';
 
@@ -17,6 +18,8 @@ export default function AppLockOverlay() {
   const [error, setError] = useState('');
   const [verifying, setVerifying] = useState(false);
   const promptedOnceRef = useRef(false);
+  const cardRef = useRef(null);
+  useFocusTrap(cardRef, { active: true });
 
   const displayName = profile?.display_name || profile?.username || user?.email?.split('@')[0] || 'User';
   const identiconSeed = profile?.id || user?.id || profile?.username || 'default';
@@ -65,7 +68,7 @@ export default function AppLockOverlay() {
 
   return (
     <div className="app-lock-screen" role="dialog" aria-modal="true" aria-label="Diary locked">
-      <div className="app-lock-card">
+      <div ref={cardRef} tabIndex={-1} className="app-lock-card">
         <div className="app-lock-avatar">
           <Avatar avatarUrl={profile?.avatar_url} identiconValue={identiconSeed} size={56} alt={displayName} />
         </div>
@@ -100,7 +103,9 @@ export default function AppLockOverlay() {
 
         {hasPin && (
           <form onSubmit={handleUnlock} className="app-lock-form">
+            <label htmlFor="app-lock-pin" className="sr-only">App Lock PIN</label>
             <input
+              id="app-lock-pin"
               type="password"
               inputMode="numeric"
               value={pin}

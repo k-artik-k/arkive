@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 export default function PassphraseDialog({
   mode = 'unlock',
@@ -11,6 +12,9 @@ export default function PassphraseDialog({
   onRecoverWithGoogle,
   onCancel,
 }) {
+  const modalRef = useRef(null);
+  const titleId = useId();
+  useFocusTrap(modalRef, { active: true, onEscape: onCancel });
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
   const [recoverView, setRecoverView] = useState(false);
@@ -76,8 +80,16 @@ export default function PassphraseDialog({
   if (mode === 'unlock' && recoverView) {
     return (
       <div className="modal-overlay" onClick={onCancel}>
-        <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-          <h3>Recover Locked Post</h3>
+        <div
+          ref={modalRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          tabIndex={-1}
+          className="modal-content"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h3 id={titleId}>Recover Locked Post</h3>
 
           {!canRecover ? (
             <>
@@ -134,31 +146,39 @@ export default function PassphraseDialog({
               )}
 
               {recoverMethod === 'password' && hasPassword ? (
-                <input
-                  type="password"
-                  placeholder="Account password"
-                  value={accountPassword}
-                  onChange={(e) => {
-                    setAccountPassword(e.target.value);
-                    setError('');
-                  }}
-                  onKeyDown={(e) => e.key === 'Enter' && !submitting && handleRecoverSubmit()}
-                  style={{ width: '100%', marginBottom: 8 }}
-                  autoFocus
-                />
+                <>
+                  <label htmlFor="recover-account-password" className="sr-only">Account password</label>
+                  <input
+                    id="recover-account-password"
+                    type="password"
+                    placeholder="Account password"
+                    value={accountPassword}
+                    onChange={(e) => {
+                      setAccountPassword(e.target.value);
+                      setError('');
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && !submitting && handleRecoverSubmit()}
+                    style={{ width: '100%', marginBottom: 8 }}
+                    autoFocus
+                  />
+                </>
               ) : (
-                <input
-                  type="text"
-                  placeholder="ARK-XXXX-XXXX-XXXX-XXXX"
-                  value={recoveryCode}
-                  onChange={(e) => {
-                    setRecoveryCode(e.target.value);
-                    setError('');
-                  }}
-                  onKeyDown={(e) => e.key === 'Enter' && !submitting && handleRecoverSubmit()}
-                  style={{ width: '100%', marginBottom: 8 }}
-                  autoFocus
-                />
+                <>
+                  <label htmlFor="recover-code-input" className="sr-only">Recovery code</label>
+                  <input
+                    id="recover-code-input"
+                    type="text"
+                    placeholder="ARK-XXXX-XXXX-XXXX-XXXX"
+                    value={recoveryCode}
+                    onChange={(e) => {
+                      setRecoveryCode(e.target.value);
+                      setError('');
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && !submitting && handleRecoverSubmit()}
+                    style={{ width: '100%', marginBottom: 8 }}
+                    autoFocus
+                  />
+                </>
               )}
 
               {onRecoverWithGoogle && (
@@ -205,14 +225,24 @@ export default function PassphraseDialog({
 
   return (
     <div className="modal-overlay" onClick={onCancel}>
-      <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-        <h3>{mode === 'set' ? 'Set Passphrase' : 'Enter Passphrase'}</h3>
+      <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="modal-content"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 id={titleId}>{mode === 'set' ? 'Set Passphrase' : 'Enter Passphrase'}</h3>
         <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 12 }}>
           {mode === 'set'
             ? 'This post will be encrypted. You can also recover it with your account credentials if forgotten.'
             : 'This post is locked. Enter the passphrase to view it.'}
         </p>
+        <label htmlFor="passphrase-dialog-input" className="sr-only">Passphrase</label>
         <input
+          id="passphrase-dialog-input"
           type="password"
           placeholder="Passphrase"
           value={passphrase}
@@ -222,14 +252,18 @@ export default function PassphraseDialog({
           autoFocus
         />
         {mode === 'set' && (
-          <input
-            type="password"
-            placeholder="Confirm passphrase"
-            value={confirm}
-            onChange={(e) => { setConfirm(e.target.value); setError(''); }}
-            onKeyDown={(e) => e.key === 'Enter' && !submitting && handleSubmit()}
-            style={{ width: '100%', marginBottom: 8 }}
-          />
+          <>
+            <label htmlFor="passphrase-dialog-confirm" className="sr-only">Confirm passphrase</label>
+            <input
+              id="passphrase-dialog-confirm"
+              type="password"
+              placeholder="Confirm passphrase"
+              value={confirm}
+              onChange={(e) => { setConfirm(e.target.value); setError(''); }}
+              onKeyDown={(e) => e.key === 'Enter' && !submitting && handleSubmit()}
+              style={{ width: '100%', marginBottom: 8 }}
+            />
+          </>
         )}
         {mode === 'unlock' && showForgotOption && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>

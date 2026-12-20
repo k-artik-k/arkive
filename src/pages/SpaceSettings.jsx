@@ -17,6 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 import { SpaceIcon } from '../components/MetaGlyphs';
 import SpaceIconPicker from '../components/SpaceIconPicker';
 import ThemedSelect from '../components/ThemedSelect';
@@ -58,6 +59,7 @@ export default function SpaceSettings() {
   const [memberBusy, setMemberBusy] = useState(false);
   const [memberNote, setMemberNote] = useState({ type: '', text: '' });
   const [previewMember, setPreviewMember] = useState(null);
+  const [confirmRemoveUsername, setConfirmRemoveUsername] = useState('');
 
   // Member view preferences
   const [prefBusy, setPrefBusy] = useState(false);
@@ -317,7 +319,7 @@ export default function SpaceSettings() {
   if (loading && !space) {
     return (
       <div className="space-settings-page">
-        <div className="space-settings-loading">Loading settings...</div>
+        <LoadingSkeleton variant="page" label="Loading space settings" />
       </div>
     );
   }
@@ -558,7 +560,7 @@ export default function SpaceSettings() {
                         <button
                           type="button"
                           className="settings-tool-link danger"
-                          onClick={() => handleRemoveMember(member.member_username)}
+                          onClick={() => setConfirmRemoveUsername(member.member_username)}
                         >
                           Remove
                         </button>
@@ -643,11 +645,26 @@ export default function SpaceSettings() {
         />
       )}
 
+      {confirmRemoveUsername && (
+        <ConfirmDialog
+          title="Remove member?"
+          message={`Remove @${confirmRemoveUsername} from this shared space? They will immediately lose access.`}
+          confirmText="Remove member"
+          danger
+          onConfirm={() => {
+            const target = confirmRemoveUsername;
+            setConfirmRemoveUsername('');
+            handleRemoveMember(target);
+          }}
+          onCancel={() => setConfirmRemoveUsername('')}
+        />
+      )}
+
       {previewMember && (
         <AvatarPreviewModal
           avatarUrl={previewMember.avatar_url}
           identiconValue={previewMember.profile_id || previewMember.member_username}
-          name={previewMember.display_name || previewMember.member_username}
+          title={previewMember.display_name || previewMember.member_username}
           subtitle={`@${previewMember.member_username}`}
           onClose={() => setPreviewMember(null)}
         />

@@ -6,25 +6,30 @@
 }
 
 .rich-editor-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--bg-surface);
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
 
 .rich-editor-toolbar button {
-  min-width: 28px;
-  height: 26px;
-  padding: 0 5px;
-  border-radius: 4px;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 13px;
   color: var(--text-muted);
-  transition: color var(--transition), background var(--transition);
+  flex-shrink: 0;
+  transition: color var(--transition), background-color var(--transition);
 }
 
 .rich-editor-toolbar button:hover:not(:disabled) {
@@ -51,6 +56,32 @@
   border: 1px solid rgba(195, 89, 73, 0.55);
   font-size: 12px;
   font-weight: 600;
+}
+
+html[data-theme="warm-paper"] .rich-editor-toolbar button.voice-rec-btn {
+  color: #9b1c1c;
+  background: rgba(192, 57, 43, 0.12);
+}
+
+@media (max-width: 768px) {
+  .rich-editor-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .rich-editor-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .rich-editor-toolbar button {
+    min-width: 40px;
+    height: 40px;
+    padding: 0 8px;
+  }
 }
 
 .toolbar-separator {

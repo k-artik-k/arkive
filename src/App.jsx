@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import AppLockOverlay from './components/AppLockOverlay';
 import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
+import LoadingSkeleton from './components/LoadingSkeleton';
 import StartupSplash from './components/StartupSplash';
 
 const Login = lazy(() => import('./pages/Login'));
@@ -24,11 +25,7 @@ const Trash = lazy(() => import('./pages/Trash'));
 const ErrorPage = lazy(() => import('./pages/ErrorPage'));
 
 function PageLoader() {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: 'var(--text-muted)', fontSize: 13 }}>
-      Loading...
-    </div>
-  );
+  return <LoadingSkeleton variant="page" label="Loading arKive" />;
 }
 
 function ProtectedRoute({ children }) {

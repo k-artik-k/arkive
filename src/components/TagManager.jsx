@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiCreateTag, apiDeleteTag, apiGetTags, apiUpdateTag } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import TagPill from './TagPill';
+import ConfirmDialog from './ConfirmDialog';
 import SettingsItemMenu from './SettingsItemMenu';
 import './SettingsManager.css';
 
@@ -14,6 +15,7 @@ const DEFAULT_COLORS = [
 export default function TagManager() {
   const { user } = useAuth();
   const [tags, setTags] = useState([]);
+  const [confirmDeleteTag, setConfirmDeleteTag] = useState(null);
   const [name, setName] = useState('');
   const [pillColor, setPillColor] = useState('#3b82f6');
   const [textColor, setTextColor] = useState('#ffffff');
@@ -177,7 +179,7 @@ export default function TagManager() {
               <SettingsItemMenu
                 items={[
                   { label: 'Edit', onSelect: () => startEdit(tag) },
-                  { label: 'Delete', danger: true, onSelect: () => handleDelete(tag.id) },
+                  { label: 'Delete', danger: true, onSelect: () => setConfirmDeleteTag(tag) },
                 ]}
               />
             </div>
@@ -186,6 +188,21 @@ export default function TagManager() {
 
         {tags.length === 0 && <p className="settings-tool-empty">No tags yet.</p>}
       </div>
+
+      {confirmDeleteTag && (
+        <ConfirmDialog
+          title="Delete tag?"
+          message={`Delete the tag "${confirmDeleteTag.name}"? Entries will keep their content, but the tag will be removed from all entries.`}
+          confirmText="Delete tag"
+          danger
+          onConfirm={() => {
+            const targetId = confirmDeleteTag.id;
+            setConfirmDeleteTag(null);
+            handleDelete(targetId);
+          }}
+          onCancel={() => setConfirmDeleteTag(null)}
+        />
+      )}
     </div>
   );
 }

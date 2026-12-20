@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { AVATAR_ACCEPT } from '../utils/avatarUpload';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import Avatar from './Avatar';
 import './AvatarPreviewModal.css';
 
@@ -13,20 +14,13 @@ export default function AvatarPreviewModal({
   usingIdenticonSaving = false,
   onClose,
 }) {
+  const modalRef = useRef(null);
+  const titleId = useId();
   const fileInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
 
-  useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        onClose?.();
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useFocusTrap(modalRef, { active: true, onEscape: onClose });
 
   const hasCustomPhoto = Boolean(typeof avatarUrl === 'string' && avatarUrl.trim());
   const busy = uploading || usingIdenticonSaving;
@@ -53,10 +47,16 @@ export default function AvatarPreviewModal({
       aria-modal="true"
       aria-label={title ? `${title} profile picture` : 'Profile picture'}
     >
-      <div className="modal-content avatar-preview-modal" onClick={(event) => event.stopPropagation()}>
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        aria-labelledby={title ? titleId : undefined}
+        className="modal-content avatar-preview-modal"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="avatar-preview-header">
           <div className="avatar-preview-meta">
-            {title && <h3 className="avatar-preview-title">{title}</h3>}
+            {title && <h3 id={titleId} className="avatar-preview-title">{title}</h3>}
             {subtitle && <p className="avatar-preview-subtitle">{subtitle}</p>}
           </div>
           <button

@@ -44,7 +44,7 @@
 }
 
 .themed-select-trigger.placeholder .themed-select-label {
-  color: rgba(255, 255, 255, 0.56);
+  color: var(--text-muted);
 }
 
 .themed-select-label {
@@ -97,7 +97,8 @@
   transition: background-color var(--transition), color var(--transition);
 }
 
-.themed-select-option:hover:not(:disabled) {
+.themed-select-option:hover:not(:disabled),
+.themed-select-option.highlighted:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);
 }

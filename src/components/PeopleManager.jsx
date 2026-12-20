@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import Avatar from './Avatar';
 import AvatarPreviewModal from './AvatarPreviewModal';
+import ConfirmDialog from './ConfirmDialog';
 import { formatSpaceOptionLabel } from '../utils/preferences';
 import ThemedSelect from './ThemedSelect';
 import './SettingsManager.css';
@@ -26,6 +27,7 @@ export default function PeopleManager() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [previewMember, setPreviewMember] = useState(null);
+  const [confirmRemoveUsername, setConfirmRemoveUsername] = useState('');
 
   const selectedSpaceItem = useMemo(
     () => spaces.find((space) => space.id === selectedSpace) || null,
@@ -165,6 +167,7 @@ export default function PeopleManager() {
             <input
               className="settings-tool-input"
               type="text"
+              aria-label="Member username"
               placeholder="Exact username"
               value={newUsername}
               onChange={(event) => {
@@ -248,7 +251,7 @@ export default function PeopleManager() {
                 <button
                   type="button"
                   className="settings-tool-link danger"
-                  onClick={() => handleRemove(member.member_username)}
+                  onClick={() => setConfirmRemoveUsername(member.member_username)}
                 >
                   Remove
                 </button>
@@ -272,6 +275,20 @@ export default function PeopleManager() {
               : previewMember.member_username
           }
           onClose={() => setPreviewMember(null)}
+        />
+      )}
+      {confirmRemoveUsername && (
+        <ConfirmDialog
+          title="Remove member?"
+          message={`Remove @${confirmRemoveUsername} from this shared space? They will immediately lose access.`}
+          confirmText="Remove member"
+          danger
+          onConfirm={() => {
+            const target = confirmRemoveUsername;
+            setConfirmRemoveUsername('');
+            handleRemove(target);
+          }}
+          onCancel={() => setConfirmRemoveUsername('')}
         />
       )}
     </div>

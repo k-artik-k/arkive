@@ -8,6 +8,7 @@
     "dev:cf": "wrangler pages dev dist",
     "build": "vite build",
     "lint": "eslint .",
+    "test": "vitest run",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler pages deploy dist",
     "db:migrate:local": "wrangler d1 execute arkive-db --local --file=migrations/0001_schema.sql",
@@ -39,6 +40,9 @@
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
     "@eslint/js": "^9.39.4",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
@@ -46,7 +50,9 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.4.0",
+    "jsdom": "^29.1.1",
     "vite": "^8.0.1",
+    "vitest": "^5.1.2",
     "wrangler": "^3.114.17"
   }
 }

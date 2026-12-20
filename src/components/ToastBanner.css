@@ -33,15 +33,31 @@
   color: #8ce9b0;
 }
 
+html[data-theme="warm-paper"] .toast-error {
+  color: #8f2217;
+  background: #fdf2f0;
+}
+
+html[data-theme="warm-paper"] .toast-success {
+  color: #166534;
+  background: #effaf3;
+}
+
 .toast-message {
   flex: 1;
   line-height: 1.4;
 }
 
 .toast-close {
-  font-size: 12px;
-  opacity: 0.7;
-  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  font-size: 13px;
+  opacity: 0.72;
+  padding: 2px 6px;
+  border-radius: 6px;
 }
 
 .toast-close:hover {

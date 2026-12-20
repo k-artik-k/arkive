@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getDaysInMonth, getFirstDayOfMonth, MONTH_ABBR, MONTHS } from '../utils/dateHelpers';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { CloseIcon } from './MetaGlyphs';
 import ThemedSelect from './ThemedSelect';
 import './ThemedDatePicker.css';
@@ -198,9 +199,6 @@ export default function ThemedDatePicker({
       }
       setOpen(false);
     }
-    function handleKey(e) {
-      if (e.key === 'Escape') setOpen(false);
-    }
     function handleReposition() {
       const el = triggerRef.current;
       if (!el || typeof window === 'undefined') return;
@@ -222,16 +220,22 @@ export default function ThemedDatePicker({
       setPos({ top, left, isSheet: false });
     }
     document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', handleReposition);
     window.addEventListener('scroll', handleReposition, true);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleKey);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
     };
   }, [open, mode]);
+
+  useFocusTrap(popoverRef, {
+    active: open,
+    onEscape: () => {
+      setOpen(false);
+      triggerRef.current?.focus();
+    },
+  });
 
   const yearOptions = useMemo(() => {
     const cy = now.getFullYear();
@@ -299,6 +303,73 @@ export default function ThemedDatePicker({
       }
       emitDateTime(cell.year, cell.month, cell.day, nextHour, nextMinute);
     }
+  }
+
+  function focusDayButton(dayNumber, defer = false) {
+    const run = () => {
+      const btn = popoverRef.current?.querySelector(`[data-picker-day="${dayNumber}"]:not(:disabled)`);
+      btn?.focus?.();
+    };
+    if (defer) {
+      window.requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  }
+
+  function handleDayGridKeyDown(e, currentDay) {
+    let delta = 0;
+    if (e.key === 'ArrowLeft') delta = -1;
+    else if (e.key === 'ArrowRight') delta = 1;
+    else if (e.key === 'ArrowUp') delta = -7;
+    else if (e.key === 'ArrowDown') delta = 7;
+    else if (e.key === 'Home') {
+      e.preventDefault();
+      for (let d = 1; d <= daysInViewMonth; d += 1) {
+        const disabledPast = disablePast && compareYMD({ year: viewYear, month: viewMonth, day: d }, todayObj) < 0;
+        if (!disabledPast) {
+          focusDayButton(d);
+          return;
+        }
+      }
+      return;
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      focusDayButton(daysInViewMonth);
+      return;
+    } else if (e.key === 'PageUp') {
+      e.preventDefault();
+      if (canGoPrevMonth()) {
+        stepMonth(-1);
+        focusDayButton(Math.min(currentDay, 28), true);
+      }
+      return;
+    } else if (e.key === 'PageDown') {
+      e.preventDefault();
+      stepMonth(1);
+      focusDayButton(Math.min(currentDay, 28), true);
+      return;
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+    const targetDay = currentDay + delta;
+    if (targetDay < 1) {
+      if (canGoPrevMonth()) {
+        stepMonth(-1);
+        focusDayButton(28, true);
+      }
+      return;
+    }
+    if (targetDay > daysInViewMonth) {
+      stepMonth(1);
+      focusDayButton(1, true);
+      return;
+    }
+    const targetCell = { year: viewYear, month: viewMonth, day: targetDay };
+    if (disablePast && compareYMD(targetCell, todayObj) < 0) return;
+    focusDayButton(targetDay);
   }
 
   function handleTimeChange(nextHour, nextMinute) {
@@ -503,9 +574,13 @@ export default function ThemedDatePicker({
                       <button
                         key={d}
                         type="button"
+                        data-picker-day={d}
                         disabled={isPast}
+                        aria-label={`${MONTHS[viewMonth]} ${d}, ${viewYear}`}
+                        aria-pressed={isSelected}
                         className={`themed-picker-day ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isPast ? 'disabled' : ''}`}
                         onClick={() => handleDayClick(d)}
+                        onKeyDown={(e) => handleDayGridKeyDown(e, d)}
                       >
                         {d}
                       </button>

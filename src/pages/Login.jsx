@@ -53,14 +53,18 @@ export default function Login() {
         <h1 className="auth-title">arKive</h1>
         <p className="auth-subtitle">Sign in to your account</p>
         <form className="auth-form" onSubmit={handleSubmit}>
+          <label htmlFor="login-email" className="sr-only">Email</label>
           <input
+            id="login-email"
             type="email"
             placeholder="Email"
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
+          <label htmlFor="login-password" className="sr-only">Password</label>
           <input
+            id="login-password"
             type="password"
             placeholder="Password"
             autoComplete="current-password"

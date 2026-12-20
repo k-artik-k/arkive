@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiDeletePost, apiEmptyTrash, apiGetTrashPosts, apiRestorePost } from '../api';
 import ConfirmDialog from '../components/ConfirmDialog';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 import { formatDate, getRelativeTime } from '../utils/dateHelpers';
 import { stripHTML } from '../utils/sanitize';
 import './Trash.css';
@@ -81,7 +82,7 @@ export default function Trash() {
       {error && <p className="trash-error">{error}</p>}
 
       {loading ? (
-        <p className="trash-empty">Loading Trash...</p>
+        <LoadingSkeleton variant="feed" count={3} label="Loading Trash" />
       ) : posts.length === 0 ? (
         <div className="trash-empty-card">
           <p>Trash is empty.</p>

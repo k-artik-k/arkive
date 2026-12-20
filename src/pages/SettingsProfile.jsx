@@ -9,9 +9,15 @@ import {
   importData,
   resolveExportRange,
 } from '../utils/exportImport';
-import { DEFAULT_PREFERENCES, mergePreferences } from '../utils/preferences';
+import {
+  ACCENT_PRESETS,
+  DEFAULT_PREFERENCES,
+  mergePreferences,
+  THEME_OPTIONS,
+} from '../utils/preferences';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import SettingsShell from '../components/SettingsShell';
 import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
@@ -35,6 +41,8 @@ export default function SettingsProfile() {
   } = useAuth();
 
   const [username, setUsername] = useState('');
+  const [activeTab, setActiveTab] = useState('profile'); // 'profile' | 'security' | 'data'
+  const [confirmRegenerateRecovery, setConfirmRegenerateRecovery] = useState(false);
   const [usernameState, setUsernameState] = useState({ error: '', success: '', saving: false });
   const [avatarState, setAvatarState] = useState({ error: '', success: '', saving: false });
   const [showAvatarPreview, setShowAvatarPreview] = useState(false);
@@ -520,8 +528,44 @@ export default function SettingsProfile() {
     (_, i) => String(now.getFullYear() + 2 - i)
   );
 
+  const profileTabs = [
+    { id: 'profile', label: 'Profile & Appearance' },
+    { id: 'security', label: 'Security & Recovery' },
+    { id: 'data', label: 'Reminders & Data' },
+  ];
+
+  function handleTabKeyDown(e, index) {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setActiveTab(profileTabs[(index + 1) % profileTabs.length].id);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setActiveTab(profileTabs[(index - 1 + profileTabs.length) % profileTabs.length].id);
+    }
+  }
+
   return (
     <SettingsShell title="Profile">
+      <div className="settings-tabs" role="tablist" aria-label="Profile settings sections">
+        {profileTabs.map((tab, index) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`profile-tab-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            className={`settings-tab ${activeTab === tab.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, index)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'profile' && (
+      <>
       <section className="settings-card">
         <h2 className="settings-card-title">Profile Picture</h2>
         <div className="settings-avatar-row">
@@ -549,6 +593,7 @@ export default function SettingsProfile() {
                 type="file"
                 accept={AVATAR_ACCEPT}
                 className="sr-only"
+                aria-label="Upload profile picture"
                 onChange={handlePhotoInputChange}
               />
               <button
@@ -586,14 +631,18 @@ export default function SettingsProfile() {
       <section className="settings-card">
         <h2 className="settings-card-title">Account</h2>
         <div className="settings-form-grid">
-          <div className="settings-field">
+          <label className="settings-field" htmlFor="profile-username">
             <span className="settings-label">Username</span>
-            <input value={username} onChange={(event) => setUsername(event.target.value)} />
-          </div>
-          <div className="settings-field">
+            <input
+              id="profile-username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+            />
+          </label>
+          <label className="settings-field" htmlFor="profile-email">
             <span className="settings-label">Email</span>
-            <input value={user?.email || ''} disabled />
-          </div>
+            <input id="profile-email" value={user?.email || ''} disabled />
+          </label>
         </div>
         {usernameState.error && <p className="settings-note error">{usernameState.error}</p>}
         {usernameState.success && <p className="settings-note success">{usernameState.success}</p>}
@@ -605,21 +654,92 @@ export default function SettingsProfile() {
       </section>
 
       <section className="settings-card">
-        <h2 className="settings-card-title">Appearance &amp; Reading</h2>
-        <div className="settings-form-grid">
-          <div className="settings-field">
-            <span className="settings-label">Theme</span>
-            <ThemedSelect
-              value={prefs.theme}
-              disabled={appearanceState.saving}
-              ariaLabel="Theme"
-              onChange={(nextVal) => handlePreferencePatch({ theme: nextVal }, setAppearanceState, 'Theme updated.')}
-              options={[
-                { value: 'slate', label: 'Slate Dark (Default)' },
-                { value: 'oled', label: 'Pitch Black (OLED)' },
-              ]}
-            />
+        <h2 className="settings-card-title">Appearance, Theme &amp; Accent</h2>
+        <p className="settings-note" style={{ marginTop: 0, marginBottom: 14 }}>
+          Synced across all your signed-in browsers and devices.
+        </p>
+
+        <div className="settings-field" style={{ marginBottom: 16 }}>
+          <span className="settings-label">Color theme</span>
+          <div className="settings-theme-grid" role="radiogroup" aria-label="Color theme">
+            {THEME_OPTIONS.map((themeOpt) => {
+              const selected = prefs.theme === themeOpt.id;
+              return (
+                <button
+                  key={themeOpt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={appearanceState.saving}
+                  className={`settings-theme-card ${selected ? 'active' : ''}`}
+                  onClick={() => handlePreferencePatch({ theme: themeOpt.id }, setAppearanceState, `${themeOpt.label} theme applied.`)}
+                >
+                  <span className="settings-theme-swatches" aria-hidden="true">
+                    {themeOpt.swatches.map((hex) => (
+                      <span
+                        key={hex}
+                        className="settings-theme-swatch-chip"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </span>
+                  <span className="settings-theme-name">{themeOpt.label}</span>
+                  <span className="settings-theme-desc">{themeOpt.description}</span>
+                </button>
+              );
+            })}
           </div>
+        </div>
+
+        <div className="settings-accent-block">
+          <span className="settings-label">Accent color</span>
+          <div className="settings-accent-row" role="group" aria-label="Accent color">
+            {ACCENT_PRESETS.map((preset) => {
+              const selected = (prefs.accentColor || '').toLowerCase() === preset.value;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  className={`settings-accent-swatch ${selected ? 'active' : ''}`}
+                  style={{ backgroundColor: preset.value }}
+                  aria-label={`${preset.label} accent color`}
+                  aria-pressed={selected}
+                  disabled={appearanceState.saving}
+                  title={preset.label}
+                  onClick={() => handlePreferencePatch({ accentColor: preset.value }, setAppearanceState, `${preset.label} accent applied.`)}
+                >
+                  {selected && (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+            <label className="settings-accent-custom">
+              <input
+                type="color"
+                aria-label="Custom accent color"
+                value={prefs.accentColor || DEFAULT_PREFERENCES.accentColor}
+                disabled={appearanceState.saving}
+                onChange={(e) => handlePreferencePatch({ accentColor: e.target.value }, setAppearanceState, 'Custom accent applied.')}
+              />
+              <span>Custom</span>
+            </label>
+            {prefs.accentColor !== DEFAULT_PREFERENCES.accentColor && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={appearanceState.saving}
+                onClick={() => handlePreferencePatch({ accentColor: DEFAULT_PREFERENCES.accentColor }, setAppearanceState, 'Reset to default Terracotta accent.')}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="settings-form-grid">
           <div className="settings-field">
             <span className="settings-label">Reading font</span>
             <ThemedSelect
@@ -651,7 +771,10 @@ export default function SettingsProfile() {
         {appearanceState.error && <p className="settings-note error">{appearanceState.error}</p>}
         {appearanceState.success && <p className="settings-note success">{appearanceState.success}</p>}
       </section>
+      </>
+      )}
 
+      {activeTab === 'data' && (
       <section className="settings-card">
         <h2 className="settings-card-title">Daily Writing Reminder</h2>
         <p className="settings-note" style={{ marginTop: 0, marginBottom: 12 }}>
@@ -729,7 +852,10 @@ export default function SettingsProfile() {
           </button>
         </div>
       </section>
+      )}
 
+      {activeTab === 'security' && (
+      <>
       <section className="settings-card">
         <h2 className="settings-card-title">App Lock PIN &amp; Sessions</h2>
         <div className="settings-badge-row">
@@ -871,24 +997,35 @@ export default function SettingsProfile() {
         <h2 className="settings-card-title">Password</h2>
         <div className="settings-form-grid">
           {profile?.has_password && (
-            <div className="settings-field">
+            <label className="settings-field" htmlFor="profile-current-password">
               <span className="settings-label">Current Password</span>
               <input
+                id="profile-current-password"
                 type="password"
                 value={currentPassword}
                 onChange={(event) => setCurrentPassword(event.target.value)}
                 placeholder="Required to update password"
               />
-            </div>
+            </label>
           )}
-          <div className="settings-field">
+          <label className="settings-field" htmlFor="profile-new-password">
             <span className="settings-label">New Password</span>
-            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
-          </div>
-          <div className="settings-field">
+            <input
+              id="profile-new-password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+          <label className="settings-field" htmlFor="profile-confirm-password">
             <span className="settings-label">Confirm Password</span>
-            <input type="password" value={passwordConfirm} onChange={(event) => setPasswordConfirm(event.target.value)} />
-          </div>
+            <input
+              id="profile-confirm-password"
+              type="password"
+              value={passwordConfirm}
+              onChange={(event) => setPasswordConfirm(event.target.value)}
+            />
+          </label>
         </div>
         {passwordState.error && <p className="settings-note error">{passwordState.error}</p>}
         {passwordState.success && <p className="settings-note success">{passwordState.success}</p>}
@@ -923,7 +1060,13 @@ export default function SettingsProfile() {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={handleGenerateRecoveryCode}
+            onClick={() => {
+              if (profile?.has_recovery_code) {
+                setConfirmRegenerateRecovery(true);
+              } else {
+                handleGenerateRecoveryCode();
+              }
+            }}
             disabled={recoveryState.saving}
           >
             {recoveryState.saving
@@ -934,7 +1077,11 @@ export default function SettingsProfile() {
           </button>
         </div>
       </section>
+      </>
+      )}
 
+      {activeTab === 'data' && (
+      <>
       <section className="settings-card">
         <h2 className="settings-card-title">Data &amp; Backups</h2>
 
@@ -1070,14 +1217,15 @@ export default function SettingsProfile() {
             </div>
           ) : (
             <div className="settings-danger-confirm">
-              <div className="settings-field">
+              <label className="settings-field" htmlFor="profile-delete-confirm">
                 <span className="settings-label">Type your username to confirm</span>
                 <input
+                  id="profile-delete-confirm"
                   value={deleteInput}
                   onChange={(event) => setDeleteInput(event.target.value)}
                   placeholder={currentUsername}
                 />
-              </div>
+              </label>
 
               {deleteState.error && <p className="settings-note error">{deleteState.error}</p>}
 
@@ -1104,6 +1252,21 @@ export default function SettingsProfile() {
           )}
         </div>
       </section>
+      </>
+      )}
+      {confirmRegenerateRecovery && (
+        <ConfirmDialog
+          title="Regenerate recovery code?"
+          message="Your existing backup recovery code will stop working immediately once a new code is created."
+          confirmText="Regenerate code"
+          danger
+          onConfirm={() => {
+            setConfirmRegenerateRecovery(false);
+            handleGenerateRecoveryCode();
+          }}
+          onCancel={() => setConfirmRegenerateRecovery(false)}
+        />
+      )}
       {showAvatarPreview && (
         <AvatarPreviewModal
           avatarUrl={profile?.avatar_url}

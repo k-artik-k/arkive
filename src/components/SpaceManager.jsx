@@ -13,6 +13,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import { hasEmojiChars } from '../utils/preferences';
 import { SpaceIcon } from './MetaGlyphs';
+import ConfirmDialog from './ConfirmDialog';
 import SpaceIconPicker from './SpaceIconPicker';
 import SettingsItemMenu from './SettingsItemMenu';
 import ThemedSelect from './ThemedSelect';
@@ -23,6 +24,7 @@ const DEFAULT_SPACE_ICON = '';
 export default function SpaceManager() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [confirmDeleteSpace, setConfirmDeleteSpace] = useState(null);
   const [spaces, setSpaces] = useState([]);
   const [sharedSpaces, setSharedSpaces] = useState([]);
   const [tags, setTags] = useState([]);
@@ -245,7 +247,7 @@ export default function SpaceManager() {
                   { label: 'Copy link', onSelect: () => copyShareLink(space) },
                   { label: 'Regenerate link', onSelect: () => handleRegenerateLink(space.id) },
                   { label: 'Edit', onSelect: () => startEdit(space) },
-                  { label: 'Delete', danger: true, onSelect: () => handleDelete(space.id) },
+                  { label: 'Delete', danger: true, onSelect: () => setConfirmDeleteSpace(space) },
                 ]}
               />
             </div>
@@ -274,6 +276,21 @@ export default function SpaceManager() {
             </div>
           ))}
         </div>
+      )}
+
+      {confirmDeleteSpace && (
+        <ConfirmDialog
+          title="Delete space?"
+          message={`Delete "${confirmDeleteSpace.name}"? Entries inside it will remain private in your feed unless moved or deleted separately.`}
+          confirmText="Delete space"
+          danger
+          onConfirm={() => {
+            const targetId = confirmDeleteSpace.id;
+            setConfirmDeleteSpace(null);
+            handleDelete(targetId);
+          }}
+          onCancel={() => setConfirmDeleteSpace(null)}
+        />
       )}
     </div>
   );

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/logoooo1.png" alt="arKive" width="64" />
+<img src="public/favicon.svg" alt="arKive" width="64" />
 
 # arKive
 
@@ -43,10 +43,10 @@ Replace messy notes, scattered tabs, and noisy social writing apps with a space 
 - Your session is stored in a secure `HttpOnly` cookie so no tokens are exposed in the browser.
 
 ### 2. Write & format entries
-- Click **Create** (or press `Ctrl + K` / `Cmd + K`) to open the rich-text editor.
-- Format with **Bold**, *Italic*, ~~Strikethrough~~, Underline, **H1–H3**, bullet lists, blockquotes, and inline image uploads.
+- Click **Create** (or press `Ctrl + K` / `Cmd + K`) to open the rich-text editor, or log a fast one-liner from Home's **Quick thought** bar (automatically organized into your **Quick Thoughts** space).
+- Format with **Bold**, *Italic*, ~~Strikethrough~~, Underline, **H1–H3**, bullet lists, checklists, blockquotes, voice memos, `[[Title]]` entry links, and inline image uploads.
 - Save unfinished thoughts as a **Draft** or publish right away as a **Post**.
-- Filter your feed anytime between **All** and **Drafts** at the top of Home.
+- Customize appearance anytime in **Profile -> Profile & Appearance** across 4 themes (**Slate Dark**, **Pitch Black OLED**, **Warm Paper**, **Espresso Dusk**) and custom `#hex` accent colors.
 
 ### 3. Lock sensitive posts
 - Click **Lock** while creating or editing any post to encrypt its body right inside your browser (PBKDF2 + AES-GCM) with a passphrase you choose.
@@ -71,7 +71,8 @@ Replace messy notes, scattered tabs, and noisy social writing apps with a space 
 - Hover over any highlighted date to see the entry **title(s)**, and click to jump straight in (if you have multiple entries on the same day, a picker lets you choose which one to open).
 
 ### 7. Search, Shortcuts & Backups
-- **Search** matches titles and unlocked entry text in real time.
+- **Search & Power Operators:** Matches titles, subtitles, unlocked entries, tags, moods, and dates (`2026-12-16`, `December`) with boolean operators (`&&`, `||`, `!`) and `/regex/` queries.
+- **Vanish Mode & Trash:** Timed vanish entries prompt to **Move to Trash** when expired — entries stay recoverable in Trash for 30 days.
 - **Keyboard shortcuts:**
   - `Ctrl + K` / `Cmd + K` — New post
   - `/` — Focus search

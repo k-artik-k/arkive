@@ -41,9 +41,13 @@
 
 .pinned-post-card:hover,
 .pinned-post-create:hover {
-  border-color: rgba(255, 255, 255, 0.24);
+  border-color: var(--border-strong);
   background: var(--bg-elevated);
-  transform: translateY(-1px);
+}
+
+.pinned-post-card:active,
+.pinned-post-create:active {
+  transform: scale(0.992);
 }
 
 .pinned-post-card-top {

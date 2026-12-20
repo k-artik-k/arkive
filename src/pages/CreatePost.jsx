@@ -18,6 +18,7 @@ import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
 import { lockPostBody } from '../utils/postCrypto';
 import { formatSpaceOptionLabel, MOOD_OPTIONS } from '../utils/preferences';
+import { invalidateFeedCache } from '../utils/scrollAndCache';
 import { BUILTIN_TEMPLATES } from '../utils/postTemplates';
 import { resolveVanishAt, VANISH_PRESETS } from '../utils/vanishHelpers';
 import './CreatePost.css';
@@ -308,6 +309,7 @@ export default function CreatePost() {
       });
 
       discardLocalDraft();
+      invalidateFeedCache();
       window.dispatchEvent(new Event('arkive:post-created'));
       navigate(selectedSpaceId ? `/space/${selectedSpaceId}` : '/');
     } catch (error) {

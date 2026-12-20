@@ -56,7 +56,7 @@
   padding: 11px 14px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: linear-gradient(135deg, rgba(185, 77, 63, 0.08) 0%, rgba(255, 255, 255, 0.02) 60%);
+  background: linear-gradient(135deg, var(--accent-dim) 0%, var(--surface-subtle) 60%);
 }
 
 .home-momentum-left {
@@ -171,7 +171,11 @@
 .home-prompt-next:hover {
   border-color: var(--accent);
   color: var(--text);
-  transform: rotate(35deg);
+  background: var(--surface-subtle-hover);
+}
+
+.home-prompt-next:active {
+  transform: scale(0.95);
 }
 
 /* Quick Thought Social Bar */
@@ -337,14 +341,29 @@
   font-size: 13px;
 }
 
+html[data-theme="warm-paper"] .home-search-error {
+  color: #8f2217;
+}
+
 @media (max-width: 768px) {
   .home-page {
-    padding: 8px 16px 32px;
+    padding: 8px 14px 36px;
   }
 
   .home-empty {
     margin-top: 36px;
     padding: 36px 20px;
+  }
+}
+
+@media (max-width: 480px) {
+  .home-page {
+    padding: 8px 12px 36px;
+  }
+
+  .home-momentum-strip {
+    padding: 10px 12px;
+    gap: 8px;
   }
 }
 

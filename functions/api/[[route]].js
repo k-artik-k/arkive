@@ -2615,8 +2615,27 @@ app.post('/posts', requireAuth, async (c) => {
     unlockAt = parsedUnlock.value;
   }
 
-  const spaceId = body.space_id || null;
-  if (spaceId) {
+  let spaceId = body.space_id || null;
+  if (!spaceId && body.quick_thought === true) {
+    const existingQuickSpace = await db
+      .prepare("SELECT id FROM spaces WHERE user_id = ? AND LOWER(TRIM(name)) = 'quick thoughts' LIMIT 1")
+      .bind(userId)
+      .first();
+    if (existingQuickSpace?.id) {
+      spaceId = existingQuickSpace.id;
+    } else {
+      const qtId = crypto.randomUUID();
+      const qtShare = crypto.randomUUID();
+      const qtCreated = nowIso();
+      await db
+        .prepare(
+          'INSERT INTO spaces (id, user_id, name, icon, tag_id, show_in_menu, share_link, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+        .bind(qtId, userId, 'Quick Thoughts', 'icon:feather', null, 1, qtShare, qtCreated)
+        .run();
+      spaceId = qtId;
+    }
+  } else if (spaceId) {
     const targetSpace = await db
       .prepare('SELECT id, user_id FROM spaces WHERE id = ?')
       .bind(spaceId)
@@ -3552,6 +3571,63 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
   }
 
   return c.json({ posts, pinnedPosts, hasMore, totalCount, unreadCount, lastReadAt, myRole: access.role });
+});
+
+app.get('/spaces/:id/gallery', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const spaceId = c.req.param('id');
+  const page = Math.max(0, parseInt(c.req.query('page') || '0', 10) || 0);
+  const limit = 20;
+  const offset = page * limit;
+  const db = c.env.DB;
+
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(spaceId).first();
+  const access = await getSpaceAccess(db, space, userId);
+  if (!access.allowed) {
+    return c.json({ error: 'Space not available' }, 404);
+  }
+
+  const now = nowIso();
+  const { results } = await db
+    .prepare(
+      `SELECT id, title, body, date_tag, created_at
+       FROM posts
+       WHERE deleted_at IS NULL
+         AND space_id = ?
+         AND (is_draft = 0 OR user_id = ?)
+         AND (passphrase_hash IS NULL OR passphrase_hash = '')
+         AND (unlock_at IS NULL OR unlock_at <= ?)
+         AND instr(LOWER(body), '<img') > 0
+       ORDER BY is_pinned DESC, created_at DESC
+       LIMIT ? OFFSET ?`
+    )
+    .bind(spaceId, userId, now, limit + 1, offset)
+    .all();
+
+  const rows = results || [];
+  const hasMore = rows.length > limit;
+  const slice = hasMore ? rows.slice(0, limit) : rows;
+  const photos = [];
+  const seen = new Set();
+  const imgRe = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
+
+  for (const row of slice) {
+    let match;
+    imgRe.lastIndex = 0;
+    while ((match = imgRe.exec(row.body || '')) !== null) {
+      const src = match[1];
+      if (!src || seen.has(`${row.id}:${src}`)) continue;
+      seen.add(`${row.id}:${src}`);
+      photos.push({
+        src,
+        postId: row.id,
+        title: row.title || 'Untitled',
+        date: row.date_tag || (row.created_at || '').slice(0, 10),
+      });
+    }
+  }
+
+  return c.json({ photos, page, hasMore });
 });
 
 app.get('/spaces/:id/calendar', requireAuth, async (c) => {

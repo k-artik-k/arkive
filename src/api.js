@@ -10,6 +10,14 @@ import {
 } from './utils/nativeMobile';
 
 async function request(path, options = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const offlineErr = new Error('You appear to be offline. Check your connection and try again.');
+    offlineErr.code = 'OFFLINE';
+    offlineErr.isNetworkError = true;
+    offlineErr.isOffline = true;
+    throw offlineErr;
+  }
+
   const headers = { ...(options.headers || {}) };
   const timeoutMs = Number(options.timeoutMs) || 25000;
 
@@ -402,6 +410,13 @@ export async function apiGetSpaceCalendar(
   if (includeAll) params.set('includeAll', '1');
   if (mood) params.set('mood', mood);
   return request(`/spaces/${encodeURIComponent(spaceId)}/calendar?${params.toString()}`);
+}
+
+export async function apiGetSpaceGallery(spaceId, { page = 0 } = {}) {
+  const params = new URLSearchParams();
+  if (page) params.set('page', String(page));
+  const qs = params.toString();
+  return request(`/spaces/${encodeURIComponent(spaceId)}/gallery${qs ? `?${qs}` : ''}`);
 }
 
 export async function apiMarkSpaceRead(spaceId) {

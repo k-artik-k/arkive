@@ -79,9 +79,11 @@ npx wrangler d1 execute arkive-db --remote --file=migrations/0006_features_v2.sq
 npx wrangler d1 execute arkive-db --remote --file=migrations/0007_space_settings.sql
 ```
 
-Build and deploy to Cloudflare Pages:
+Build, test, lint, and deploy to Cloudflare Pages:
 
 ```powershell
+npm run lint
+npm test
 npm run deploy
 ```
 

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { apiCreateTag, apiGetSpaces, apiGetTags, apiUpdatePost } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatSpaceOptionLabel } from '../utils/preferences';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import TagPill from './TagPill';
 import ThemedSelect from './ThemedSelect';
 import './PostOrganizerDialog.css';
@@ -11,6 +12,9 @@ const DEFAULT_TEXT_COLOR = '#ffffff';
 
 export default function PostOrganizerDialog({ post, tags = [], onClose, onSaved }) {
   const { user } = useAuth();
+  const modalRef = useRef(null);
+  const titleId = useId();
+  useFocusTrap(modalRef, { active: true, onEscape: onClose });
   const [spaces, setSpaces] = useState([]);
   const [allTags, setAllTags] = useState([]);
   const [selectedSpaceId, setSelectedSpaceId] = useState(post.space_id || '');
@@ -43,17 +47,6 @@ export default function PostOrganizerDialog({ post, tags = [], onClose, onSaved 
 
     fetchOptions();
   }, [user]);
-
-  useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        onClose?.();
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   function toggleTag(tagId) {
     setSelectedTagIds((prev) => (
@@ -108,10 +101,18 @@ export default function PostOrganizerDialog({ post, tags = [], onClose, onSaved 
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content post-organizer-dialog" onClick={(event) => event.stopPropagation()}>
+      <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="modal-content post-organizer-dialog"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="post-organizer-header">
           <p className="post-organizer-kicker">Post Tools</p>
-          <h3 className="post-organizer-title">Organize post</h3>
+          <h3 id={titleId} className="post-organizer-title">Organize post</h3>
           <p className="post-organizer-subtitle">{post.title || 'Untitled'}</p>
         </div>
 
@@ -172,6 +173,7 @@ export default function PostOrganizerDialog({ post, tags = [], onClose, onSaved 
             <div className="post-organizer-create-row">
               <input
                 type="text"
+                aria-label="New tag name"
                 value={newTagName}
                 placeholder="Create a quick tag"
                 maxLength={20}

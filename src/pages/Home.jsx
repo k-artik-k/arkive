@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigationType } from 'react-router-dom';
 import {
   apiBulkPosts,
   apiCreatePost,
@@ -15,6 +15,7 @@ import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 import { ClockArchiveIcon, MoodIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import ThemedSelect from '../components/ThemedSelect';
@@ -22,6 +23,13 @@ import { formatLocalDateTag } from '../utils/dateHelpers';
 import { formatSpaceOptionLabel, getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize';
+import {
+  getFeedCache,
+  invalidateFeedCache,
+  removePostFromFeedCache,
+  setFeedCache,
+  updatePostInFeedCache,
+} from '../utils/scrollAndCache';
 import { notifyError, notifyToast } from '../utils/toast';
 import './Home.css';
 
@@ -52,6 +60,9 @@ function getLast7LocalDays() {
 
 export default function Home({ searchQuery = '', initialTagId = '' }) {
   const { user } = useAuth();
+  const navigationType = useNavigationType();
+  const restorePopRef = useRef(navigationType === 'POP');
+  const savedUiState = restorePopRef.current ? getFeedCache('home:ui') : null;
   const [posts, setPosts] = useState([]);
   const [pinnedPosts, setPinnedPosts] = useState([]);
   const [onThisDayPosts, setOnThisDayPosts] = useState([]);
@@ -63,10 +74,10 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const [errorInfo, setErrorInfo] = useState(null);
   const [searchSyntaxError, setSearchSyntaxError] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
-  const [draftsOnly, setDraftsOnly] = useState(false);
-  const [scope, setScope] = useState('mine'); // 'mine' | 'all'
-  const [selectedMood, setSelectedMood] = useState('');
-  const [selectedTag, setSelectedTag] = useState(null);
+  const [draftsOnly, setDraftsOnly] = useState(() => Boolean(savedUiState?.draftsOnly));
+  const [scope, setScope] = useState(() => savedUiState?.scope || 'mine'); // 'mine' | 'all'
+  const [selectedMood, setSelectedMood] = useState(() => savedUiState?.selectedMood || '');
+  const [selectedTag, setSelectedTag] = useState(() => savedUiState?.selectedTag || null);
 
   // Quick thought bar & momentum
   const [quickText, setQuickText] = useState('');
@@ -145,7 +156,9 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   // Sync URL ?tag=... parameter to selectedTag chip
   useEffect(() => {
     if (!initialTagId) {
-      setSelectedTag(null);
+      if (!restorePopRef.current) {
+        setSelectedTag(null);
+      }
       return;
     }
     const found = allTags.find((t) => t.id === initialTagId);
@@ -154,10 +167,35 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     }
   }, [initialTagId, allTags]);
 
-  const loadInitial = useCallback(async () => {
+  useEffect(() => {
+    setFeedCache('home:ui', { draftsOnly, scope, selectedMood, selectedTag });
+  }, [draftsOnly, scope, selectedMood, selectedTag]);
+
+  const loadInitial = useCallback(async (forceRefresh = false) => {
     if (!user) return;
+    const isForced = forceRefresh === true;
     const excludePinned = !isFiltering;
     const key = `${user.id}:${debouncedSearch}:${activeTagId}:${draftsOnly}:${selectedMood}:${scope}:${excludePinned}`;
+
+    if (!isForced && restorePopRef.current) {
+      restorePopRef.current = false;
+      const cached = getFeedCache(`home:${key}`);
+      if (cached) {
+        queryKeyRef.current = key;
+        pageRef.current = cached.page ?? 0;
+        hasMoreRef.current = Boolean(cached.hasMore);
+        loadingMoreRef.current = false;
+        setPosts(cached.posts || []);
+        setPinnedPosts(cached.pinnedPosts || []);
+        setHasMore(Boolean(cached.hasMore));
+        setErrorInfo(null);
+        setSearchSyntaxError('');
+        setLoading(false);
+        return;
+      }
+    }
+    restorePopRef.current = false;
+
     queryKeyRef.current = key;
     pageRef.current = 0;
     hasMoreRef.current = false;
@@ -222,8 +260,19 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   }, [loadInitial]);
 
   useEffect(() => {
+    if (loading || !user || !queryKeyRef.current) return;
+    setFeedCache(`home:${queryKeyRef.current}`, {
+      posts,
+      pinnedPosts,
+      page: pageRef.current,
+      hasMore,
+    });
+  }, [loading, user, posts, pinnedPosts, hasMore]);
+
+  useEffect(() => {
     function handleRefresh() {
-      loadInitial();
+      invalidateFeedCache('home:');
+      loadInitial(true);
       loadMomentum();
     }
     window.addEventListener('arkive:posts-refresh', handleRefresh);
@@ -296,6 +345,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   function handlePostDeleted(postId) {
     setPosts((prev) => prev.filter((post) => post.id !== postId));
     setPinnedPosts((prev) => prev.filter((post) => post.id !== postId));
+    removePostFromFeedCache(postId);
     loadMomentum();
   }
 
@@ -304,6 +354,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       ...updatedPost,
       post_tags: updatedTags.map((tag) => ({ tag_id: tag.id, tags: tag })),
     };
+    updatePostInFeedCache(nextPost);
 
     if (!isFiltering && updatedPost.is_pinned) {
       setPosts((prev) => prev.filter((post) => post.id !== updatedPost.id));
@@ -342,12 +393,15 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         is_draft: false,
         date_tag: formatLocalDateTag(new Date()),
         mood: quickMood || null,
+        quick_thought: true,
       });
       if (created) {
         setPosts((prev) => [created, ...prev]);
         setQuickText('');
         setQuickMood('');
-        notifyToast('Logged for today.', 'success');
+        invalidateFeedCache('space:');
+        notifyToast('Saved to Quick Thoughts.', 'success');
+        window.dispatchEvent(new Event('arkive:sidebar-refresh'));
         window.dispatchEvent(new Event('arkive:post-created'));
         loadMomentum();
       }
@@ -376,7 +430,8 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       setSelectedIds(new Set());
       setSelectMode(false);
       setConfirmBulkTrash(false);
-      await loadInitial();
+      invalidateFeedCache();
+      await loadInitial(true);
     } catch (err) {
       notifyError(err);
     } finally {
@@ -731,7 +786,8 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
           </div>
         ))}
         <div ref={loadingRef} className="home-pagination">
-          {(loading || loadingMore) && <div className="home-loading">Loading...</div>}
+          {loading && <LoadingSkeleton variant="feed" count={3} label="Loading entries" />}
+          {!loading && loadingMore && <LoadingSkeleton variant="feed" count={1} label="Loading more entries" />}
           {!loading && !loadingMore && hasMore && (
             <button type="button" className="btn btn-ghost" onClick={loadMorePosts}>
               Load more

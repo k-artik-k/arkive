@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 import { SpaceIcon } from '../components/MetaGlyphs';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchOwnedSpacePerson } from '../utils/peopleDirectory';
@@ -52,7 +53,7 @@ export default function PersonProfile() {
     return (
       <div className="person-profile-page">
         <div className="person-profile-card">
-          <p className="person-profile-loading">Loading...</p>
+          <LoadingSkeleton variant="profile" label="Loading profile" />
         </div>
       </div>
     );

@@ -114,10 +114,22 @@ export default function PostCard({
     navigate(`/post/${currentPost.id}`);
   }
 
+  function handleCardKeyDown(e) {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleCardClick();
+    }
+  }
+
   return (
     <>
       <div
         className={`post-card ${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''}`}
+        role="button"
+        tabIndex={0}
+        aria-label={currentPost.title ? `Open entry: ${currentPost.title}` : 'Open entry'}
+        onKeyDown={handleCardKeyDown}
         onClick={handleCardClick}
       >
         <div className="post-card-header-row">
