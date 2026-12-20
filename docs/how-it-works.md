@@ -8,7 +8,7 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 
 | Layer | Technology | Responsibility |
 |---|---|---|
-| Frontend SPA & Mobile | React 19 + Vite + React Router + TipTap v3 + Capacitor 9 Android | Code-split pages, checklists/audio/wiki-link editor, DOMPurify sanitization, client-side Web Crypto encryption, multi-theme (`slate`, `oled`, `warm-paper`, `sepia`) & custom hex accent tokens, accessible dialogs/pickers, Back-navigation scroll/feed preservation, native Android shell with biometric unlock & live cloud sync |
+| Frontend SPA & Mobile | React 19 + Vite + React Router + TipTap v3 + Capacitor 9 Android | Code-split pages, checklists/audio/wiki-link editor, DOMPurify sanitization, client-side Web Crypto encryption, multi-theme (`slate`, `oled`, `warm-paper`, `sepia`) & custom hex accent tokens, accessible dialogs/pickers, Back-navigation scroll/feed preservation, native Android shell with biometric unlock, `ArkiveWidgetBridge` Android home widgets & live cloud sync |
 | API / Backend | Cloudflare Pages Functions + Hono (`/api/*`) | JWT session auth (`HttpOnly` cookie on web + `Authorization: Bearer` on mobile) + `token_version`, Capacitor CORS allowlist, Google OAuth PKCE (+ `arkive://auth-callback` deep links), D1 SQL queries, HTTP Range media streaming, reactions/comments, trash, export/import |
 | Database | Cloudflare D1 (SQLite) | `users`, `profiles`, `posts`, `spaces`, `tags`, `space_members`, `space_reads`, `post_reactions`, `post_comments`, `post_templates`, `activity_logs`, `media`, `media_chunks`, `auth_rate_limits` |
 | Media Storage | D1 (`media` / `media_chunks`) + optional R2 (`IMAGES`) | Stores uploaded post images, voice memos (`audio/*`), and custom profile photos |

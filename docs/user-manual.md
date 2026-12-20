@@ -86,7 +86,7 @@ Under **Profile -> Daily Writing Reminder**:
 
 ### App Lock PIN, Fingerprint / Biometrics & Security Log
 - Under **Profile -> App Lock PIN & Sessions**, set a **4–12 character App PIN** and choose an inactivity auto-lock timer (`Manual`, `1`, `5`, `15`, or `30` minutes).
-- **Fingerprint / Biometric Unlock (Android APK):** On mobile devices with fingerprint, face unlock, or a screen lock configured, enable **Unlock with Fingerprint / Device Biometrics** under **Profile -> App Lock PIN & Sessions**. It can work alongside your App PIN or on its own to guard the app on launch, after inactivity, or whenever **Lock now** is tapped.
+- **Fingerprint / Biometric Unlock & Minimal Home Widgets (Android APK):** On mobile devices with fingerprint, face unlock, or a screen lock configured, enable **Unlock with Fingerprint / Device Biometrics** under **Profile -> Security & Recovery**. arKive also includes two lightweight native Android Home Screen widgets (**arKive Quick Note** `4x1` and **arKive Journal** `4x2`) that sync your streak, prompt/reminder, and theme (`Slate`, `Pitch Black`, `Warm Paper`, `Espresso Dusk`) with accent color, jump straight into quick capture or Calendar via `arkive://open`, and automatically hide entry titles whenever App Lock PIN or Biometric Lock is active.
 - Opening a fresh launch/tab, idling past the timer, or clicking **Lock app** in the profile menu hides all diary content behind the lock screen until unlocked via PIN or biometrics.
 - Open **View security log** to review recent sign-ins, password/PIN updates, post recoveries, invite link resets, and exports.
 

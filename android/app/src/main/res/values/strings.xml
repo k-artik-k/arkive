@@ -4,4 +4,8 @@
     <string name="title_activity_main">arKive</string>
     <string name="package_name">app.arkive.diary</string>
     <string name="custom_url_scheme">app.arkive.diary</string>
+    <string name="widget_quick_capture_name">arKive Quick Note</string>
+    <string name="widget_quick_capture_desc">Minimal bar showing today\'s streak and one-tap quick capture</string>
+    <string name="widget_daily_journal_name">arKive Journal</string>
+    <string name="widget_daily_journal_desc">Today\'s reflection prompt, writing status, and quick shortcuts</string>
 </resources>

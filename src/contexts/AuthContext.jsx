@@ -27,6 +27,7 @@ import {
   setNativeToken,
 } from '../utils/nativeMobile';
 import { applyPreferencesToDocument, clearDocumentPreferences } from '../utils/preferences';
+import { clearNativeWidgets, syncWidgetFromApp } from '../utils/widgetSync';
 
 const AuthContext = createContext({});
 
@@ -114,7 +115,10 @@ export function AuthProvider({ children }) {
     } else {
       clearDocumentPreferences();
     }
-  }, [profile]);
+    if (profile?.id) {
+      syncWidgetFromApp({ profile, biometricEnabled });
+    }
+  }, [profile, biometricEnabled]);
 
   const lockApp = useCallback(() => {
     const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
@@ -189,14 +193,28 @@ export function AuthProvider({ children }) {
     };
   }, [profile?.has_app_pin, biometricAvailable, biometricEnabled, profile?.preferences?.autoLockMinutes, appLocked, lockApp]);
 
-  // Native Capacitor foreground resume sync, background inactivity enforcement & OAuth deep links
+  // Native Capacitor foreground resume sync, background inactivity enforcement, widgets & OAuth deep links
   useEffect(() => {
     if (!isNativeApp()) return undefined;
     let urlListenerPromise;
     let stateListenerPromise;
+    let backListenerPromise;
 
-    urlListenerPromise = CapacitorApp.addListener('appUrlOpen', async ({ url }) => {
-      if (!url || !url.startsWith('arkive://auth-callback')) return;
+    async function handleIncomingUrl(url) {
+      if (!url || typeof url !== 'string') return;
+      if (url.startsWith('arkive://open')) {
+        try {
+          const parsed = new URL(url);
+          const toParam = parsed.searchParams.get('to') || '/';
+          const safeRoute = toParam.startsWith('/') && !toParam.startsWith('//') ? toParam : '/';
+          navigate(safeRoute);
+        } catch {
+          // ignore malformed widget route
+        }
+        return;
+      }
+
+      if (!url.startsWith('arkive://auth-callback')) return;
       Browser.close().catch(() => {});
       try {
         const parsed = new URL(url);
@@ -230,6 +248,26 @@ export function AuthProvider({ children }) {
       } catch {
         // ignore malformed deep link
       }
+    }
+
+    urlListenerPromise = CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+      handleIncomingUrl(url);
+    });
+
+    CapacitorApp.getLaunchUrl()
+      .then((res) => {
+        if (res?.url) {
+          handleIncomingUrl(res.url);
+        }
+      })
+      .catch(() => {});
+
+    backListenerPromise = CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      if (canGoBack) {
+        window.history.back();
+      } else {
+        CapacitorApp.minimizeApp().catch(() => {});
+      }
     });
 
     stateListenerPromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
@@ -255,6 +293,7 @@ export function AuthProvider({ children }) {
     return () => {
       urlListenerPromise?.then((h) => h.remove()).catch(() => {});
       stateListenerPromise?.then((h) => h.remove()).catch(() => {});
+      backListenerPromise?.then((h) => h.remove()).catch(() => {});
     };
   }, [navigate, loadSession, lockApp, profile?.has_app_pin, profile?.preferences?.autoLockMinutes, biometricAvailable, biometricEnabled]);
 
@@ -344,6 +383,7 @@ export function AuthProvider({ children }) {
       await clearNativeToken();
     }
     if (prevId) setPinSessionUnlocked(prevId, false);
+    clearNativeWidgets();
     setBiometricEnabled(false);
     setUser(null);
     setProfile(null);
@@ -355,6 +395,7 @@ export function AuthProvider({ children }) {
       const res = await apiLogoutAll({ includeCurrent });
       if (includeCurrent) {
         if (profile?.id) setPinSessionUnlocked(profile.id, false);
+        clearNativeWidgets();
         setBiometricEnabled(false);
         setUser(null);
         setProfile(null);
@@ -408,6 +449,7 @@ export function AuthProvider({ children }) {
         setPinSessionUnlocked(prevId, false);
         await setBiometricLockEnabledForUser(prevId, false);
       }
+      clearNativeWidgets();
       setBiometricEnabled(false);
       setUser(null);
       setProfile(null);

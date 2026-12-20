@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Link, useNavigationType } from 'react-router-dom';
+import { Link, useNavigationType, useSearchParams } from 'react-router-dom';
 import {
   apiBulkPosts,
   apiCreatePost,
@@ -30,6 +30,7 @@ import {
   setFeedCache,
   updatePostInFeedCache,
 } from '../utils/scrollAndCache';
+import { syncWidgetFromApp } from '../utils/widgetSync';
 import { notifyError, notifyToast } from '../utils/toast';
 import './Home.css';
 
@@ -59,7 +60,8 @@ function getLast7LocalDays() {
 }
 
 export default function Home({ searchQuery = '', initialTagId = '' }) {
-  const { user } = useAuth();
+  const { user, profile, biometricEnabled } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigationType = useNavigationType();
   const restorePopRef = useRef(navigationType === 'POP');
   const savedUiState = restorePopRef.current ? getFeedCache('home:ui') : null;
@@ -100,6 +102,26 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const hasMoreRef = useRef(false);
   const loadingMoreRef = useRef(false);
   const queryKeyRef = useRef('');
+
+  useEffect(() => {
+    if (searchParams.get('quick') === '1') {
+      window.requestAnimationFrame(() => quickInputRef.current?.focus?.());
+      const next = new URLSearchParams(searchParams);
+      next.delete('quick');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    if (isFiltering || scope !== 'mine') return;
+    syncWidgetFromApp({
+      profile,
+      momentum,
+      latestPost: posts[0] || null,
+      biometricEnabled,
+    });
+  }, [profile, momentum, posts, biometricEnabled, isFiltering, scope]);
 
   useEffect(() => {
     if (!searchQuery) {
