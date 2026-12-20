@@ -380,6 +380,17 @@ export async function apiGetSpacePosts(
   return request(`/spaces/${encodeURIComponent(spaceId)}/posts${qs ? `?${qs}` : ''}`);
 }
 
+export async function apiGetSpaceCalendar(
+  spaceId,
+  year,
+  { includeAll = false, mood = '' } = {}
+) {
+  const params = new URLSearchParams({ year: String(year) });
+  if (includeAll) params.set('includeAll', '1');
+  if (mood) params.set('mood', mood);
+  return request(`/spaces/${encodeURIComponent(spaceId)}/calendar?${params.toString()}`);
+}
+
 export async function apiMarkSpaceRead(spaceId) {
   return request(`/spaces/${encodeURIComponent(spaceId)}/read`, { method: 'POST' });
 }

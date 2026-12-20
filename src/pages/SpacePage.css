@@ -25,7 +25,7 @@
 .space-page-back {
   width: 32px;
   height: 32px;
-  border-radius: 50%;
+  border-radius: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -62,7 +62,7 @@
   align-items: center;
   padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 11px;
   color: var(--text-muted);
 }
@@ -169,23 +169,112 @@
 
 .space-page-search-wrap {
   position: relative;
-  flex: 1;
-  min-width: 190px;
+  flex: 0 1 210px;
+  min-width: 140px;
+  max-width: 230px;
   display: flex;
   align-items: center;
+  margin-left: auto;
 }
 
 .space-page-search {
   width: 100%;
-  padding: 6px 36px 6px 12px;
-  font-size: 13px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  height: 32px;
 }
 
-.space-page-search-help {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
+.space-page-mood-wrap {
+  width: 128px;
+  flex-shrink: 0;
+}
+
+.space-calendar-panel {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.space-calendar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.space-calendar-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.space-calendar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.space-calendar-jump {
+  width: 158px;
+}
+
+.space-calendar-jump .themed-picker-trigger {
+  min-height: 32px;
+  font-size: 12px;
+  padding: 5px 56px 5px 10px;
+}
+
+.space-calendar-year-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.space-calendar-year-step {
+  width: 30px;
+  height: 32px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.space-calendar-year-step:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.space-calendar-year-step:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.space-calendar-year-select {
+  width: 86px;
+}
+
+.space-calendar-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 640px) {
+  .space-page-search-wrap {
+    margin-left: 0;
+    flex: 1 1 150px;
+    max-width: none;
+  }
 }
 
 .space-page-search-error {

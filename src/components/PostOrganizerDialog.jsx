@@ -3,6 +3,7 @@ import { apiCreateTag, apiGetSpaces, apiGetTags, apiUpdatePost } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { formatSpaceOptionLabel } from '../utils/preferences';
 import TagPill from './TagPill';
+import ThemedSelect from './ThemedSelect';
 import './PostOrganizerDialog.css';
 
 const DEFAULT_TAG_COLOR = '#3b82f6';
@@ -122,18 +123,19 @@ export default function PostOrganizerDialog({ post, tags = [], onClose, onSaved 
                 {selectedSpaceId ? 'Shared in a space' : 'Private only'}
               </span>
             </div>
-            <select
+            <ThemedSelect
               className="post-organizer-select"
               value={selectedSpaceId}
-              onChange={(event) => setSelectedSpaceId(event.target.value)}
-            >
-              <option value="">Private only</option>
-              {spaces.map((space) => (
-                <option key={space.id} value={space.id}>
-                  {formatSpaceOptionLabel(space)}
-                </option>
-              ))}
-            </select>
+              onChange={(nextVal) => setSelectedSpaceId(nextVal)}
+              ariaLabel="Space"
+              options={[
+                { value: '', label: 'Private only' },
+                ...spaces.map((space) => ({
+                  value: space.id,
+                  label: formatSpaceOptionLabel(space),
+                })),
+              ]}
+            />
             <p className="post-organizer-hint">Pick a space or keep it private.</p>
           </section>
 

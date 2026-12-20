@@ -2127,28 +2127,7 @@ app.post('/posts/bulk', requireAuth, async (c) => {
   return c.json({ ok: true, count: ownedIds.length });
 });
 
-app.get('/posts/calendar', requireAuth, async (c) => {
-  const userId = c.get('userId');
-  const db = c.env.DB;
-  const year = (c.req.query('year') || '').trim();
-  if (!/^\d{4}$/.test(year)) {
-    return c.json({ error: 'Valid 4-digit year is required' }, 400);
-  }
-  const includeAll = c.req.query('includeAll') === '1';
-  const includeShared = c.req.query('includeShared') === '1';
-  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
-
-  let scopeWhere = 'user_id = ?';
-  const scopeParams = [userId];
-  if (includeShared) {
-    const collaborativeIds = await getAllCollaborativeSpaceIds(db, userId);
-    if (collaborativeIds.length > 0) {
-      const ph = collaborativeIds.map(() => '?').join(',');
-      scopeWhere = `(user_id = ? OR (is_draft = 0 AND space_id IN (${ph})))`;
-      scopeParams.push(...collaborativeIds);
-    }
-  }
-
+async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, includeAll, moodFilter, viewerId }) {
   const effectiveExpr = includeAll
     ? "COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))"
     : 'date_tag';
@@ -2173,9 +2152,11 @@ app.get('/posts/calendar', requireAuth, async (c) => {
     db.prepare(sql).bind(...params).all(),
     db
       .prepare(
-        `SELECT DISTINCT substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 1, 4) AS yr
+        `SELECT DISTINCT substr(${effectiveExpr}, 1, 4) AS yr
          FROM posts
-         WHERE ${scopeWhere} AND deleted_at IS NULL`
+         WHERE ${scopeWhere}
+           AND deleted_at IS NULL
+           AND ${effectiveExpr} IS NOT NULL`
       )
       .bind(...scopeParams)
       .all(),
@@ -2197,7 +2178,7 @@ app.get('/posts/calendar', requireAuth, async (c) => {
       date_tag: row.effective_date,
       mood: row.mood || null,
       space_id: row.space_id || null,
-      is_shared: row.user_id !== userId,
+      is_shared: row.user_id !== viewerId,
       is_locked: isLocked,
       is_time_locked: isTimeLocked,
       unlock_at: row.unlock_at || null,
@@ -2224,12 +2205,46 @@ app.get('/posts/calendar', requireAuth, async (c) => {
     allYears.push(y);
   }
 
-  return c.json({
+  return {
     posts,
     years: allYears,
     activeYears: [...new Set(activeYears)].sort((a, b) => b - a),
     stats: computeCalendarStats(posts),
+  };
+}
+
+app.get('/posts/calendar', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const year = (c.req.query('year') || '').trim();
+  if (!/^\d{4}$/.test(year)) {
+    return c.json({ error: 'Valid 4-digit year is required' }, 400);
+  }
+  const includeAll = c.req.query('includeAll') === '1';
+  const includeShared = c.req.query('includeShared') === '1';
+  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
+
+  let scopeWhere = 'user_id = ?';
+  const scopeParams = [userId];
+  if (includeShared) {
+    const collaborativeIds = await getAllCollaborativeSpaceIds(db, userId);
+    if (collaborativeIds.length > 0) {
+      const ph = collaborativeIds.map(() => '?').join(',');
+      scopeWhere = `(user_id = ? OR (is_draft = 0 AND space_id IN (${ph})))`;
+      scopeParams.push(...collaborativeIds);
+    }
+  }
+
+  const payload = await buildCalendarPayload(db, {
+    scopeWhere,
+    scopeParams,
+    year,
+    includeAll,
+    moodFilter,
+    viewerId: userId,
   });
+
+  return c.json(payload);
 });
 
 app.get('/posts/:id', requireAuth, async (c) => {
@@ -3089,6 +3104,16 @@ app.get('/spaces/:id', requireAuth, async (c) => {
     return c.json({ error: 'Space not available' }, 404);
   }
 
+  const [memberCountRow, datedCountRow] = await Promise.all([
+    db.prepare('SELECT COUNT(*) AS cnt FROM space_members WHERE space_id = ?').bind(spaceId).first(),
+    db
+      .prepare(
+        "SELECT COUNT(*) AS cnt FROM posts WHERE space_id = ? AND deleted_at IS NULL AND (is_draft = 0 OR user_id = ?) AND NULLIF(date_tag, '') IS NOT NULL"
+      )
+      .bind(spaceId, userId)
+      .first(),
+  ]);
+
   let hidden = 0;
   let muted = 0;
   if (!access.isOwner) {
@@ -3100,7 +3125,18 @@ app.get('/spaces/:id', requireAuth, async (c) => {
     muted = Number(prefRow?.muted || 0);
   }
 
-  return c.json({ space: formatSpace({ ...row, my_role: access.role, hidden, muted }) });
+  const memberCount = Number(memberCountRow?.cnt || 0);
+  const datedCount = Number(datedCountRow?.cnt || 0);
+
+  return c.json({
+    space: {
+      ...formatSpace({ ...row, my_role: access.role, hidden, muted }),
+      member_count: memberCount,
+      is_shared: !access.isOwner || memberCount > 0,
+      has_dated_posts: datedCount > 0,
+      dated_count: datedCount,
+    },
+  });
 });
 
 app.post('/spaces/:id/regenerate-link', requireAuth, async (c) => {
@@ -3315,6 +3351,35 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
   }
 
   return c.json({ posts, pinnedPosts, hasMore, totalCount, unreadCount, lastReadAt, myRole: access.role });
+});
+
+app.get('/spaces/:id/calendar', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const spaceId = c.req.param('id');
+  const year = (c.req.query('year') || '').trim();
+  if (!/^\d{4}$/.test(year)) {
+    return c.json({ error: 'Valid 4-digit year is required' }, 400);
+  }
+  const includeAll = c.req.query('includeAll') === '1';
+  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
+  const db = c.env.DB;
+
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(spaceId).first();
+  const access = await getSpaceAccess(db, space, userId);
+  if (!access.allowed) {
+    return c.json({ error: 'Space not available' }, 404);
+  }
+
+  const payload = await buildCalendarPayload(db, {
+    scopeWhere: 'space_id = ? AND (is_draft = 0 OR user_id = ?)',
+    scopeParams: [spaceId, userId],
+    year,
+    includeAll,
+    moodFilter,
+    viewerId: userId,
+  });
+
+  return c.json(payload);
 });
 
 app.post('/spaces/:id/read', requireAuth, async (c) => {

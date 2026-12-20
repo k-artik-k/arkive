@@ -4,7 +4,6 @@ import { useAuth } from '../contexts/AuthContext';
 import Avatar from './Avatar';
 import BookStackLogo from './BookStackLogo';
 import ProfileMenu from './ProfileMenu';
-import SearchSyntaxHelp from './SearchSyntaxHelp';
 import './Header.css';
 
 export default function Header({ onSearch, initialSearch = '', showMobileMenuToggle = false, mobileMenuOpen = false, onMenuToggle }) {
@@ -52,15 +51,6 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
       e.target.blur();
     } else if (e.key === 'Enter' && !onSearch && searchQuery.trim()) {
       navigate(`/?q=${encodeURIComponent(searchQuery.trim())}`);
-    }
-  }
-
-  function handleInsertSearchSyntax(sample) {
-    setSearchQuery(sample);
-    if (onSearch) {
-      onSearch(sample);
-    } else {
-      navigate(`/?q=${encodeURIComponent(sample)}`);
     }
   }
 
@@ -114,9 +104,6 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
             onChange={handleSearch}
             onKeyDown={handleSearchKeyDown}
           />
-          <div className="header-search-help-slot">
-            <SearchSyntaxHelp onInsert={handleInsertSearchSyntax} />
-          </div>
         </div>
 
         {showMobileMenuToggle && (

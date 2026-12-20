@@ -19,6 +19,7 @@ import PassphraseDialog from '../components/PassphraseDialog';
 import PostActionsMenu from '../components/PostActionsMenu';
 import PostOrganizerDialog from '../components/PostOrganizerDialog';
 import ThemedDatePicker from '../components/ThemedDatePicker';
+import ThemedSelect from '../components/ThemedSelect';
 import {
   CloseIcon,
   MoodIcon,
@@ -770,21 +771,22 @@ export default function ReadPost() {
 
             <div className="read-post-edit-field">
               <label className="read-post-edit-label" htmlFor="edit-post-vanish">Vanish mode</label>
-              <select
+              <ThemedSelect
                 id="edit-post-vanish"
+                compact
                 value={editVanishMode}
-                onChange={(e) => {
-                  setEditVanishMode(e.target.value);
+                onChange={(nextVal) => {
+                  setEditVanishMode(nextVal);
                   setSaveError('');
                 }}
-              >
-                {post.vanish_at && (
-                  <option value="keep">Keep current ({formatVanishBadge(post.vanish_at)})</option>
-                )}
-                {VANISH_PRESETS.map((preset) => (
-                  <option key={preset.value} value={preset.value}>{preset.label}</option>
-                ))}
-              </select>
+                ariaLabel="Vanish mode"
+                options={[
+                  ...(post.vanish_at
+                    ? [{ value: 'keep', label: `Keep current (${formatVanishBadge(post.vanish_at)})` }]
+                    : []),
+                  ...VANISH_PRESETS.map((preset) => ({ value: preset.value, label: preset.label })),
+                ]}
+              />
             </div>
 
             {editVanishMode === 'custom' && (

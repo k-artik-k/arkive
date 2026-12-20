@@ -16,6 +16,7 @@ import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { ClockArchiveIcon, MoodIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
+import ThemedSelect from '../components/ThemedSelect';
 import { formatLocalDateTag } from '../utils/dateHelpers';
 import { formatSpaceOptionLabel, getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
@@ -381,19 +382,17 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         Drafts
       </button>
 
-      <select
+      <ThemedSelect
+        compact
         className="home-mood-select"
         value={selectedMood}
-        onChange={(e) => setSelectedMood(e.target.value)}
-        aria-label="Filter by mood"
-      >
-        <option value="">All moods</option>
-        {MOOD_OPTIONS.map((m) => (
-          <option key={m.value} value={m.value}>
-            {m.label}
-          </option>
-        ))}
-      </select>
+        onChange={(nextVal) => setSelectedMood(nextVal)}
+        ariaLabel="Filter by mood"
+        options={[
+          { value: '', label: 'All moods' },
+          ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
+        ]}
+      />
 
       {selectedTag && (
         <div className="feed-filter-tag">
@@ -430,19 +429,17 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         maxLength={500}
         disabled={quickSaving}
       />
-      <select
+      <ThemedSelect
+        compact
         className="home-quick-mood"
         value={quickMood}
-        onChange={(e) => setQuickMood(e.target.value)}
-        aria-label="Mood"
-      >
-        <option value="">Mood</option>
-        {MOOD_OPTIONS.map((m) => (
-          <option key={m.value} value={m.value}>
-            {m.label}
-          </option>
-        ))}
-      </select>
+        onChange={(nextVal) => setQuickMood(nextVal)}
+        ariaLabel="Mood"
+        options={[
+          { value: '', label: 'Mood' },
+          ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
+        ]}
+      />
       <button type="submit" className="btn btn-primary home-quick-submit" disabled={quickSaving || !quickText.trim()}>
         {quickSaving ? 'Saving...' : 'Save'}
       </button>
@@ -494,15 +491,21 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         Unpin
       </button>
       <div className="home-bulk-group">
-        <select value={bulkSpaceId} onChange={(e) => setBulkSpaceId(e.target.value)} aria-label="Move selected to space">
-          <option value="">Move to space...</option>
-          <option value="__none__">Private (no space)</option>
-          {allSpaces.map((s) => (
-            <option key={s.id} value={s.id}>
-              {formatSpaceOptionLabel(s)}
-            </option>
-          ))}
-        </select>
+        <ThemedSelect
+          compact
+          className="home-bulk-select"
+          value={bulkSpaceId}
+          onChange={(nextVal) => setBulkSpaceId(nextVal)}
+          ariaLabel="Move selected to space"
+          options={[
+            { value: '', label: 'Move to space...' },
+            { value: '__none__', label: 'Private (no space)' },
+            ...allSpaces.map((s) => ({
+              value: s.id,
+              label: formatSpaceOptionLabel(s),
+            })),
+          ]}
+        />
         <button
           type="button"
           className="btn btn-ghost"
@@ -514,14 +517,17 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       </div>
       {allTags.length > 0 && (
         <div className="home-bulk-group">
-          <select value={bulkTagId} onChange={(e) => setBulkTagId(e.target.value)} aria-label="Add tag to selected">
-            <option value="">Add tag...</option>
-            {allTags.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          <ThemedSelect
+            compact
+            className="home-bulk-select"
+            value={bulkTagId}
+            onChange={(nextVal) => setBulkTagId(nextVal)}
+            ariaLabel="Add tag to selected"
+            options={[
+              { value: '', label: 'Add tag...' },
+              ...allTags.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+          />
           <button
             type="button"
             className="btn btn-ghost"

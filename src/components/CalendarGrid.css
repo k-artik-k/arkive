@@ -44,7 +44,7 @@
   position: relative;
   cursor: default;
   line-height: 1.9;
-  border-radius: 5px;
+  border-radius: 0;
 }
 
 .calendar-day-btn {
@@ -89,7 +89,7 @@
   transform: translateX(-50%);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 0;
   padding: 4px 9px;
   font-size: 11px;
   line-height: 1.4;
@@ -135,7 +135,7 @@
 .calendar-day-reader-close {
   width: 30px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;

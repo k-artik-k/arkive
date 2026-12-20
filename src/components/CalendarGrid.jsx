@@ -29,6 +29,8 @@ export default function CalendarGrid({
   loading = false,
   selectedDate = '',
   onSelectDate,
+  canCreate = true,
+  createUrlForDate,
 }) {
   const navigate = useNavigate();
   const [hoveredDay, setHoveredDay] = useState(null);
@@ -270,14 +272,16 @@ export default function CalendarGrid({
                 })}
             </div>
 
-            <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => navigate(`/create?date=${selectedDate}`)}
-              >
-                Write for this date
-              </button>
+            <div className="modal-actions" style={{ justifyContent: canCreate ? 'space-between' : 'flex-end' }}>
+              {canCreate && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => navigate(createUrlForDate ? createUrlForDate(selectedDate) : `/create?date=${selectedDate}`)}
+                >
+                  Write for this date
+                </button>
+              )}
               <button type="button" className="btn btn-ghost" onClick={() => onSelectDate?.('')}>
                 Close
               </button>

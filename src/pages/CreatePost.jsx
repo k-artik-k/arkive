@@ -12,7 +12,8 @@ import RichTextEditor from '../components/RichTextEditor';
 import TagPill from '../components/TagPill';
 import PassphraseDialog from '../components/PassphraseDialog';
 import ThemedDatePicker from '../components/ThemedDatePicker';
-import { MoodIcon, SpaceIcon } from '../components/MetaGlyphs';
+import ThemedSelect from '../components/ThemedSelect';
+import { SpaceIcon } from '../components/MetaGlyphs';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
 import { lockPostBody } from '../utils/postCrypto';
@@ -53,7 +54,8 @@ export default function CreatePost() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  // Templates
+  // Templates & compact advanced options drawer
+  const [showOptions, setShowOptions] = useState(false);
   const [customTemplates, setCustomTemplates] = useState([]);
   const [showTemplateInput, setShowTemplateInput] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState('');
@@ -313,56 +315,176 @@ export default function CreatePost() {
     }
   }
 
+  const selectedVanishLabel = useMemo(() => {
+    if (vanishMode === 'off') return '';
+    if (vanishMode === 'custom') {
+      return vanishCustom ? `Vanishes ${new Date(vanishCustom).toLocaleString()}` : 'Vanish: custom';
+    }
+    return `Vanish: ${VANISH_PRESETS.find((p) => p.value === vanishMode)?.label || vanishMode}`;
+  }, [vanishMode, vanishCustom]);
+
+  const activeOptionsCount = (vanishMode !== 'off' ? 1 : 0) + (unlockAtInput ? 1 : 0);
+
   return (
     <div className="create-post-page">
       <div className="create-post-header">
-        <button className="create-post-back" onClick={() => navigate(-1)}>
+        <button type="button" className="create-post-back" onClick={() => navigate(-1)} aria-label="Go back">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
         </button>
-        <div>
+        <div className="create-post-heading-group">
           <h1 className="create-post-heading">New Post</h1>
+          {selectedSpace && (
+            <span className="create-post-space-badge">
+              <SpaceIcon icon={selectedSpace.icon} size={13} />
+              <span>{selectedSpace.name}</span>
+            </span>
+          )}
         </div>
-        <div className="create-post-template-tools">
-          <select
-            className="create-post-template-select"
-            value=""
-            onChange={(e) => applyTemplate(e.target.value)}
-            aria-label="Apply a template"
-          >
-            <option value="">Use template...</option>
-            {allTemplates.map((tpl) => (
-              <option key={tpl.id} value={tpl.id}>
-                {tpl.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn btn-ghost create-post-save-tpl-btn"
-            onClick={() => setShowTemplateInput((prev) => !prev)}
-          >
-            Save template
-          </button>
-        </div>
+        <button
+          type="button"
+          className={`btn btn-ghost create-post-options-toggle ${showOptions || activeOptionsCount > 0 ? 'active' : ''}`}
+          onClick={() => setShowOptions((prev) => !prev)}
+          aria-expanded={showOptions}
+        >
+          <span>Options{activeOptionsCount > 0 ? ` (${activeOptionsCount})` : ''}</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points={showOptions ? '18 15 12 9 6 15' : '6 9 12 15 18 9'} />
+          </svg>
+        </button>
       </div>
 
-      {showTemplateInput && (
-        <form className="create-post-template-bar" onSubmit={handleSaveCustomTemplate}>
-          <input
-            type="text"
-            value={newTemplateName}
-            onChange={(e) => setNewTemplateName(e.target.value)}
-            placeholder="Template name (e.g. Sunday Reset)"
-            maxLength={60}
-            autoFocus
-          />
-          <button type="submit" className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12 }}>
-            Save
-          </button>
-          <button type="button" className="btn btn-ghost" style={{ padding: '6px 10px', fontSize: 12 }} onClick={() => setShowTemplateInput(false)}>
-            Cancel
-          </button>
-        </form>
+      {!showOptions && activeOptionsCount > 0 && (
+        <div className="create-post-active-flags">
+          {vanishMode !== 'off' && (
+            <span className="create-post-flag-chip">
+              <span>{selectedVanishLabel}</span>
+              <button
+                type="button"
+                className="create-post-flag-clear"
+                onClick={() => {
+                  setVanishMode('off');
+                  setVanishCustom('');
+                }}
+                aria-label="Clear vanish mode"
+              >
+                ×
+              </button>
+            </span>
+          )}
+          {unlockAtInput && (
+            <span className="create-post-flag-chip">
+              <span>Locked until {new Date(unlockAtInput).toLocaleString()}</span>
+              <button
+                type="button"
+                className="create-post-flag-clear"
+                onClick={() => setUnlockAtInput('')}
+                aria-label="Clear time-lock"
+              >
+                ×
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+
+      {showOptions && (
+        <div className="create-post-options-panel">
+          <div className="create-post-options-grid">
+            <div className="create-post-option-field">
+              <label className="create-post-meta-label" htmlFor="post-vanish">Vanish mode</label>
+              <ThemedSelect
+                id="post-vanish"
+                compact
+                value={vanishMode}
+                onChange={(nextVal) => {
+                  setVanishMode(nextVal);
+                  setSaveError('');
+                }}
+                ariaLabel="Vanish mode"
+                options={VANISH_PRESETS.map((preset) => ({
+                  value: preset.value,
+                  label: preset.label,
+                }))}
+              />
+              {vanishMode === 'custom' && (
+                <div className="create-post-option-sub">
+                  <ThemedDatePicker
+                    mode="datetime"
+                    value={vanishCustom}
+                    onChange={(val) => {
+                      setVanishCustom(val);
+                      setSaveError('');
+                    }}
+                    placeholder="Future vanish time"
+                    disablePast
+                    clearable
+                    ariaLabel="Choose vanish date and time"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="create-post-option-field">
+              <label className="create-post-meta-label" htmlFor="post-unlock">Time-lock (Future Me)</label>
+              <ThemedDatePicker
+                id="post-unlock"
+                mode="datetime"
+                value={unlockAtInput}
+                onChange={(val) => {
+                  setUnlockAtInput(val);
+                  setSaveError('');
+                }}
+                placeholder="Open immediately"
+                disablePast
+                clearable
+                ariaLabel="Choose future unlock time"
+              />
+            </div>
+
+            <div className="create-post-option-field">
+              <span className="create-post-meta-label">Templates</span>
+              <div className="create-post-template-inline">
+                <ThemedSelect
+                  compact
+                  value=""
+                  onChange={(tplId) => applyTemplate(tplId)}
+                  placeholder="Use template..."
+                  ariaLabel="Apply a template"
+                  options={[
+                    { value: '', label: 'Use template...' },
+                    ...allTemplates.map((tpl) => ({ value: tpl.id, label: tpl.name })),
+                  ]}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost create-post-save-tpl-btn"
+                  onClick={() => setShowTemplateInput((prev) => !prev)}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {showTemplateInput && (
+            <form className="create-post-template-bar" onSubmit={handleSaveCustomTemplate}>
+              <input
+                type="text"
+                value={newTemplateName}
+                onChange={(e) => setNewTemplateName(e.target.value)}
+                placeholder="Template name (e.g. Sunday Reset)"
+                maxLength={60}
+                autoFocus
+              />
+              <button type="submit" className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12 }}>
+                Save
+              </button>
+              <button type="button" className="btn btn-ghost" style={{ padding: '6px 10px', fontSize: 12 }} onClick={() => setShowTemplateInput(false)}>
+                Cancel
+              </button>
+            </form>
+          )}
+        </div>
       )}
 
       {templateMsg && <p className="create-post-template-msg">{templateMsg}</p>}
@@ -385,110 +507,6 @@ export default function CreatePost() {
       )}
 
       <div className="create-post-shell">
-        <div className="create-post-meta-grid">
-          <div className="create-post-meta-card">
-            <label className="create-post-meta-label" htmlFor="post-space">Space</label>
-            <select
-              id="post-space"
-              className="create-post-space-select"
-              value={selectedSpaceId}
-              onChange={(e) => {
-                appliedSpaceRef.current = '';
-                setSelectedSpaceId(e.target.value);
-              }}
-            >
-              <option value="">Private only</option>
-              {allSpaces.map((space) => (
-                <option key={space.id} value={space.id}>
-                  {formatSpaceOptionLabel(space, space.my_role === 'contributor' ? ' (Contributor)' : '')}
-                </option>
-              ))}
-            </select>
-            <p className="create-post-meta-hint">
-              {selectedSpace
-                ? `Posted inside ${selectedSpace.name}.`
-                : 'Private.'}
-            </p>
-          </div>
-
-          <div className="create-post-meta-card">
-            <label className="create-post-meta-label" htmlFor="post-date">Date</label>
-            <ThemedDatePicker
-              id="post-date"
-              mode="date"
-              value={dateTag}
-              onChange={setDateTag}
-              placeholder="Optional date"
-              clearable
-              ariaLabel="Entry date"
-            />
-            <p className="create-post-meta-hint">Optional.</p>
-          </div>
-
-          <div className="create-post-meta-card">
-            <label className="create-post-meta-label" htmlFor="post-vanish">Vanish mode</label>
-            <select
-              id="post-vanish"
-              className="create-post-space-select"
-              value={vanishMode}
-              onChange={(e) => {
-                setVanishMode(e.target.value);
-                setSaveError('');
-              }}
-            >
-              {VANISH_PRESETS.map((preset) => (
-                <option key={preset.value} value={preset.value}>{preset.label}</option>
-              ))}
-            </select>
-            {vanishMode === 'custom' && (
-              <div style={{ marginTop: 8 }}>
-                <ThemedDatePicker
-                  mode="datetime"
-                  value={vanishCustom}
-                  onChange={(val) => {
-                    setVanishCustom(val);
-                    setSaveError('');
-                  }}
-                  placeholder="Future vanish time"
-                  disablePast
-                  clearable
-                  ariaLabel="Choose vanish date and time"
-                />
-              </div>
-            )}
-            <p className="create-post-meta-hint">
-              {vanishMode === 'off' ? 'Stays permanently.' : 'Asks confirmation before deleting.'}
-            </p>
-          </div>
-
-          <div className="create-post-meta-card">
-            <label className="create-post-meta-label" htmlFor="post-unlock">Time-lock (Future Me)</label>
-            <ThemedDatePicker
-              id="post-unlock"
-              mode="datetime"
-              value={unlockAtInput}
-              onChange={(val) => {
-                setUnlockAtInput(val);
-                setSaveError('');
-              }}
-              placeholder="Choose future date"
-              disablePast
-              clearable
-              ariaLabel="Choose future unlock time"
-            />
-            <p className="create-post-meta-hint">
-              {unlockAtInput ? 'Sealed until unlock date.' : 'Open immediately.'}
-            </p>
-          </div>
-        </div>
-
-        {selectedSpace && (
-          <div className="create-post-space-banner">
-            <SpaceIcon icon={selectedSpace.icon} size={14} />
-            <span>{selectedSpace.name}</span>
-          </div>
-        )}
-
         <div className="create-post-title-row">
           <input
             className="create-post-title-input"
@@ -507,7 +525,7 @@ export default function CreatePost() {
               type="button"
               onClick={() => setShowTagDropdown((prev) => !prev)}
             >
-              <span>Tags</span>
+              <span>Tags{selectedTags.length > 0 ? ` (${selectedTags.length})` : ''}</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M6 9l6 6 6-6" />
               </svg>
@@ -546,19 +564,48 @@ export default function CreatePost() {
           />
         </div>
 
-        <div className="create-post-mood-row" role="group" aria-label="Mood check-in">
-          <span className="create-post-mood-label">Mood:</span>
-          {MOOD_OPTIONS.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              className={`create-post-mood-pill ${mood === m.value ? 'active' : ''}`}
-              onClick={() => setMood((prev) => (prev === m.value ? '' : m.value))}
-            >
-              <MoodIcon mood={m.value} size={13} />
-              <span>{m.label}</span>
-            </button>
-          ))}
+        <div className="create-post-toolbar">
+          <ThemedSelect
+            compact
+            className="create-post-space-select"
+            value={selectedSpaceId}
+            onChange={(nextVal) => {
+              appliedSpaceRef.current = '';
+              setSelectedSpaceId(nextVal);
+            }}
+            ariaLabel="Space"
+            options={[
+              { value: '', label: 'Private only' },
+              ...allSpaces.map((space) => ({
+                value: space.id,
+                label: formatSpaceOptionLabel(space, space.my_role === 'contributor' ? ' (Contributor)' : ''),
+              })),
+            ]}
+          />
+
+          <div className="create-post-date-field">
+            <ThemedDatePicker
+              id="post-date"
+              mode="date"
+              value={dateTag}
+              onChange={setDateTag}
+              placeholder="Optional date"
+              clearable
+              ariaLabel="Entry date"
+            />
+          </div>
+
+          <ThemedSelect
+            compact
+            className="create-post-mood-select"
+            value={mood}
+            onChange={(nextVal) => setMood(nextVal)}
+            ariaLabel="Mood"
+            options={[
+              { value: '', label: 'No mood' },
+              ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
+            ]}
+          />
         </div>
 
         {selectedTags.length > 0 && (

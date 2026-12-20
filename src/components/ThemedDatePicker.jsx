@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getDaysInMonth, getFirstDayOfMonth, MONTH_ABBR, MONTHS } from '../utils/dateHelpers';
 import { CloseIcon } from './MetaGlyphs';
+import ThemedSelect from './ThemedSelect';
 import './ThemedDatePicker.css';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -440,40 +441,36 @@ export default function ThemedDatePicker({
                   </button>
 
                   <div className="themed-picker-ym">
-                    <select
+                    <ThemedSelect
+                      compact
+                      className="themed-picker-month-select"
                       value={viewMonth}
-                      onChange={(e) => {
-                        const nm = Number(e.target.value);
+                      onChange={(val) => {
+                        const nm = Number(val);
                         if (disablePast && viewYear === todayObj.year && nm < todayObj.month) return;
                         setViewMonth(nm);
                       }}
-                      aria-label="Month"
-                    >
-                      {MONTHS.map((mName, idx) => {
-                        const monthDisabled =
-                          disablePast && viewYear === todayObj.year && idx < todayObj.month;
-                        return (
-                          <option key={mName} value={idx} disabled={monthDisabled}>
-                            {MONTH_ABBR[idx]}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    <select
+                      ariaLabel="Month"
+                      options={MONTHS.map((mName, idx) => ({
+                        value: idx,
+                        label: MONTH_ABBR[idx],
+                        disabled: disablePast && viewYear === todayObj.year && idx < todayObj.month,
+                      }))}
+                    />
+                    <ThemedSelect
+                      compact
+                      className="themed-picker-year-select"
                       value={viewYear}
-                      onChange={(e) => {
-                        const ny = Number(e.target.value);
+                      onChange={(val) => {
+                        const ny = Number(val);
                         setViewYear(ny);
                         if (disablePast && ny === todayObj.year && viewMonth < todayObj.month) {
                           setViewMonth(todayObj.month);
                         }
                       }}
-                      aria-label="Year"
-                    >
-                      {yearOptions.map((y) => (
-                        <option key={y} value={y}>{y}</option>
-                      ))}
-                    </select>
+                      ariaLabel="Year"
+                      options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+                    />
                   </div>
 
                   <button
@@ -529,16 +526,14 @@ export default function ThemedDatePicker({
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
                   </button>
-                  <select
+                  <ThemedSelect
+                    compact
                     className="themed-picker-single-year"
                     value={viewYear}
-                    onChange={(e) => setViewYear(Number(e.target.value))}
-                    aria-label="Year"
-                  >
-                    {yearOptions.map((y) => (
-                      <option key={y} value={y}>{y}</option>
-                    ))}
-                  </select>
+                    onChange={(val) => setViewYear(Number(val))}
+                    ariaLabel="Year"
+                    options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+                  />
                   <button
                     type="button"
                     className="themed-picker-nav-btn"
@@ -576,38 +571,34 @@ export default function ThemedDatePicker({
               <div className="themed-picker-time-row">
                 <span className="themed-picker-time-label">Time</span>
                 <div className="themed-picker-time-selects">
-                  <select
+                  <ThemedSelect
+                    compact
+                    className="themed-picker-time-select"
                     value={selectedTime.hour}
-                    onChange={(e) => handleTimeChange(Number(e.target.value), selectedTime.minute)}
-                    aria-label="Hour"
-                  >
-                    {Array.from({ length: 24 }, (_, h) => {
-                      const dis = isTodaySelectedInDatetime && h < now.getHours();
-                      return (
-                        <option key={h} value={h} disabled={dis}>
-                          {pad2(h)}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    onChange={(val) => handleTimeChange(Number(val), selectedTime.minute)}
+                    ariaLabel="Hour"
+                    options={Array.from({ length: 24 }, (_, h) => ({
+                      value: h,
+                      label: pad2(h),
+                      disabled: isTodaySelectedInDatetime && h < now.getHours(),
+                    }))}
+                  />
                   <span className="themed-picker-time-colon">:</span>
-                  <select
+                  <ThemedSelect
+                    compact
+                    className="themed-picker-time-select"
                     value={selectedTime.minute}
-                    onChange={(e) => handleTimeChange(selectedTime.hour, Number(e.target.value))}
-                    aria-label="Minute"
-                  >
-                    {Array.from({ length: 60 }, (_, m) => {
-                      const dis =
+                    onChange={(val) => handleTimeChange(selectedTime.hour, Number(val))}
+                    ariaLabel="Minute"
+                    options={Array.from({ length: 60 }, (_, m) => ({
+                      value: m,
+                      label: pad2(m),
+                      disabled:
                         isTodaySelectedInDatetime &&
                         selectedTime.hour === now.getHours() &&
-                        m <= now.getMinutes();
-                      return (
-                        <option key={m} value={m} disabled={dis}>
-                          {pad2(m)}
-                        </option>
-                      );
-                    })}
-                  </select>
+                        m <= now.getMinutes(),
+                    }))}
+                  />
                 </div>
               </div>
             )}

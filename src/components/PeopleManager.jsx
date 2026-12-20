@@ -12,6 +12,7 @@ import { getSharedSpaceUrl } from '../utils/appLinks';
 import Avatar from './Avatar';
 import AvatarPreviewModal from './AvatarPreviewModal';
 import { formatSpaceOptionLabel } from '../utils/preferences';
+import ThemedSelect from './ThemedSelect';
 import './SettingsManager.css';
 
 export default function PeopleManager() {
@@ -134,20 +135,23 @@ export default function PeopleManager() {
     <div className="settings-tool">
       <div className="settings-tool-form">
         <div className="settings-tool-row">
-          <select
-            className="settings-tool-input"
+          <ThemedSelect
             value={selectedSpace}
-            onChange={(event) => {
-              setSelectedSpace(event.target.value);
+            onChange={(nextVal) => {
+              setSelectedSpace(nextVal);
               setError('');
               setMessage('');
             }}
-          >
-            <option value="">Select space</option>
-            {spaces.map((space) => (
-              <option key={space.id} value={space.id}>{formatSpaceOptionLabel(space)}</option>
-            ))}
-          </select>
+            placeholder="Select space"
+            ariaLabel="Select space"
+            options={[
+              { value: '', label: 'Select space' },
+              ...spaces.map((space) => ({
+                value: space.id,
+                label: formatSpaceOptionLabel(space),
+              })),
+            ]}
+          />
 
           {selectedSpaceItem && (
             <button className="btn btn-ghost" onClick={handleCopyLink}>
@@ -170,16 +174,16 @@ export default function PeopleManager() {
               }}
               onKeyDown={(event) => event.key === 'Enter' && handleAdd()}
             />
-            <select
-              className="settings-tool-input"
-              style={{ maxWidth: 165 }}
+            <ThemedSelect
+              className="settings-tool-role-select"
               value={newRole}
-              onChange={(e) => setNewRole(e.target.value)}
-              aria-label="Member permission role"
-            >
-              <option value="reader">Reader (view only)</option>
-              <option value="contributor">Contributor (can post)</option>
-            </select>
+              onChange={(nextVal) => setNewRole(nextVal)}
+              ariaLabel="Member permission role"
+              options={[
+                { value: 'reader', label: 'Reader (view only)' },
+                { value: 'contributor', label: 'Contributor (can post)' },
+              ]}
+            />
             <button className="btn btn-primary" onClick={handleAdd}>Add</button>
           </div>
         )}
@@ -223,16 +227,17 @@ export default function PeopleManager() {
                 </div>
               </div>
               <div className="settings-tool-item-actions">
-                <select
-                  className="settings-tool-input"
-                  style={{ padding: '4px 8px', fontSize: 12 }}
+                <ThemedSelect
+                  compact
+                  className="settings-tool-inline-select"
                   value={member.role === 'contributor' ? 'contributor' : 'reader'}
-                  onChange={(e) => handleRoleChange(member.member_username, e.target.value)}
-                  aria-label={`Role for ${displayName}`}
-                >
-                  <option value="reader">Reader</option>
-                  <option value="contributor">Contributor</option>
-                </select>
+                  onChange={(nextVal) => handleRoleChange(member.member_username, nextVal)}
+                  ariaLabel={`Role for ${displayName}`}
+                  options={[
+                    { value: 'reader', label: 'Reader' },
+                    { value: 'contributor', label: 'Contributor' },
+                  ]}
+                />
                 <button
                   type="button"
                   className="settings-tool-link"

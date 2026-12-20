@@ -30,7 +30,7 @@
   min-width: 184px;
   padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--bg-surface);
   box-shadow: var(--shadow-md);
   z-index: 30;

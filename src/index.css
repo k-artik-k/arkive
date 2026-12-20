@@ -17,9 +17,9 @@
   --danger: #c35949;
   --danger-hover: #aa4b3d;
   --success: #27ae60;
-  --radius: 6px;
-  --radius-lg: 8px;
-  --radius-pill: 999px;
+  --radius: 0px;
+  --radius-lg: 0px;
+  --radius-pill: 0px;
   --header-height: 56px;
   --sidebar-width: 260px;
   --sidebar-collapsed: 52px;
@@ -59,7 +59,7 @@ body {
 /* Scrollbar */
 ::-webkit-scrollbar { width: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #262626; border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: #262626; border-radius: 0; }
 ::-webkit-scrollbar-thumb:hover { background: #333; }
 
 a {
@@ -351,5 +351,5 @@ ul[data-type="taskList"] li > div p {
   max-width: 460px;
   height: 40px;
   margin: 10px 0;
-  border-radius: 8px;
+  border-radius: 0;
 }

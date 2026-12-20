@@ -76,11 +76,14 @@
   font-size: 13.5px;
 }
 
-.home-quick-mood,
+.home-quick-mood {
+  width: 118px;
+  flex-shrink: 0;
+}
+
 .home-mood-select {
-  padding: 4px 10px;
-  font-size: 12px;
-  border-radius: var(--radius-pill);
+  width: 128px;
+  flex-shrink: 0;
 }
 
 .home-quick-submit {
@@ -119,7 +122,7 @@
   align-items: center;
   gap: 10px;
   padding: 4px 6px;
-  border-radius: 4px;
+  border-radius: 0;
   color: var(--text);
   font-size: 13px;
 }
@@ -166,9 +169,9 @@
   gap: 4px;
 }
 
-.home-bulk-group select {
-  padding: 4px 8px;
-  font-size: 12px;
+.home-bulk-select {
+  width: 162px;
+  flex-shrink: 0;
 }
 
 .home-bulk-bar .btn {

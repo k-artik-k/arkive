@@ -29,7 +29,7 @@
 .calendar-year-step {
   width: 34px;
   height: 38px;
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text-secondary);
@@ -49,21 +49,13 @@
   cursor: not-allowed;
 }
 
-.calendar-year-picker select {
-  min-width: 96px;
-  height: 38px;
-  padding: 7px 10px;
-  font-size: 13px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  cursor: pointer;
+.calendar-year-select {
+  width: 96px;
 }
 
-.calendar-year-picker select option {
-  background: var(--bg-surface);
-  color: var(--text);
+.calendar-year-select .themed-select-trigger {
+  min-height: 38px;
+  font-size: 13px;
 }
 
 .calendar-date-jump {
@@ -145,9 +137,12 @@
 }
 
 .calendar-mood-filter {
-  padding: 6px 10px;
-  font-size: 12px;
-  border-radius: 6px;
+  width: 132px;
+}
+
+.calendar-mood-filter .themed-select-trigger {
+  min-height: 38px;
+  font-size: 12.5px;
 }
 
 .calendar-mood-insights {

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   apiGetSpace,
+  apiGetSpaceCalendar,
   apiGetSpacePosts,
   apiRegenerateSpaceLink,
   apiUpdateSpacePreferences,
@@ -9,9 +10,11 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
+import CalendarGrid from '../components/CalendarGrid';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
-import SearchSyntaxHelp from '../components/SearchSyntaxHelp';
+import ThemedDatePicker from '../components/ThemedDatePicker';
+import ThemedSelect from '../components/ThemedSelect';
 import { SpaceIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import { getSharedSpaceUrl } from '../utils/appLinks';
@@ -19,6 +22,12 @@ import { resolveMediaUrl } from '../utils/nativeMobile';
 import { MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import './SpacePage.css';
+
+function buildSpaceDefaultYears(anchorYear) {
+  const list = [];
+  for (let y = anchorYear + 2; y >= 1970; y -= 1) list.push(y);
+  return list;
+}
 
 function extractPhotoItems(postsList) {
   const items = [];
@@ -64,9 +73,18 @@ export default function SpacePage() {
   const [searchInput, setSearchInput] = useState('');
   const [spaceSearch, setSpaceSearch] = useState('');
   const [selectedMood, setSelectedMood] = useState('');
-  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'gallery'
+  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'gallery' | 'calendar'
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
   const [confirmRegen, setConfirmRegen] = useState(false);
+
+  const currentYear = new Date().getFullYear();
+  const [calYear, setCalYear] = useState(currentYear);
+  const [calYears, setCalYears] = useState(() => buildSpaceDefaultYears(currentYear));
+  const [calActiveYears, setCalActiveYears] = useState([]);
+  const [calPosts, setCalPosts] = useState([]);
+  const [calStats, setCalStats] = useState({ totalEntries: 0, activeDays: 0, longestStreak: 0 });
+  const [calSelectedDate, setCalSelectedDate] = useState('');
+  const [calLoading, setCalLoading] = useState(false);
 
   const loadingRef = useRef(null);
   const pageRef = useRef(0);
@@ -83,6 +101,7 @@ export default function SpacePage() {
     setSpaceSearch('');
     setSelectedMood('');
     setActiveTab('posts');
+    setCalSelectedDate('');
     setActionMsg('');
   }, [id]);
 
@@ -324,9 +343,62 @@ export default function SpacePage() {
     }
   }
 
+  const loadSpaceCalendar = useCallback(async () => {
+    if (!user || !space) return;
+    setCalLoading(true);
+    try {
+      const res = await apiGetSpaceCalendar(id, calYear, {
+        includeAll: false,
+        mood: selectedMood,
+      });
+      setCalPosts(res.posts || []);
+      if (Array.isArray(res.years) && res.years.length > 0) {
+        setCalYears(res.years);
+      }
+      if (Array.isArray(res.activeYears)) {
+        setCalActiveYears(res.activeYears);
+      }
+      if (res.stats) {
+        setCalStats(res.stats);
+      }
+    } catch {
+      setCalPosts([]);
+    } finally {
+      setCalLoading(false);
+    }
+  }, [user, space, id, calYear, selectedMood]);
+
+  useEffect(() => {
+    if (activeTab === 'calendar') {
+      loadSpaceCalendar();
+    }
+  }, [activeTab, loadSpaceCalendar]);
+
   const isOwner = space?.user_id === user?.id;
   const canWrite = isOwner || myRole === 'contributor';
+  const showCalendarTab = Boolean(space?.is_shared && space?.has_dated_posts);
   const displayedCount = Math.max(totalCount, posts.length);
+
+  const calActiveYearSet = useMemo(() => new Set(calActiveYears), [calActiveYears]);
+  const calMinYear = calYears.length > 0 ? calYears[calYears.length - 1] : 1970;
+  const calMaxYear = calYears.length > 0 ? calYears[0] : currentYear + 2;
+
+  function handleCalJumpToDate(dateStr) {
+    if (!dateStr) {
+      setCalSelectedDate('');
+      return;
+    }
+    const y = parseInt(dateStr.slice(0, 4), 10);
+    if (!Number.isNaN(y) && y !== calYear) {
+      setCalYear(y);
+    }
+    setCalSelectedDate(dateStr);
+  }
+
+  function handleCalChangeYear(nextY) {
+    setCalYear(nextY);
+    setCalSelectedDate('');
+  }
 
   const galleryPhotos = useMemo(
     () => extractPhotoItems([...pinnedPosts, ...posts]),
@@ -457,34 +529,41 @@ export default function SpacePage() {
             >
               Gallery ({galleryPhotos.length})
             </button>
+            {showCalendarTab && (
+              <button
+                type="button"
+                className={`feed-filter-btn ${activeTab === 'calendar' ? 'active' : ''}`}
+                onClick={() => setActiveTab('calendar')}
+              >
+                Calendar
+              </button>
+            )}
           </div>
 
-          <div className="space-page-search-wrap">
-            <input
-              type="text"
-              className="space-page-search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search space"
-            />
-            <div className="space-page-search-help">
-              <SearchSyntaxHelp onInsert={(sample) => setSearchInput(sample)} />
+          {activeTab !== 'calendar' && (
+            <div className="space-page-search-wrap">
+              <input
+                type="text"
+                className="space-page-search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search space"
+              />
             </div>
-          </div>
+          )}
 
-          <select
-            className="space-page-mood-select"
-            value={selectedMood}
-            onChange={(e) => setSelectedMood(e.target.value)}
-            aria-label="Filter space by mood"
-          >
-            <option value="">All moods</option>
-            {MOOD_OPTIONS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+          <div className="space-page-mood-wrap">
+            <ThemedSelect
+              compact
+              value={selectedMood}
+              onChange={setSelectedMood}
+              ariaLabel="Filter space by mood"
+              options={[
+                { value: '', label: 'All moods' },
+                ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
+              ]}
+            />
+          </div>
         </div>
 
         {selectedTag && (
@@ -504,7 +583,89 @@ export default function SpacePage() {
           </div>
         )}
 
-        {activeTab === 'gallery' ? (
+        {activeTab === 'calendar' ? (
+          <div className="space-calendar-panel">
+            <div className="space-calendar-bar">
+              <div className="space-calendar-stats">
+                <span>{calStats.totalEntries} dated {calStats.totalEntries === 1 ? 'entry' : 'entries'}</span>
+                <span>·</span>
+                <span>{calStats.activeDays} active {calStats.activeDays === 1 ? 'day' : 'days'}</span>
+                <span>·</span>
+                <span>Streak: {calStats.longestStreak}d</span>
+              </div>
+
+              <div className="space-calendar-actions">
+                <div className="space-calendar-jump">
+                  <ThemedDatePicker
+                    mode="date"
+                    value={calSelectedDate}
+                    onChange={handleCalJumpToDate}
+                    placeholder="Read date..."
+                    clearable
+                    ariaLabel="Jump to date in space calendar"
+                  />
+                </div>
+                <div className="space-calendar-year-nav">
+                  <button
+                    type="button"
+                    className="space-calendar-year-step"
+                    onClick={() => handleCalChangeYear(Math.max(calMinYear, calYear - 1))}
+                    disabled={calYear <= calMinYear}
+                    aria-label="Previous year"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+                  </button>
+                  <div className="space-calendar-year-select">
+                    <ThemedSelect
+                      compact
+                      value={String(calYear)}
+                      onChange={(val) => handleCalChangeYear(parseInt(val, 10))}
+                      ariaLabel="Select year"
+                      options={calYears.map((y) => ({
+                        value: String(y),
+                        label: calActiveYearSet.has(y) ? `${y} ·` : String(y),
+                      }))}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="space-calendar-year-step"
+                    onClick={() => handleCalChangeYear(Math.min(calMaxYear, calYear + 1))}
+                    disabled={calYear >= calMaxYear}
+                    aria-label="Next year"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {calActiveYears.length > 0 && (
+              <div className="space-calendar-chips">
+                {calActiveYears.map((y) => (
+                  <button
+                    key={y}
+                    type="button"
+                    className={`calendar-year-chip ${calYear === y ? 'active' : ''}`}
+                    onClick={() => handleCalChangeYear(y)}
+                  >
+                    {y}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <CalendarGrid
+              year={calYear}
+              posts={calPosts}
+              loading={calLoading}
+              selectedDate={calSelectedDate}
+              onSelectDate={setCalSelectedDate}
+              canCreate={canWrite}
+              createUrlForDate={(d) => `/create?space=${id}&date=${d}`}
+            />
+          </div>
+        ) : activeTab === 'gallery' ? (
           galleryPhotos.length === 0 ? (
             <div className="space-page-empty">
               <h2>No photos in loaded posts yet</h2>
@@ -573,14 +734,16 @@ export default function SpacePage() {
           </>
         )}
 
-        <div ref={loadingRef} className="space-page-pagination">
-          {(loading || loadingMore) && <div className="space-page-loading">Loading...</div>}
-          {!loading && !loadingMore && hasMore && (
-            <button type="button" className="btn btn-ghost" onClick={loadMorePosts}>
-              Load more
-            </button>
-          )}
-        </div>
+        {activeTab === 'posts' && (
+          <div ref={loadingRef} className="space-page-pagination">
+            {(loading || loadingMore) && <div className="space-page-loading">Loading...</div>}
+            {!loading && !loadingMore && hasMore && (
+              <button type="button" className="btn btn-ghost" onClick={loadMorePosts}>
+                Load more
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {confirmRegen && (

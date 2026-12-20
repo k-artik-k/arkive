@@ -14,6 +14,7 @@ import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
 import SettingsShell from '../components/SettingsShell';
 import ThemedDatePicker from '../components/ThemedDatePicker';
+import ThemedSelect from '../components/ThemedSelect';
 
 export default function SettingsProfile() {
   const {
@@ -593,40 +594,46 @@ export default function SettingsProfile() {
       <section className="settings-card">
         <h2 className="settings-card-title">Appearance &amp; Reading</h2>
         <div className="settings-form-grid">
-          <label className="settings-field">
+          <div className="settings-field">
             <span className="settings-label">Theme</span>
-            <select
+            <ThemedSelect
               value={prefs.theme}
               disabled={appearanceState.saving}
-              onChange={(e) => handlePreferencePatch({ theme: e.target.value }, setAppearanceState, 'Theme updated.')}
-            >
-              <option value="slate">Slate Dark (Default)</option>
-              <option value="oled">Pitch Black (OLED)</option>
-            </select>
-          </label>
-          <label className="settings-field">
+              ariaLabel="Theme"
+              onChange={(nextVal) => handlePreferencePatch({ theme: nextVal }, setAppearanceState, 'Theme updated.')}
+              options={[
+                { value: 'slate', label: 'Slate Dark (Default)' },
+                { value: 'oled', label: 'Pitch Black (OLED)' },
+              ]}
+            />
+          </div>
+          <div className="settings-field">
             <span className="settings-label">Reading font</span>
-            <select
+            <ThemedSelect
               value={prefs.readingFont}
               disabled={appearanceState.saving}
-              onChange={(e) => handlePreferencePatch({ readingFont: e.target.value }, setAppearanceState, 'Reading font updated.')}
-            >
-              <option value="sans">Sans-serif (IBM Plex)</option>
-              <option value="serif">Serif (Georgia Book)</option>
-              <option value="mono">Monospace (Typewriter)</option>
-            </select>
-          </label>
-          <label className="settings-field">
+              ariaLabel="Reading font"
+              onChange={(nextVal) => handlePreferencePatch({ readingFont: nextVal }, setAppearanceState, 'Reading font updated.')}
+              options={[
+                { value: 'sans', label: 'Sans-serif (IBM Plex)' },
+                { value: 'serif', label: 'Serif (Georgia Book)' },
+                { value: 'mono', label: 'Monospace (Typewriter)' },
+              ]}
+            />
+          </div>
+          <div className="settings-field">
             <span className="settings-label">Reading width</span>
-            <select
+            <ThemedSelect
               value={prefs.readingWidth}
               disabled={appearanceState.saving}
-              onChange={(e) => handlePreferencePatch({ readingWidth: e.target.value }, setAppearanceState, 'Reading width updated.')}
-            >
-              <option value="standard">Standard (860px)</option>
-              <option value="wide">Wide (1120px)</option>
-            </select>
-          </label>
+              ariaLabel="Reading width"
+              onChange={(nextVal) => handlePreferencePatch({ readingWidth: nextVal }, setAppearanceState, 'Reading width updated.')}
+              options={[
+                { value: 'standard', label: 'Standard (860px)' },
+                { value: 'wide', label: 'Wide (1120px)' },
+              ]}
+            />
+          </div>
         </div>
         {appearanceState.error && <p className="settings-note error">{appearanceState.error}</p>}
         {appearanceState.success && <p className="settings-note success">{appearanceState.success}</p>}
@@ -774,19 +781,21 @@ export default function SettingsProfile() {
                 placeholder="Re-enter PIN"
               />
             </label>
-            <label className="settings-field">
+            <div className="settings-field">
               <span className="settings-label">Auto-lock after inactivity</span>
-              <select
+              <ThemedSelect
                 value={prefs.autoLockMinutes}
-                onChange={(e) => handlePreferencePatch({ autoLockMinutes: Number(e.target.value) }, setPinState, 'Auto-lock timer updated.')}
-              >
-                <option value={0}>Manual / on new tab only</option>
-                <option value={1}>1 minute</option>
-                <option value={5}>5 minutes</option>
-                <option value={15}>15 minutes</option>
-                <option value={30}>30 minutes</option>
-              </select>
-            </label>
+                ariaLabel="Auto-lock after inactivity"
+                onChange={(nextVal) => handlePreferencePatch({ autoLockMinutes: Number(nextVal) }, setPinState, 'Auto-lock timer updated.')}
+                options={[
+                  { value: 0, label: 'Manual / on new tab only' },
+                  { value: 1, label: '1 minute' },
+                  { value: 5, label: '5 minutes' },
+                  { value: 15, label: '15 minutes' },
+                  { value: 30, label: '30 minutes' },
+                ]}
+              />
+            </div>
           </div>
           {pinState.error && <p className="settings-note error">{pinState.error}</p>}
           {pinState.success && <p className="settings-note success">{pinState.success}</p>}
@@ -907,21 +916,29 @@ export default function SettingsProfile() {
 
         <div className="settings-export-panel">
           <div className="settings-form-grid">
-            <label className="settings-field">
+            <div className="settings-field">
               <span className="settings-label">Export range</span>
-              <select value={exportMode} onChange={(e) => { setExportMode(e.target.value); setDataState({ error: '', success: '', working: false }); }}>
-                <option value="all">All data</option>
-                <option value="week">Last 7 days (1 week)</option>
-                <option value="last30">Last 30 days (1 month)</option>
-                <option value="single-month">Single month</option>
-                <option value="month-range">Range of months</option>
-                <option value="year">Single year</option>
-                <option value="custom">Custom date range</option>
-              </select>
-            </label>
+              <ThemedSelect
+                value={exportMode}
+                ariaLabel="Export range"
+                onChange={(nextVal) => {
+                  setExportMode(nextVal);
+                  setDataState({ error: '', success: '', working: false });
+                }}
+                options={[
+                  { value: 'all', label: 'All data' },
+                  { value: 'week', label: 'Last 7 days (1 week)' },
+                  { value: 'last30', label: 'Last 30 days (1 month)' },
+                  { value: 'single-month', label: 'Single month' },
+                  { value: 'month-range', label: 'Range of months' },
+                  { value: 'year', label: 'Single year' },
+                  { value: 'custom', label: 'Custom date range' },
+                ]}
+              />
+            </div>
 
             {exportMode === 'single-month' && (
-              <label className="settings-field">
+              <div className="settings-field">
                 <span className="settings-label">Month</span>
                 <ThemedDatePicker
                   mode="month"
@@ -930,18 +947,19 @@ export default function SettingsProfile() {
                   placeholder="Select month"
                   ariaLabel="Export month"
                 />
-              </label>
+              </div>
             )}
 
             {exportMode === 'year' && (
-              <label className="settings-field">
+              <div className="settings-field">
                 <span className="settings-label">Year</span>
-                <select value={exportYear} onChange={(e) => setExportYear(e.target.value)}>
-                  {exportYears.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </label>
+                <ThemedSelect
+                  value={exportYear}
+                  ariaLabel="Export year"
+                  onChange={(nextVal) => setExportYear(nextVal)}
+                  options={exportYears.map((y) => ({ value: String(y), label: String(y) }))}
+                />
+              </div>
             )}
           </div>
 

@@ -15,6 +15,7 @@ import { hasEmojiChars } from '../utils/preferences';
 import { SpaceIcon } from './MetaGlyphs';
 import SpaceIconPicker from './SpaceIconPicker';
 import SettingsItemMenu from './SettingsItemMenu';
+import ThemedSelect from './ThemedSelect';
 import './SettingsManager.css';
 
 const DEFAULT_SPACE_ICON = '';
@@ -177,22 +178,21 @@ export default function SpaceManager() {
           />
         </div>
 
-        <label className="settings-tool-field">
+        <div className="settings-tool-field">
           <span className="settings-tool-label">Tag</span>
-          <select
-            className="settings-tool-input"
+          <ThemedSelect
             value={tagId}
-            onChange={(event) => {
-              setTagId(event.target.value);
+            onChange={(nextVal) => {
+              setTagId(nextVal);
               setFeedback({ type: '', text: '' });
             }}
-          >
-            <option value="">None</option>
-            {tags.map((tag) => (
-              <option key={tag.id} value={tag.id}>{tag.name}</option>
-            ))}
-          </select>
-        </label>
+            ariaLabel="Tag"
+            options={[
+              { value: '', label: 'None' },
+              ...tags.map((tag) => ({ value: tag.id, label: tag.name })),
+            ]}
+          />
+        </div>
 
         <label className="settings-tool-toggle">
           <input

@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import CalendarGrid from '../components/CalendarGrid';
 import ThemedDatePicker from '../components/ThemedDatePicker';
+import ThemedSelect from '../components/ThemedSelect';
 import { MoodIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import './Calendar.css';
@@ -150,19 +151,17 @@ export default function Calendar() {
             Include shared
           </button>
 
-          <select
+          <ThemedSelect
+            compact
             className="calendar-mood-filter"
             value={moodFilter}
-            onChange={(e) => setMoodFilter(e.target.value)}
-            aria-label="Filter calendar by mood"
-          >
-            <option value="">All moods</option>
-            {MOOD_OPTIONS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+            onChange={(nextVal) => setMoodFilter(nextVal)}
+            ariaLabel="Filter calendar by mood"
+            options={[
+              { value: '', label: 'All moods' },
+              ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
+            ]}
+          />
 
           <div className="calendar-date-jump">
             <ThemedDatePicker
@@ -186,17 +185,17 @@ export default function Calendar() {
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
             </button>
-            <select
+            <ThemedSelect
+              compact
+              className="calendar-year-select"
               value={year}
-              onChange={(e) => handleChangeYear(parseInt(e.target.value, 10))}
-              aria-label="Select year"
-            >
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {activeYearSet.has(y) ? `${y} ·` : y}
-                </option>
-              ))}
-            </select>
+              onChange={(nextVal) => handleChangeYear(parseInt(nextVal, 10))}
+              ariaLabel="Select year"
+              options={years.map((y) => ({
+                value: y,
+                label: activeYearSet.has(y) ? `${y} ·` : String(y),
+              }))}
+            />
             <button
               type="button"
               className="calendar-year-step"
