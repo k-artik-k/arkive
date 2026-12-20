@@ -103,6 +103,9 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const loadingMoreRef = useRef(false);
   const queryKeyRef = useRef('');
 
+  const activeTagId = selectedTag?.id || initialTagId || '';
+  const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
+
   useEffect(() => {
     if (searchParams.get('quick') === '1') {
       window.requestAnimationFrame(() => quickInputRef.current?.focus?.());
@@ -131,9 +134,6 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 220);
     return () => clearTimeout(timer);
   }, [searchQuery]);
-
-  const activeTagId = selectedTag?.id || initialTagId || '';
-  const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
 
   const loadMomentum = useCallback(async () => {
     if (!user?.id) return;
