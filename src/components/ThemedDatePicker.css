@@ -25,6 +25,25 @@
   transition: border-color var(--transition), background-color var(--transition);
 }
 
+.themed-picker.compact .themed-picker-trigger {
+  height: 34px;
+  min-height: 34px;
+  padding: 5px 54px 5px 10px;
+  font-size: 12px;
+  line-height: 1.25;
+  box-sizing: border-box;
+}
+
+.themed-picker.compact .themed-picker-icon-btn,
+.themed-picker.compact .themed-picker-clear {
+  width: 24px;
+  height: 24px;
+}
+
+.themed-picker.compact .themed-picker-clear {
+  right: 28px;
+}
+
 .themed-picker-trigger:hover,
 .themed-picker-trigger[aria-expanded="true"] {
   border-color: var(--accent);
@@ -47,7 +66,7 @@
   transform: translateY(-50%);
   width: 24px;
   height: 24px;
-  border-radius: 0;
+  border-radius: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -68,7 +87,7 @@
   transform: translateY(-50%);
   width: 30px;
   height: 30px;
-  border-radius: 0;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -120,7 +139,7 @@
 .themed-picker-nav-btn {
   width: 30px;
   height: 30px;
-  border-radius: 0;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--text);
@@ -183,7 +202,7 @@
 
 .themed-picker-day {
   height: 32px;
-  border-radius: 0;
+  border-radius: 6px;
   font-size: 12.5px;
   color: var(--text);
   display: inline-flex;
@@ -222,7 +241,7 @@
 
 .themed-picker-month-btn {
   padding: 9px 4px;
-  border-radius: 0;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   font-size: 12.5px;
@@ -292,7 +311,7 @@
 
 .themed-picker-chip {
   padding: 4px 8px;
-  border-radius: 0;
+  border-radius: 4px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   font-size: 11.5px;

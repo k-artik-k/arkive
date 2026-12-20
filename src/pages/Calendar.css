@@ -29,7 +29,7 @@
 .calendar-year-step {
   width: 34px;
   height: 38px;
-  border-radius: 0;
+  border-radius: 6px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text-secondary);

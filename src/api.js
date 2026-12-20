@@ -116,8 +116,16 @@ export async function apiLogoutAll({ includeCurrent = false } = {}) {
   return data;
 }
 
-export async function apiUpdatePassword(password) {
-  return request('/auth/password', { method: 'PUT', body: { password } });
+export async function apiUpdatePassword(password, currentPassword = '') {
+  const data = await request('/auth/password', {
+    method: 'PUT',
+    body: {
+      password,
+      ...(currentPassword ? { current_password: currentPassword } : {}),
+    },
+  });
+  if (data?.token) await setNativeToken(data.token);
+  return data;
 }
 
 export function getGoogleAuthUrl(redirect = '/', mode = 'login') {
@@ -169,6 +177,11 @@ export async function apiGetReminderStatus({ date, start, end } = {}) {
   if (end) params.set('end', end);
   const qs = params.toString();
   return request(`/profile/reminder-status${qs ? `?${qs}` : ''}`);
+}
+
+export async function apiGetMomentum(dates = []) {
+  const qs = dates.length > 0 ? `?dates=${encodeURIComponent(dates.join(','))}` : '';
+  return request(`/profile/momentum${qs}`);
 }
 
 export async function apiGetActivityLogs() {
@@ -393,6 +406,10 @@ export async function apiGetSpaceCalendar(
 
 export async function apiMarkSpaceRead(spaceId) {
   return request(`/spaces/${encodeURIComponent(spaceId)}/read`, { method: 'POST' });
+}
+
+export async function apiLeaveSpace(spaceId) {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/leave`, { method: 'POST' });
 }
 
 export async function apiGetSpaceMembers(spaceId) {

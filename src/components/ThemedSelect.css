@@ -10,7 +10,7 @@
   padding: 8px 10px 8px 12px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 0;
+  border-radius: var(--radius);
   color: var(--text);
   font-size: 13.5px;
   display: flex;
@@ -23,9 +23,12 @@
 }
 
 .themed-select.compact .themed-select-trigger {
-  min-height: 32px;
+  height: 34px;
+  min-height: 34px;
   padding: 5px 8px 5px 10px;
   font-size: 12px;
+  line-height: 1.25;
+  box-sizing: border-box;
 }
 
 .themed-select-trigger:hover:not(:disabled),
@@ -67,7 +70,7 @@
   overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 0;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   padding: 4px;
   display: flex;
@@ -78,7 +81,7 @@
 .themed-select-option {
   width: 100%;
   padding: 7px 10px;
-  border-radius: 0;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;

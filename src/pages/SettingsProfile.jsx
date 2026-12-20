@@ -60,6 +60,7 @@ export default function SettingsProfile() {
   const [activityLogs, setActivityLogs] = useState([]);
   const [activityLoading, setActivityLoading] = useState(false);
 
+  const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [passwordState, setPasswordState] = useState({ error: '', success: '', saving: false });
@@ -351,6 +352,11 @@ export default function SettingsProfile() {
   }
 
   async function handlePasswordSave() {
+    if (profile?.has_password && !currentPassword) {
+      setPasswordState({ error: 'Enter your current password.', success: '', saving: false });
+      return;
+    }
+
     if (!password || password.length < 6) {
       setPasswordState({ error: 'Password must be at least 6 characters.', success: '', saving: false });
       return;
@@ -362,16 +368,23 @@ export default function SettingsProfile() {
     }
 
     setPasswordState({ error: '', success: '', saving: true });
-    const { error } = await updatePassword(password);
+    const { error } = await updatePassword(password, currentPassword);
 
     if (error) {
       setPasswordState({ error: error.message || 'Unable to update password.', success: '', saving: false });
       return;
     }
 
+    setCurrentPassword('');
     setPassword('');
     setPasswordConfirm('');
-    setPasswordState({ error: '', success: 'Password updated successfully.', saving: false });
+    setPasswordState({
+      error: '',
+      success: profile?.has_password
+        ? 'Password updated cleanly (other sessions signed out).'
+        : 'Password set successfully.',
+      saving: false,
+    });
   }
 
   async function handleGenerateRecoveryCode() {
@@ -857,6 +870,17 @@ export default function SettingsProfile() {
       <section className="settings-card">
         <h2 className="settings-card-title">Password</h2>
         <div className="settings-form-grid">
+          {profile?.has_password && (
+            <div className="settings-field">
+              <span className="settings-label">Current Password</span>
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                placeholder="Required to update password"
+              />
+            </div>
+          )}
           <div className="settings-field">
             <span className="settings-label">New Password</span>
             <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} />

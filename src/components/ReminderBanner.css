@@ -22,7 +22,7 @@
 .reminder-banner-dot {
   width: 9px;
   height: 9px;
-  border-radius: 0;
+  border-radius: 50%;
   background: var(--accent);
   flex-shrink: 0;
 }

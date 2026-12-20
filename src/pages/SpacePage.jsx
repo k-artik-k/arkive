@@ -4,15 +4,12 @@ import {
   apiGetSpace,
   apiGetSpaceCalendar,
   apiGetSpacePosts,
-  apiRegenerateSpaceLink,
-  apiUpdateSpacePreferences,
 } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
 import CalendarGrid from '../components/CalendarGrid';
 import TagPill from '../components/TagPill';
-import ConfirmDialog from '../components/ConfirmDialog';
 import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
 import { SpaceIcon } from '../components/MetaGlyphs';
@@ -68,14 +65,12 @@ export default function SpacePage() {
   const [errorInfo, setErrorInfo] = useState(null);
   const [searchSyntaxError, setSearchSyntaxError] = useState('');
   const [copied, setCopied] = useState(false);
-  const [actionMsg, setActionMsg] = useState('');
   const [selectedTag, setSelectedTag] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   const [spaceSearch, setSpaceSearch] = useState('');
   const [selectedMood, setSelectedMood] = useState('');
   const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'gallery' | 'calendar'
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
-  const [confirmRegen, setConfirmRegen] = useState(false);
 
   const currentYear = new Date().getFullYear();
   const [calYear, setCalYear] = useState(currentYear);
@@ -102,7 +97,6 @@ export default function SpacePage() {
     setSelectedMood('');
     setActiveTab('posts');
     setCalSelectedDate('');
-    setActionMsg('');
   }, [id]);
 
   // Debounce search inside space
@@ -299,47 +293,9 @@ export default function SpacePage() {
     try {
       await navigator.clipboard.writeText(getSharedSpaceUrl(space.share_link));
       setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard blocked
-    }
-  }
-
-  async function handleRegenerateLink() {
-    try {
-      const { space: updated } = await apiRegenerateSpaceLink(id);
-      if (updated) {
-        setSpace(updated);
-        setActionMsg('Invite link regenerated. Old invite links no longer work.');
-      }
-    } catch (err) {
-      setActionMsg(err.message || 'Could not regenerate link.');
-    } finally {
-      setConfirmRegen(false);
-    }
-  }
-
-  async function handleTogglePref(field) {
-    if (!space) return;
-    const nextVal = !space[field];
-    try {
-      const res = await apiUpdateSpacePreferences(id, { [field]: nextVal });
-      setSpace((prev) => ({
-        ...prev,
-        hidden: res.hidden,
-        muted: res.muted,
-      }));
-      setActionMsg(
-        field === 'hidden'
-          ? nextVal
-            ? 'Space hidden from your sidebar (you can unhide it in Settings -> Spaces).'
-            : 'Space restored to your sidebar.'
-          : nextVal
-            ? 'Unread badges muted for this space.'
-            : 'Unread badges enabled for this space.'
-      );
-      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
-    } catch (err) {
-      setActionMsg(err.message || 'Could not update space preference.');
     }
   }
 
@@ -376,7 +332,9 @@ export default function SpacePage() {
 
   const isOwner = space?.user_id === user?.id;
   const canWrite = isOwner || myRole === 'contributor';
-  const showCalendarTab = Boolean(space?.is_shared && space?.has_dated_posts);
+  const showCalendarTab = Boolean(
+    space?.is_shared && space?.has_dated_posts && space?.show_calendar !== false
+  );
   const displayedCount = Math.max(totalCount, posts.length);
 
   const calActiveYearSet = useMemo(() => new Set(calActiveYears), [calActiveYears]);
@@ -473,25 +431,13 @@ export default function SpacePage() {
 
         <div className="space-page-actions">
           {isOwner && (
-            <>
-              <button className="btn btn-ghost" onClick={handleCopyLink}>
-                {copied ? 'Copied' : 'Copy link'}
-              </button>
-              <button className="btn btn-ghost" onClick={() => setConfirmRegen(true)} title="Invalidate old invite links">
-                New link
-              </button>
-            </>
+            <button className="btn btn-ghost" onClick={handleCopyLink}>
+              {copied ? 'Copied' : 'Copy link'}
+            </button>
           )}
-          {!isOwner && (
-            <>
-              <button className="btn btn-ghost" onClick={() => handleTogglePref('muted')}>
-                {space?.muted ? 'Unmute' : 'Mute'}
-              </button>
-              <button className="btn btn-ghost" onClick={() => handleTogglePref('hidden')}>
-                {space?.hidden ? 'Unhide' : 'Hide'}
-              </button>
-            </>
-          )}
+          <button className="btn btn-ghost" onClick={() => navigate(`/space/${id}/settings`)}>
+            Settings
+          </button>
           {canWrite && (
             <button className="btn btn-primary" onClick={() => navigate(`/create?space=${id}`)}>
               New Post
@@ -499,10 +445,6 @@ export default function SpacePage() {
           )}
         </div>
       </div>
-
-      {actionMsg && (
-        <div className="space-page-notice">{actionMsg}</div>
-      )}
 
       {!isFiltering && activeTab === 'posts' && (
         <PinnedPostsRail
@@ -597,6 +539,7 @@ export default function SpacePage() {
               <div className="space-calendar-actions">
                 <div className="space-calendar-jump">
                   <ThemedDatePicker
+                    compact
                     mode="date"
                     value={calSelectedDate}
                     onChange={handleCalJumpToDate}
@@ -745,16 +688,6 @@ export default function SpacePage() {
           </div>
         )}
       </div>
-
-      {confirmRegen && (
-        <ConfirmDialog
-          title="Regenerate Invite Link"
-          message="Create a new share link for this space? Previous share links will immediately stop working."
-          confirmText="Regenerate"
-          onConfirm={handleRegenerateLink}
-          onCancel={() => setConfirmRegen(false)}
-        />
-      )}
 
       {lightboxPhoto && (
         <div

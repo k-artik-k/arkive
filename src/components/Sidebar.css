@@ -73,7 +73,7 @@
   right: -2px;
   width: 7px;
   height: 7px;
-  border-radius: 0;
+  border-radius: 50%;
   background: var(--accent);
   border: 1px solid var(--bg);
 }
@@ -117,7 +117,7 @@
   box-sizing: content-box;
   width: 18px;
   height: 18px;
-  border-radius: 0;
+  border-radius: 50%;
   overflow: hidden;
   border: 1px solid var(--border);
   display: inline-flex;
@@ -149,7 +149,7 @@
   text-transform: uppercase;
   padding: 2px 6px;
   border: 1px solid var(--border);
-  border-radius: 0;
+  border-radius: 6px;
   flex-shrink: 0;
 }
 
@@ -200,7 +200,7 @@
 .sidebar-add-btn {
   width: 32px;
   height: 32px;
-  border-radius: 0;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -239,7 +239,7 @@
   width: 32px;
   height: 32px;
   aspect-ratio: 1;
-  border-radius: 0;
+  border-radius: 50%;
   background: var(--bg);
   border: 1px solid var(--border);
   display: flex;

@@ -63,6 +63,7 @@ export default function CreatePost() {
 
   // Local draft auto-save recovery
   const [pendingLocalDraft, setPendingLocalDraft] = useState(null);
+  const [draftSavedAt, setDraftSavedAt] = useState('');
   const draftCheckDoneRef = useRef(false);
 
   useEffect(() => {
@@ -129,6 +130,7 @@ export default function CreatePost() {
             savedAt: new Date().toISOString(),
           })
         );
+        setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       } catch {
         // ignore storage quota error
       }
@@ -409,6 +411,7 @@ export default function CreatePost() {
               {vanishMode === 'custom' && (
                 <div className="create-post-option-sub">
                   <ThemedDatePicker
+                    compact
                     mode="datetime"
                     value={vanishCustom}
                     onChange={(val) => {
@@ -428,6 +431,7 @@ export default function CreatePost() {
               <label className="create-post-meta-label" htmlFor="post-unlock">Time-lock (Future Me)</label>
               <ThemedDatePicker
                 id="post-unlock"
+                compact
                 mode="datetime"
                 value={unlockAtInput}
                 onChange={(val) => {
@@ -586,10 +590,11 @@ export default function CreatePost() {
           <div className="create-post-date-field">
             <ThemedDatePicker
               id="post-date"
+              compact
               mode="date"
               value={dateTag}
               onChange={setDateTag}
-              placeholder="Optional date"
+              placeholder="Date"
               clearable
               ariaLabel="Entry date"
             />
@@ -627,6 +632,9 @@ export default function CreatePost() {
         {saveError && <p className="create-post-error">{saveError}</p>}
 
         <div className="create-post-actions">
+          {draftSavedAt && (
+            <span className="create-post-draft-status">Draft saved at {draftSavedAt}</span>
+          )}
           <button
             type="button"
             className="btn btn-outline"

@@ -16,7 +16,7 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 | `GET` | `/api/auth/google` | Public | Start Google OAuth PKCE flow (`?redirect=...&mode=login\|recover&client=mobile`) |
 | `POST` | `/api/auth/google/mobile-url` | Required | Issue pre-authenticated Google OAuth recovery/sign-in launch URL for mobile Custom Tabs (`{ redirect, mode }`) |
 | `GET` | `/api/auth/google/callback` | Public | Exchange code; sets `arkive_session` or redirects to `arkive://auth-callback` for mobile (`client=mobile`) |
-| `PUT` | `/api/auth/password` | Required | Set or update account password and log activity |
+| `PUT` | `/api/auth/password` | Required (rate-limited) | Verify `current_password` (when account already has a password), update password, rotate `token_version`, and refresh active session |
 | `DELETE` | `/api/auth/account` | Required | Delete account, owned R2/D1 media, spaces, posts, tags, and memberships |
 
 ---
@@ -30,6 +30,7 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 | `PUT` | `/api/profile/pin` | Required | Enable, change, or clear `app_pin_hash` (requires `current_pin` or account `password` when modifying an active PIN) |
 | `POST` | `/api/profile/pin/verify` | Required (rate-limited) | Verify the App Lock PIN |
 | `GET` | `/api/profile/reminder-status` | Required | Check if the user has posted today (`?date=YYYY-MM-DD&start=&end=`) -> `{ postedToday }` |
+| `GET` | `/api/profile/momentum` | Required | Streak, longest streak, monthly count, and 7-day cadence (`?dates=YYYY-MM-DD,...`) |
 | `POST` | `/api/profile/recovery-code` | Required | Generate/regenerate personal `ARK-XXXX-XXXX-XXXX-XXXX` backup recovery code |
 | `GET` | `/api/activity` | Required | Latest 50 security/account activity log entries (`activity_logs`) |
 
@@ -53,7 +54,7 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 | `POST` | `/api/posts` | Required | Create entry (`title`, `subtitle`, `body`, `mood`, `date_tag`, `vanish_at`, `unlock_at`, passphrase fields, `space_id` for owner/contributor, `tag_ids`) |
 | `PUT` | `/api/posts/:id` | Required | Author update; prevents content edits while time-locked and cleans up removed unlocked `/api/images/serve/*` assets |
 | `POST` | `/api/posts/:id/restore` | Required | Restore trashed entry (`deleted_at = NULL`) |
-| `POST` | `/api/posts/:id/recover` | Required | Owner-only recovery of a `v3` locked post using `{ password }`, `{ recovery_code }`, or `{ recover_token }` |
+| `POST` | `/api/posts/:id/recover` | Required (rate-limited) | Owner-only recovery of a `v3` locked post using `{ password }`, `{ recovery_code }`, or `{ recover_token }` |
 | `DELETE` | `/api/posts/:id` | Required | Soft-delete to Trash by default (`?permanent=1` hard-deletes & cleans exclusive media; space owners detach contributor posts) |
 | `POST` | `/api/posts/:id/reactions` | Required | Toggle reaction (`{ emoji }`, key or label) on published space entries |
 | `POST` | `/api/posts/:id/comments` | Required | Add reply (`{ body }`) on published space entries |
@@ -68,12 +69,14 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 |---|---|---|---|
 | `GET` | `/api/spaces` | Required | List `{ owned, shared }` spaces (`shared` includes `unread_count`, `my_role`, `hidden`, `muted`) |
 | `POST` | `/api/spaces` | Required | Create space (enforces unique name per user, case-insensitive) |
-| `GET` | `/api/spaces/:id` | Required | Get space metadata with caller's `my_role`, `hidden`, `muted` |
-| `PUT` | `/api/spaces/:id` | Required | Owner-only update (unique name check) |
+| `GET` | `/api/spaces/:id` | Required | Get space metadata with `my_role`, `hidden`, `muted`, `is_shared`, `has_dated_posts`, `dated_count`, `show_calendar` |
+| `PUT` | `/api/spaces/:id` | Required | Owner-only update (`name`, `icon`, `tag_id`, `show_in_menu`, `show_calendar`, unique name check) |
 | `DELETE` | `/api/spaces/:id` | Required | Owner-only delete |
 | `POST` | `/api/spaces/:id/regenerate-link` | Required | Owner-only: replace `share_link` UUID immediately invalidating old invite links |
 | `POST` | `/api/spaces/:id/preferences` | Required | Member-only: toggle `{ hidden?: boolean, muted?: boolean }` for the shared space |
+| `POST` | `/api/spaces/:id/leave` | Required | Member-only: leave a shared space and clear personal read state |
 | `GET` | `/api/spaces/:id/posts` | Required | Paginated space posts (`?page=&tag=&search=&mood=&exclude_pinned=1`), `pinnedPosts`, `totalCount`, `unreadCount`, `lastReadAt`, `myRole` |
+| `GET` | `/api/spaces/:id/calendar` | Required | Calendar entries, `years`, `activeYears`, `stats`, and `moodCounts` for an authorized space (`?year=YYYY&includeAll=1&mood=`) |
 | `POST` | `/api/spaces/:id/read` | Required | Mark shared space as read |
 | `GET` | `/api/spaces/:id/members` | Required | Owner-only member list with `role` (`reader` \| `contributor`) and profile avatars |
 | `POST` | `/api/spaces/:id/members` | Required | Owner-only add member by exact username with `{ username, role }` |

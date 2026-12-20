@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   apiBulkPosts,
   apiCreatePost,
+  apiGetMomentum,
   apiGetOnThisDayPosts,
   apiGetPinnedPosts,
   apiGetPosts,
@@ -21,8 +22,33 @@ import { formatLocalDateTag } from '../utils/dateHelpers';
 import { formatSpaceOptionLabel, getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize';
-import { notifyError } from '../utils/toast';
+import { notifyError, notifyToast } from '../utils/toast';
 import './Home.css';
+
+const DAILY_PROMPTS = [
+  'What felt heavier or lighter today?',
+  'One small detail from today worth keeping.',
+  'What is quietly taking up space in your head?',
+  'One small moment worth remembering today.',
+  'What would make tomorrow feel like a win?',
+  'If nobody else read this, what would you say?',
+];
+
+function getLast7LocalDays() {
+  const days = [];
+  const base = new Date();
+  base.setHours(12, 0, 0, 0);
+  const letters = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date(base.getTime() - i * 86400000);
+    days.push({
+      date: formatLocalDateTag(d),
+      label: letters[d.getDay()],
+      isToday: i === 0,
+    });
+  }
+  return days;
+}
 
 export default function Home({ searchQuery = '', initialTagId = '' }) {
   const { user } = useAuth();
@@ -42,10 +68,13 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const [selectedMood, setSelectedMood] = useState('');
   const [selectedTag, setSelectedTag] = useState(null);
 
-  // Quick thought bar
+  // Quick thought bar & momentum
   const [quickText, setQuickText] = useState('');
   const [quickMood, setQuickMood] = useState('');
   const [quickSaving, setQuickSaving] = useState(false);
+  const [momentum, setMomentum] = useState(null);
+  const [promptIndex, setPromptIndex] = useState(() => new Date().getDate() % DAILY_PROMPTS.length);
+  const quickInputRef = useRef(null);
 
   // Bulk select state
   const [selectMode, setSelectMode] = useState(false);
@@ -73,25 +102,39 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const activeTagId = selectedTag?.id || initialTagId || '';
   const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
 
-  // Load tags, writable spaces, and On This Day memories
+  const loadMomentum = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const days = getLast7LocalDays();
+      const res = await apiGetMomentum(days.map((d) => d.date));
+      setMomentum(res);
+    } catch {
+      // non-fatal momentum fetch
+    }
+  }, [user?.id]);
+
+  // Load tags, writable spaces, momentum, and On This Day memories
   useEffect(() => {
     if (!user?.id) return;
     let cancelled = false;
     const now = new Date();
     const monthDay = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const year = String(now.getFullYear());
+    const days = getLast7LocalDays();
 
     Promise.all([
       apiGetTags().catch(() => ({ tags: [] })),
       apiGetSpaces().catch(() => ({ owned: [], shared: [] })),
       apiGetOnThisDayPosts({ monthDay, year }).catch(() => ({ posts: [] })),
-    ]).then(([tagRes, spaceRes, otdRes]) => {
+      apiGetMomentum(days.map((d) => d.date)).catch(() => null),
+    ]).then(([tagRes, spaceRes, otdRes, momRes]) => {
       if (cancelled) return;
       const tags = tagRes.tags || [];
       setAllTags([...tags].sort((a, b) => a.name.localeCompare(b.name)));
       const writable = [...(spaceRes.owned || []), ...(spaceRes.shared || []).filter((s) => s.my_role === 'contributor')];
       setAllSpaces(writable);
       setOnThisDayPosts(otdRes.posts || []);
+      if (momRes) setMomentum(momRes);
     });
 
     return () => {
@@ -181,10 +224,11 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   useEffect(() => {
     function handleRefresh() {
       loadInitial();
+      loadMomentum();
     }
     window.addEventListener('arkive:posts-refresh', handleRefresh);
     return () => window.removeEventListener('arkive:posts-refresh', handleRefresh);
-  }, [loadInitial]);
+  }, [loadInitial, loadMomentum]);
 
   const loadMorePosts = useCallback(async () => {
     if (!user || !hasMoreRef.current || loadingMoreRef.current) return;
@@ -252,6 +296,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   function handlePostDeleted(postId) {
     setPosts((prev) => prev.filter((post) => post.id !== postId));
     setPinnedPosts((prev) => prev.filter((post) => post.id !== postId));
+    loadMomentum();
   }
 
   function handlePostUpdated(updatedPost, updatedTags) {
@@ -302,7 +347,9 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         setPosts((prev) => [created, ...prev]);
         setQuickText('');
         setQuickMood('');
+        notifyToast('Logged for today.', 'success');
         window.dispatchEvent(new Event('arkive:post-created'));
+        loadMomentum();
       }
     } catch (err) {
       notifyError(err);
@@ -418,9 +465,72 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     </div>
   );
 
+  const last7Days = getLast7LocalDays();
+  const momentumCountMap = new Map((momentum?.last7 || []).map((item) => [item.date, item.count]));
+  const currentPrompt = DAILY_PROMPTS[promptIndex % DAILY_PROMPTS.length];
+
+  function handleUsePrompt() {
+    setQuickText((prev) => (prev.trim() ? prev : `${currentPrompt} — `));
+    quickInputRef.current?.focus();
+  }
+
+  const momentumStrip = momentum && !isFiltering && (
+    <div className="home-momentum-bar">
+      <div className="home-momentum-left">
+        <div className="home-streak-dots" aria-label="Last 7 days writing cadence">
+          {last7Days.map((day) => {
+            const cnt = momentumCountMap.get(day.date) || 0;
+            return (
+              <span
+                key={day.date}
+                className={`home-streak-day ${cnt > 0 ? 'done' : ''} ${day.isToday ? 'today' : ''}`}
+                title={`${day.date}: ${cnt} ${cnt === 1 ? 'entry' : 'entries'}`}
+              >
+                {day.label}
+              </span>
+            );
+          })}
+        </div>
+        <div className="home-momentum-stats">
+          <span className="home-momentum-streak">
+            {momentum.currentStreak > 0
+              ? `${momentum.currentStreak}d streak`
+              : 'Write today to start a streak'}
+          </span>
+          <span className="home-momentum-sep">·</span>
+          <span>{momentum.monthEntries} this month</span>
+        </div>
+      </div>
+
+      <div className="home-momentum-prompt">
+        <button
+          type="button"
+          className="home-prompt-use"
+          onClick={handleUsePrompt}
+          title="Use this reflection prompt"
+        >
+          {currentPrompt}
+        </button>
+        <button
+          type="button"
+          className="home-prompt-next"
+          onClick={() => setPromptIndex((prev) => (prev + 1) % DAILY_PROMPTS.length)}
+          title="Next prompt"
+          aria-label="Next reflection prompt"
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="23 4 23 10 17 10" />
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  );
+
   const quickThoughtBar = (
     <form className="home-quick-bar" onSubmit={handleQuickThoughtSubmit}>
       <input
+        ref={quickInputRef}
         type="text"
         className="home-quick-input"
         value={quickText}
@@ -553,6 +663,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     return (
       <div className="home-page">
         <div className="home-feed">
+          {momentumStrip}
           {quickThoughtBar}
           {onThisDayCard}
           {filterBar}
@@ -587,6 +698,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       <PinnedPostsRail posts={pinnedPosts} createPath="/create" createLabel="New Post" />
 
       <div className="home-feed">
+        {momentumStrip}
         {quickThoughtBar}
         {onThisDayCard}
         {filterBar}

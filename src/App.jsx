@@ -13,6 +13,7 @@ const Calendar = lazy(() => import('./pages/Calendar'));
 const CreatePost = lazy(() => import('./pages/CreatePost'));
 const ReadPost = lazy(() => import('./pages/ReadPost'));
 const SpacePage = lazy(() => import('./pages/SpacePage'));
+const SpaceSettings = lazy(() => import('./pages/SpaceSettings'));
 const SharedSpacePage = lazy(() => import('./pages/SharedSpacePage'));
 const SettingsProfile = lazy(() => import('./pages/SettingsProfile'));
 const SettingsSpaces = lazy(() => import('./pages/SettingsSpaces'));
@@ -117,6 +118,13 @@ function AppRoutes() {
           <ProtectedRoute>
             <Layout>
               <SpacePage />
+            </Layout>
+          </ProtectedRoute>
+        } />
+        <Route path="/space/:id/settings" element={
+          <ProtectedRoute>
+            <Layout>
+              <SpaceSettings />
             </Layout>
           </ProtectedRoute>
         } />

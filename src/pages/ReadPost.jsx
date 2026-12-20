@@ -616,6 +616,12 @@ export default function ReadPost() {
   }
 
   const displayBody = decryptedBody !== null ? decryptedBody : post.body;
+  const bodyPlainText = String(displayBody || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const wordCount = bodyPlainText ? bodyPlainText.split(' ').length : 0;
+  const readMinutes = Math.max(1, Math.ceil(wordCount / 200));
   const vanishBadge = formatVanishBadge(post.vanish_at);
   const moodOption = getMoodOption(post.mood);
   const parsedDateTag = parseDateTag(post.date_tag);
@@ -760,6 +766,7 @@ export default function ReadPost() {
               <label className="read-post-edit-label" htmlFor="edit-post-date">Date</label>
               <ThemedDatePicker
                 id="edit-post-date"
+                compact
                 mode="date"
                 value={editDateTag}
                 onChange={setEditDateTag}
@@ -794,6 +801,7 @@ export default function ReadPost() {
                 <label className="read-post-edit-label" htmlFor="edit-post-vanish-custom">Vanish at</label>
                 <ThemedDatePicker
                   id="edit-post-vanish-custom"
+                  compact
                   mode="datetime"
                   value={editVanishCustom}
                   onChange={(val) => {
@@ -855,6 +863,9 @@ export default function ReadPost() {
               </span>
             )}
             <span className="read-post-date">{displayDateLabel}</span>
+            {wordCount > 0 && (
+              <span className="read-post-date">{wordCount} {wordCount === 1 ? 'word' : 'words'} · {readMinutes} min read</span>
+            )}
             {post.is_draft && (
               <span style={{ fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-elevated)', padding: '1px 8px', borderRadius: 'var(--radius-pill)' }}>
                 Draft

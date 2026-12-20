@@ -22,7 +22,7 @@ Guide for running **arKive** locally, applying Cloudflare D1 migrations, configu
    ```ini
    JWT_SECRET=dev-only-change-this-secret-in-production
    ```
-3. Apply all local D1 migrations (`0001` through `0006`):
+3. Apply all local D1 migrations (`0001` through `0007`):
    ```powershell
    npx wrangler d1 execute arkive-db --local --file=migrations/0001_schema.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0002_media_chunks.sql
@@ -30,6 +30,7 @@ Guide for running **arKive** locally, applying Cloudflare D1 migrations, configu
    npx wrangler d1 execute arkive-db --local --file=migrations/0004_vanish_and_recovery.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0005_space_reads.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0006_features_v2.sql
+   npx wrangler d1 execute arkive-db --local --file=migrations/0007_space_settings.sql
    ```
 4. Build and start the full-stack local server (frontend + Pages Functions + local D1):
    ```powershell
@@ -42,7 +43,7 @@ Guide for running **arKive** locally, applying Cloudflare D1 migrations, configu
 
 ## 3. Security Headers (`public/_headers`)
 
-`public/_headers` configures CSP and Permissions-Policy including `microphone=(self)` and `media-src 'self' blob:;` so inline voice-memo recording (`MediaRecorder`) and `<audio controls>` playback work in production alongside image uploads and OAuth redirects.
+`public/_headers` configures CSP, HSTS, COOP, and `Permissions-Policy` including `microphone=(self)` and `media-src 'self' blob:;` so inline voice-memo recording (`MediaRecorder`) and `<audio controls>` playback work in production alongside image uploads and OAuth redirects. Worker API responses additionally enforce `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on dynamic JSON routes.
 
 ---
 
@@ -63,10 +64,10 @@ npx wrangler pages secret put GOOGLE_CLIENT_SECRET
 Apply new migrations to the remote D1 database (skip migrations already applied to an existing DB):
 
 ```powershell
-npx wrangler d1 execute arkive-db --remote --file=migrations/0006_features_v2.sql
+npx wrangler d1 execute arkive-db --remote --file=migrations/0007_space_settings.sql
 ```
 
-For a brand-new database, run `0001` through `0006` in order:
+For a brand-new database, run `0001` through `0007` in order:
 
 ```powershell
 npx wrangler d1 execute arkive-db --remote --file=migrations/0001_schema.sql
@@ -75,6 +76,7 @@ npx wrangler d1 execute arkive-db --remote --file=migrations/0003_rate_limits.sq
 npx wrangler d1 execute arkive-db --remote --file=migrations/0004_vanish_and_recovery.sql
 npx wrangler d1 execute arkive-db --remote --file=migrations/0005_space_reads.sql
 npx wrangler d1 execute arkive-db --remote --file=migrations/0006_features_v2.sql
+npx wrangler d1 execute arkive-db --remote --file=migrations/0007_space_settings.sql
 ```
 
 Build and deploy to Cloudflare Pages:

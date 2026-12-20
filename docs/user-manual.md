@@ -35,23 +35,25 @@ Under **Profile -> Daily Writing Reminder**:
 
 ## 3. Writing & Organizing Entries
 
-### Quick Capture & New Post
-- **Quick Thought Bar:** Type a single line directly in the **Quick thought for today...** bar on Home, pick an optional mood, and press **Save** to log a fast entry.
-- **Full Composer:** Click **Create** in the top-right header (or press `Ctrl + K` / `Cmd + K`) to open **New Post**.
-- **Auto-Save Drafts:** Unsaved composer text is backed up automatically in local storage. If a tab closes unexpectedly, arKive offers a **Restore draft** banner when you return.
+### Quick Capture, Momentum & New Post
+- **Writing Momentum & Daily Prompts:** Home displays a 7-day writing cadence bar (`M T W T F S S`), your active streak, monthly count, and a clickable reflection prompt button right above Quick Thought.
+- **Quick Thought Bar:** Type a single line directly in the **Quick thought for today...** bar on Home, pick an optional mood from the themed dropdown, and press **Save** to log a fast entry.
+- **Streamlined Composer:** Click **Create** in the top-right header (or press `Ctrl + K` / `Cmd + K`) to open **New Post** with **Title**, **Subtitle**, a compact toolbar (**Space**, **Date**, **Mood**, **Tags**), and an expandable **Options** panel at the top right for **Vanish mode**, **Time-lock (Future Me)**, and **Templates**.
+- **Auto-Save Drafts:** Unsaved composer text is backed up automatically in local storage (`Draft saved at ...` indicator in the composer footer). If a tab closes unexpectedly, arKive offers a **Restore draft** banner when you return.
 
 ### Rich Editor Features
 - **Formatting:** Bold, Italic, Strikethrough, Underline, `H1–H3`, bullet lists, numbered lists (`1.`), blockquotes, code blocks (`</>`), horizontal dividers, hyperlinks, and **interactive checklists**.
 - **Voice Memos:** Record audio directly from your microphone (or upload audio files) to embed an inline playable `<audio controls>` player inside your entry.
 - **Images & Drag/Paste:** Upload images from the toolbar or paste/drop images straight into the editor — pasted/dropped image files upload directly to media storage instead of bloating entry text.
 - **Entry Linking (`[[]]`) & Backlinks:** Click `[[]]` in the toolbar to search and insert a clickable link (`[[Entry Title]]`) to another entry. Any entry referenced by another entry displays a **Referenced in** backlinks section at the bottom when reading.
-- **Word & Character Counter:** Live word and character counts display cleanly below the editor.
+- **Word Count & Reading Time:** Reading an entry shows word count and estimated reading minutes beside its date and space badges.
+- **Word & Character Counter:** Live word and character counts display cleanly below the editor while writing.
 
 ### Templates, Moods, Tags, Spaces & Dates
-- **Templates:** Pick built-in prompts (*Morning Pages*, *Evening Reflection*, *Daily Gratitude*, *Weekly Review*) from the **Use template...** dropdown, or click **Save template** to save your current layout as a reusable custom template.
-- **Mood Check-in:** Pick a mood (*Happy*, *Calm*, *Grateful*, *Reflective*, *Excited*, *Tired*, *Anxious*, *Sad*) when creating or editing. Moods appear on cards, Calendar insights, and feed filters.
-- **Space:** Choose **Private only**, one of your owned spaces (with customizable monochrome SVG default space icons under Sidebar create or **Profile -> Spaces**), or any shared space where you hold **Contributor** permission.
-- **Date:** Click inside the dark themed Date picker (or leave empty to auto-parse a diary date from the title on creation).
+- **Templates:** Open **Options** in **New Post** to apply built-in prompts (*Morning Pages*, *Evening Reflection*, *Daily Gratitude*, *Weekly Review*) or click **Save** to store your current layout as a reusable custom template.
+- **Mood Check-in:** Pick a mood (*Happy*, *Calm*, *Grateful*, *Reflective*, *Excited*, *Tired*, *Anxious*, *Sad*) from the composer toolbar dropdown or Home filter bar. Moods appear on cards, Calendar insights, and feed filters.
+- **Space:** Choose **Private only**, one of your owned spaces (with customizable monochrome SVG default space icons under Sidebar create, **Settings** on a space, or **Profile -> Spaces**), or any shared space where you hold **Contributor** permission.
+- **Date:** Click the **Date** selector (themed dark date picker, or leave empty to auto-parse a diary date from the title on creation).
 - **Tags:** Assign color-coded tags (`1–20` characters; customize presets including rich brown `#8b4513` or any `#hex` under **Profile -> Tags**). Clicking any tag pill filters entries immediately (including from Reading View).
 
 ### Image Lightbox, Bulk Organize & Trash
@@ -64,11 +66,11 @@ Under **Profile -> Daily Writing Reminder**:
 ## 4. Vanish Mode & Time-Locked Letters
 
 ### Vanish Mode (Timed Rant with Confirmation)
-1. Under **Vanish mode**, pick `1 hour`, `6 hours`, `24 hours`, `3 days`, `7 days`, or a custom future date/time.
+1. Click **Options -> Vanish mode** in **New Post** and pick `1 hour`, `6 hours`, `24 hours`, `3 days`, `7 days`, or a custom future date/time.
 2. When expired, a confirmation dialog prompts you to **Delete** (moves to Trash), **Keep**, **+24h**, or **Ask later**. Nothing deletes silently.
 
 ### Time-Locked Letters ("Letter to Future Me")
-1. Set a future unlock date/time in **Time-lock (Future Me)** when creating an entry.
+1. Open **Options -> Time-lock (Future Me)** when creating an entry and choose any future date/time (past dates/times are disabled and rejected server-side).
 2. Until that unlock timestamp arrives, the server withholds the entry body and subtitle cleanly — even on direct API fetches — displaying a **Sealed until ...** capsule. Once the date passes, the letter opens automatically.
 
 ---
@@ -87,14 +89,16 @@ Under **Profile -> Daily Writing Reminder**:
 
 ---
 
-## 6. Shared Spaces (Roles, Unread Tracking, Reactions & Gallery)
+## 6. Shared Spaces (Roles, Space Settings, Space Calendar & Gallery)
 
 - **Unique Names:** Owned space names are unique per account (case-insensitive).
-- **Roles (`Reader` vs `Contributor`):** Under **Profile -> People**, choose whether an added user is a **Reader** (view-only) or **Contributor** (can publish their own entries inside that space). You can switch roles anytime.
+- **Roles (`Reader` vs `Contributor`):** Under a space's **Settings** page (or **Profile -> People**), choose whether an added user is a **Reader** (view-only) or **Contributor** (can publish their own entries inside that space). You can switch roles or remove members anytime.
+- **Per-Space Settings (`/space/:id/settings`):** Click **Settings** in any space header:
+  - **Owners** manage **(1) Identity & Appearance** (name, SVG icon, default linked tag, sidebar visibility), **(2) Sharing & Invite Link** (`Copy link`, **`New link`** to invalidate old invite URLs immediately, and toggling whether shared members see the Space **Calendar** tab), and **(3) Members & Permissions**.
+  - **Shared members** manage **(4) View Preferences**: **Mute** unread badges, **Hide** from sidebar (re-enable anytime under **Profile -> Spaces -> Hidden Shared Spaces**), **Mark all as read**, or **Leave shared space**.
+- **Shared Space Calendar Tab:** When a space is shared and contains dated entries (and the owner has not disabled the toggle), a **Calendar** tab appears beside **Posts** and **Gallery** inside that space so members can browse dated shared memories by day and year (writers see an option to add entries for any date).
 - **Unread Badges & Divider:** Shared spaces display unread post counts in parenthesis in the sidebar (e.g. `Dinacharya (2)`). When opening a space with new entries, a **New posts above · Previously read below** divider marks where you last caught up.
-- **Mute / Hide:** On any shared space, use **Mute** to silence unread count badges or **Hide** to remove it from your sidebar (restore anytime under **Profile -> Spaces -> Hidden Shared Spaces**).
 - **Reactions, Replies & Gallery:** Readers and members can react with clean vector icons (Love, Appreciate, Smile, Insightful, Save, Notable) and post replies/comments at the bottom of published space entries, search inside the space, or switch to the **Gallery** tab to browse photos across entries.
-- **Regenerate Invite Link:** Owners can click **New link** on a space (or **Regenerate link** in **Profile -> Spaces**) to invalidate old share URLs immediately.
 
 ---
 
@@ -102,7 +106,7 @@ Under **Profile -> Daily Writing Reminder**:
 
 - **On This Day:** Entries from previous years on today's month & day appear in an **On this day in past years** strip on Home.
 - **Calendar, All-Year Browsing & Day Reader:** Open **Calendar** to browse any historical year (`1970` onward, via the year selector, `<`/`>` year arrows, or clickable **Years with entries** chips), use **Read date...** to jump straight to any day, toggle **All entries** or **Include shared**, filter by mood, view your **Active days** and **Longest streak**, and click any date in the grid to read full previews, flip across entry days (`Prev entry day` / `Next entry day`), open entries directly, or start a new entry for that exact date.
-- **Search & Power Operators (`.*` button):** Global search (Home / **All (incl. Shared)**) and Space Search match titles, subtitles, unlocked non-time-locked bodies, tags, moods, and dates (`2026-12-16`, `16/12/2026`, `December`, `16 Dec 2026`, etc.), and support full boolean & regex syntax:
+- **Search & Power Operators:** Global search (Home / **All (incl. Shared)**) and Space Search match titles, subtitles, unlocked non-time-locked bodies, tags, moods, and dates (`2026-12-16`, `16/12/2026`, `December`, `16 Dec 2026`, etc.), and support boolean & regex syntax:
   - `a && b` / `a AND b` — both must match
   - `a || b` / `a OR b` — either matches
   - `!word` / `-word` — exclude entries matching `word`

@@ -93,6 +93,7 @@ export default function ThemedDatePicker({
   placeholder = 'Select',
   clearable = false,
   disablePast = false,
+  compact = false,
   className = '',
   ariaLabel = '',
 }) {
@@ -363,7 +364,7 @@ export default function ThemedDatePicker({
     ).getTime() <= nowMs;
 
   return (
-    <div className={`themed-picker ${className}`.trim()}>
+    <div className={`themed-picker ${compact ? 'compact' : ''} ${className}`.trim()}>
       <div className="themed-picker-control">
         <button
           ref={triggerRef}

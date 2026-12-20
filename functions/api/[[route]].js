@@ -56,18 +56,32 @@ app.use('*', async (c, next) => {
     return new Response(null, { status: 204, headers });
   }
   await next();
-  if (allowedOrigin) {
-    try {
+  try {
+    c.res.headers.set('X-Content-Type-Options', 'nosniff');
+    c.res.headers.set('X-Frame-Options', 'DENY');
+    c.res.headers.set('Referrer-Policy', 'no-referrer');
+    if (!c.res.headers.has('Cache-Control')) {
+      c.res.headers.set('Cache-Control', 'no-store');
+    }
+    if (allowedOrigin) {
       c.res.headers.set('Access-Control-Allow-Origin', allowedOrigin);
       c.res.headers.set('Access-Control-Allow-Credentials', 'true');
       c.res.headers.append('Vary', 'Origin');
-    } catch {
-      const cloned = new Response(c.res.body, c.res);
+    }
+  } catch {
+    const cloned = new Response(c.res.body, c.res);
+    cloned.headers.set('X-Content-Type-Options', 'nosniff');
+    cloned.headers.set('X-Frame-Options', 'DENY');
+    cloned.headers.set('Referrer-Policy', 'no-referrer');
+    if (!cloned.headers.has('Cache-Control')) {
+      cloned.headers.set('Cache-Control', 'no-store');
+    }
+    if (allowedOrigin) {
       cloned.headers.set('Access-Control-Allow-Origin', allowedOrigin);
       cloned.headers.set('Access-Control-Allow-Credentials', 'true');
       cloned.headers.append('Vary', 'Origin');
-      c.res = cloned;
     }
+    c.res = cloned;
   }
 });
 
@@ -388,6 +402,8 @@ function formatSpace(row) {
     icon: row.icon,
     tag_id: row.tag_id || null,
     show_in_menu: Boolean(row.show_in_menu),
+    show_calendar:
+      row.show_calendar === undefined || row.show_calendar === null ? true : Boolean(row.show_calendar),
     share_link: row.share_link,
     created_at: row.created_at,
     unread_count: Number(row.unread_count || 0),
@@ -885,7 +901,9 @@ app.get('/images/serve/*', async (c) => {
             'Content-Length': String(parsedRange.end - parsedRange.start + 1),
             'Accept-Ranges': 'bytes',
             'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'public, max-age=31536000, immutable',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Cross-Origin-Resource-Policy': 'cross-origin',
+            'Cache-Control': 'private, max-age=86400',
           },
         });
       }
@@ -895,7 +913,9 @@ app.get('/images/serve/*', async (c) => {
           'Content-Length': String(total),
           'Accept-Ranges': 'bytes',
           'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Cross-Origin-Resource-Policy': 'cross-origin',
+          'Cache-Control': 'private, max-age=86400',
         },
       });
     }
@@ -946,7 +966,9 @@ app.get('/images/serve/*', async (c) => {
         'Content-Length': String(slice.byteLength),
         'Accept-Ranges': 'bytes',
         'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Cache-Control': 'private, max-age=86400',
       },
     });
   }
@@ -957,7 +979,9 @@ app.get('/images/serve/*', async (c) => {
       'Content-Length': String(bytes.byteLength),
       'Accept-Ranges': 'bytes',
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'Cache-Control': 'private, max-age=86400',
     },
   });
 });
@@ -1487,17 +1511,65 @@ app.get('/auth/google/callback', async (c) => {
 
 app.put('/auth/password', requireAuth, async (c) => {
   const userId = c.get('userId');
+  const secret = c.env?.JWT_SECRET;
+  const db = c.env.DB;
+  const ip = getClientIp(c);
+  const rate = await checkAuthRateLimit(db, `pwchange:${userId}`, ip);
+  if (!rate.allowed) {
+    return c.json({ error: 'Too many password update attempts. Please wait a few minutes.' }, 429);
+  }
+
   const body = await c.req.json().catch(() => ({}));
   const password = typeof body.password === 'string' ? body.password : '';
+  const currentPassword = typeof body.current_password === 'string' ? body.current_password : '';
 
   if (password.length < 6 || password.length > 128) {
     return c.json({ error: 'Password must be between 6 and 128 characters' }, 400);
   }
 
+  const userRow = await db
+    .prepare('SELECT id, password_hash, token_version FROM users WHERE id = ?')
+    .bind(userId)
+    .first();
+  if (!userRow) {
+    return c.json({ error: 'Account not found' }, 404);
+  }
+
+  const hasExistingPassword = Boolean(
+    userRow.password_hash &&
+      !userRow.password_hash.startsWith('GOOGLE_OAUTH:') &&
+      !userRow.password_hash.startsWith('MIGRATION_LOCKED:')
+  );
+  if (hasExistingPassword) {
+    if (!currentPassword) {
+      return c.json({ error: 'Current password is required to change your password' }, 400);
+    }
+    const currentOk = await verifyPassword(currentPassword, userRow.password_hash);
+    if (!currentOk) {
+      return c.json({ error: 'Current password is incorrect' }, 401);
+    }
+  }
+
+  await clearAuthRateLimit(db, `pwchange:${userId}`, ip);
   const passwordHash = await hashPassword(password);
-  await c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(passwordHash, userId).run();
-  await logActivity(c.env.DB, userId, 'password_change', 'Account password updated');
-  return c.json({ ok: true });
+  const nextVersion = (Number(userRow.token_version) || 1) + 1;
+  await db
+    .prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?')
+    .bind(passwordHash, nextVersion, userId)
+    .run();
+  await logActivity(db, userId, 'password_change', 'Account password updated (other sessions revoked)');
+
+  const isHttps = new URL(c.req.url).protocol === 'https:';
+  const includeToken = c.req.header('X-Arkive-Client') === 'mobile';
+  let refreshedToken = null;
+  if (secret) {
+    refreshedToken = await signJwt(userId, secret, nextVersion);
+    c.header('Set-Cookie', buildSessionCookie(refreshedToken, isHttps));
+  }
+  return c.json({
+    ok: true,
+    ...(includeToken && refreshedToken ? { token: refreshedToken } : {}),
+  });
 });
 
 app.delete('/auth/account', requireAuth, async (c) => {
@@ -1756,6 +1828,80 @@ app.get('/profile/reminder-status', requireAuth, async (c) => {
   }
 
   return c.json({ postedToday: Boolean(row), date: localDate });
+});
+
+app.get('/profile/momentum', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const rawDates = (c.req.query('dates') || '').split(',').map((d) => d.trim()).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 14);
+  const today = rawDates[rawDates.length - 1] || nowIso().slice(0, 10);
+
+  const { results } = await db
+    .prepare(
+      `SELECT COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) AS entry_date, COUNT(*) AS cnt
+       FROM posts
+       WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0
+       GROUP BY entry_date`
+    )
+    .bind(userId)
+    .all();
+
+  const countsMap = new Map();
+  let totalEntries = 0;
+  let monthEntries = 0;
+  const monthPrefix = today.slice(0, 7);
+  for (const r of results || []) {
+    if (!r.entry_date || !/^\d{4}-\d{2}-\d{2}$/.test(r.entry_date)) continue;
+    const n = Number(r.cnt || 0);
+    countsMap.set(r.entry_date, n);
+    totalEntries += n;
+    if (r.entry_date.startsWith(monthPrefix)) {
+      monthEntries += n;
+    }
+  }
+
+  const sortedDays = [...countsMap.keys()].sort();
+  let longestStreak = 0;
+  let run = 0;
+  let prevMs = null;
+  for (const d of sortedDays) {
+    const ms = Date.parse(`${d}T00:00:00Z`);
+    if (prevMs !== null && ms - prevMs === 86400000) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    if (run > longestStreak) longestStreak = run;
+    prevMs = ms;
+  }
+
+  let currentStreak = 0;
+  const todayMs = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isNaN(todayMs)) {
+    let cursorMs = countsMap.has(today) ? todayMs : todayMs - 86400000;
+    while (true) {
+      const iso = new Date(cursorMs).toISOString().slice(0, 10);
+      if (!countsMap.has(iso)) break;
+      currentStreak += 1;
+      cursorMs -= 86400000;
+    }
+  }
+
+  const last7 = rawDates.map((date) => ({
+    date,
+    count: countsMap.get(date) || 0,
+  }));
+
+  return c.json({
+    today,
+    todayCount: countsMap.get(today) || 0,
+    postedToday: (countsMap.get(today) || 0) > 0,
+    currentStreak,
+    longestStreak,
+    monthEntries,
+    totalEntries,
+    last7,
+  });
 });
 
 app.get('/activity', requireAuth, async (c) => {
@@ -2331,6 +2477,11 @@ app.post('/posts/:id/reactions', requireAuth, async (c) => {
   const userId = c.get('userId');
   const postId = c.req.param('id');
   const db = c.env.DB;
+  const ip = getClientIp(c);
+  const rate = await checkAuthRateLimit(db, `recover:${userId}`, ip);
+  if (!rate.allowed) {
+    return c.json({ error: 'Too many recovery attempts. Try again in a few minutes.' }, 429);
+  }
   const body = await c.req.json().catch(() => ({}));
   const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
 
@@ -2369,6 +2520,11 @@ app.post('/posts/:id/comments', requireAuth, async (c) => {
   const userId = c.get('userId');
   const postId = c.req.param('id');
   const db = c.env.DB;
+  const ip = getClientIp(c);
+  const rate = await checkAuthRateLimit(db, `recover:${userId}`, ip);
+  if (!rate.allowed) {
+    return c.json({ error: 'Too many recovery attempts. Try again in a few minutes.' }, 429);
+  }
   const body = await c.req.json().catch(() => ({}));
   const text = typeof body.body === 'string' ? body.body.trim() : '';
 
@@ -2534,6 +2690,11 @@ app.put('/posts/:id', requireAuth, async (c) => {
   const userId = c.get('userId');
   const postId = c.req.param('id');
   const db = c.env.DB;
+  const ip = getClientIp(c);
+  const rate = await checkAuthRateLimit(db, `recover:${userId}`, ip);
+  if (!rate.allowed) {
+    return c.json({ error: 'Too many recovery attempts. Try again in a few minutes.' }, 429);
+  }
   const body = await c.req.json().catch(() => ({}));
 
   const existing = await db
@@ -2719,6 +2880,11 @@ app.post('/posts/:id/recover', requireAuth, async (c) => {
   const userId = c.get('userId');
   const postId = c.req.param('id');
   const db = c.env.DB;
+  const ip = getClientIp(c);
+  const rate = await checkAuthRateLimit(db, `recover:${userId}`, ip);
+  if (!rate.allowed) {
+    return c.json({ error: 'Too many recovery attempts. Try again in a few minutes.' }, 429);
+  }
   const body = await c.req.json().catch(() => ({}));
 
   const post = await db
@@ -2777,6 +2943,7 @@ app.post('/posts/:id/recover', requireAuth, async (c) => {
       profileRow.recovery_private_key,
       post.recovery_key_wrap
     );
+    await clearAuthRateLimit(db, `recover:${userId}`, ip);
     await logActivity(db, userId, 'post_recovered', `Recovered locked entry "${post.title}"`);
     return c.json({ cek });
   } catch {
@@ -3210,8 +3377,8 @@ app.put('/spaces/:id', requireAuth, async (c) => {
   }
 
   const name = body.name !== undefined ? String(body.name).trim() : existing.name;
-  if (!name) {
-    return c.json({ error: 'Space name is required' }, 400);
+  if (!name || name.length > 80) {
+    return c.json({ error: 'Space name must be 1 to 80 characters' }, 400);
   }
 
   const duplicateSpace = await db
@@ -3236,11 +3403,21 @@ app.put('/spaces/:id', requireAuth, async (c) => {
     }
   }
   const showInMenu = body.show_in_menu !== undefined ? (body.show_in_menu ? 1 : 0) : existing.show_in_menu;
+  const showCalendar =
+    body.show_calendar !== undefined
+      ? body.show_calendar
+        ? 1
+        : 0
+      : existing.show_calendar !== undefined && existing.show_calendar !== null
+        ? existing.show_calendar
+        : 1;
 
   await db
-    .prepare('UPDATE spaces SET name = ?, icon = ?, tag_id = ?, show_in_menu = ? WHERE id = ? AND user_id = ?')
-    .bind(name, icon, tagId, showInMenu, spaceId, userId)
+    .prepare('UPDATE spaces SET name = ?, icon = ?, tag_id = ?, show_in_menu = ?, show_calendar = ? WHERE id = ? AND user_id = ?')
+    .bind(name, icon, tagId, showInMenu, showCalendar, spaceId, userId)
     .run();
+
+  await logActivity(db, userId, 'space_updated', `Updated settings for space "${name}"`);
 
   const row = await db
     .prepare(
@@ -3250,6 +3427,30 @@ app.put('/spaces/:id', requireAuth, async (c) => {
     .first();
 
   return c.json({ space: formatSpace(row) });
+});
+
+app.post('/spaces/:id/leave', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const spaceId = c.req.param('id');
+  const db = c.env.DB;
+
+  const space = await db.prepare('SELECT id, user_id, name FROM spaces WHERE id = ?').bind(spaceId).first();
+  const access = await getSpaceAccess(db, space, userId);
+  if (!access.allowed || access.isOwner) {
+    return c.json({ error: 'Shared space membership not found' }, 404);
+  }
+
+  const username = await getMyUsername(db, userId);
+  if (username) {
+    await db
+      .prepare('DELETE FROM space_members WHERE space_id = ? AND LOWER(member_username) = LOWER(?)')
+      .bind(spaceId, username)
+      .run();
+  }
+  await db.prepare('DELETE FROM space_reads WHERE space_id = ? AND user_id = ?').bind(spaceId, userId).run();
+  await logActivity(db, userId, 'space_left', `Left shared space "${space.name}"`);
+
+  return c.json({ ok: true });
 });
 
 app.delete('/spaces/:id', requireAuth, async (c) => {
@@ -3472,6 +3673,8 @@ app.post('/spaces/:id/members', requireAuth, async (c) => {
     .bind(id, spaceId, targetProfile.username, role, userId, createdAt)
     .run();
 
+  await logActivity(db, userId, 'space_member_added', `Added @${targetProfile.username} (${role}) to space`);
+
   const member = await db.prepare('SELECT * FROM space_members WHERE id = ?').bind(id).first();
   return c.json(
     {
@@ -3514,6 +3717,7 @@ app.put('/spaces/:id/members/:username', requireAuth, async (c) => {
     return c.json({ error: 'Member not found' }, 404);
   }
 
+  await logActivity(db, userId, 'space_member_role_changed', `Changed @${username} to ${role}`);
   return c.json({ ok: true, role });
 });
 
@@ -3533,6 +3737,7 @@ app.delete('/spaces/:id/members/:username', requireAuth, async (c) => {
     .bind(spaceId, username)
     .run();
 
+  await logActivity(db, userId, 'space_member_removed', `Removed @${username} from space`);
   return c.json({ ok: true });
 });
 
@@ -3661,6 +3866,51 @@ app.get('/people/:username', requireAuth, async (c) => {
 
 // ── Media Upload & Delete Routes (Images & Voice Memo Audio) ──
 
+function matchesMediaSignature(mimeType, bytes) {
+  if (!bytes || bytes.byteLength < 8) return false;
+  if (mimeType === 'image/png') {
+    return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  }
+  if (mimeType === 'image/jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mimeType === 'image/gif') {
+    return bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38;
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      bytes.byteLength >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    );
+  }
+  if (mimeType === 'image/avif' || mimeType === 'audio/mp4') {
+    return (
+      bytes.byteLength >= 12 &&
+      bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
+    );
+  }
+  if (mimeType === 'audio/webm') {
+    return bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+  }
+  if (mimeType === 'audio/ogg') {
+    return bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53;
+  }
+  if (mimeType === 'audio/wav') {
+    return (
+      bytes.byteLength >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45
+    );
+  }
+  if (mimeType === 'audio/mpeg') {
+    const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+    const isFrameSync = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+    return isId3 || isFrameSync;
+  }
+  return false;
+}
+
 async function handleMediaUpload(c) {
   const userId = c.get('userId');
   const formData = await c.req.formData().catch(() => null);
@@ -3680,6 +3930,10 @@ async function handleMediaUpload(c) {
   }
 
   const buffer = await file.arrayBuffer();
+  const headerBytes = new Uint8Array(buffer.slice(0, 16));
+  if (!matchesMediaSignature(mimeType, headerBytes)) {
+    return c.json({ error: 'Uploaded file content does not match its declared media type' }, 400);
+  }
   const key = `${userId}/${crypto.randomUUID()}.${ext}`;
 
   if (c.env.IMAGES) {

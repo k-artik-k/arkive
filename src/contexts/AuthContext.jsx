@@ -366,9 +366,9 @@ export function AuthProvider({ children }) {
     }
   }
 
-  async function updatePassword(newPassword) {
+  async function updatePassword(newPassword, currentPassword = '') {
     try {
-      const data = await apiUpdatePassword(newPassword);
+      const data = await apiUpdatePassword(newPassword, currentPassword);
       setProfile((prev) => (prev ? { ...prev, has_password: true } : prev));
       return { data, error: null };
     } catch (error) {

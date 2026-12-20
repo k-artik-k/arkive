@@ -25,7 +25,7 @@
 .space-page-back {
   width: 32px;
   height: 32px;
-  border-radius: 0;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -62,7 +62,7 @@
   align-items: center;
   padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 0;
+  border-radius: 6px;
   font-size: 11px;
   color: var(--text-muted);
 }
@@ -181,7 +181,7 @@
   width: 100%;
   padding: 6px 10px;
   font-size: 12.5px;
-  height: 32px;
+  height: 34px;
 }
 
 .space-page-mood-wrap {
@@ -223,12 +223,6 @@
   width: 158px;
 }
 
-.space-calendar-jump .themed-picker-trigger {
-  min-height: 32px;
-  font-size: 12px;
-  padding: 5px 56px 5px 10px;
-}
-
 .space-calendar-year-nav {
   display: inline-flex;
   align-items: center;
@@ -237,8 +231,9 @@
 
 .space-calendar-year-step {
   width: 30px;
-  height: 32px;
+  height: 34px;
   border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text-secondary);
   display: inline-flex;

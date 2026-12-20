@@ -28,14 +28,18 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 4. **App Lock PIN & Device Biometrics:**
    - `PUT /api/profile/pin` hashes the optional 4–12 char PIN with PBKDF2-SHA256 into `profiles.app_pin_hash` (never returned to the client; only `has_app_pin: boolean` is exposed).
    - On Android devices, `AuthContext` integrates `@aparajita/capacitor-biometric-auth` (`checkBiometry` / `authenticate` with fingerprint or device credential fallback) alongside inactivity/resume tracking via `@capacitor/app` (`appStateChange`). Both PIN and Biometric Lock enforce locking before `ProtectedRoute` renders diary content in `AppLockOverlay`.
-5. **Rate Limiting & Pruning:** `checkAuthRateLimit` caps `login`, `register`, and `pin` verification at `10` attempts per `15` minutes and prunes expired `auth_rate_limits` rows cleanly on lookup.
+5. **Password Change, Recovery Rate Limits & Hardened Headers:**
+   - `PUT /api/auth/password` verifies `current_password` whenever the account already has a password, increments `users.token_version` to revoke older sessions, and issues a fresh cookie or bearer token under per-user rate limiting.
+   - `POST /api/posts/:id/recover` enforces `checkAuthRateLimit` against credential guessing.
+   - Hono middleware sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on API JSON responses, complementing `public/_headers` (HSTS, COOP, CSP, `Permissions-Policy`).
+6. **Rate Limiting & Pruning:** `checkAuthRateLimit` caps `login`, `register`, `pin`, `recover`, and `pwchange` attempts at `10` per `15` minutes and prunes expired `auth_rate_limits` rows cleanly on lookup.
 
 ---
 
 ## 3. Avatars, Identicons & Media Storage (`Images` + `Voice Memos`)
 
-- **Upload Pipeline (`POST /api/media` & `/api/images`):** Accepts `PNG/JPEG/WebP/GIF/AVIF` images and `WebM/M4A/MP3/OGG/WAV` audio (`<= 2 MB` chunked in `200 KB` D1 segments, or `<= 5 MB` in R2). Returns `/api/images/serve/<userId>/<uuid>.<ext>`.
-- **HTTP Range Streaming:** `GET /api/images/serve/*` parses `Range: bytes=start-end` and serves `206 Partial Content` + `Accept-Ranges: bytes` for both R2 and D1-stored media so browser `<audio controls>` players scrub cleanly.
+- **Upload Pipeline (`POST /api/media` & `/api/images`):** Validates both declared MIME type and binary file magic bytes for `PNG/JPEG/WebP/GIF/AVIF` images and `WebM/M4A/MP3/OGG/WAV` audio (`<= 2 MB` chunked in `200 KB` D1 segments, or `<= 5 MB` in R2). Returns `/api/images/serve/<userId>/<uuid>.<ext>`.
+- **HTTP Range Streaming & Isolation:** `GET /api/images/serve/*` parses `Range: bytes=start-end`, serves `206 Partial Content` + `Accept-Ranges: bytes`, and sets `Content-Security-Policy: default-src 'none'; sandbox` + `X-Content-Type-Options: nosniff`.
 - **CSP & Permissions:** `public/_headers` sets `microphone=(self)` and `media-src 'self' blob:;` to permit browser voice recording and playback while maintaining strict CSP.
 - **Orphan Media & Mobile Asset Resolution:** `src/utils/nativeMobile.js` resolves `/api/images/serve/...` URLs against the Cloudflare API origin (`https://arkive-3jb.pages.dev`) when rendering inside Capacitor's local WebView, and `RichTextEditor` normalizes paths back to `/api/images/serve/...` on update so entries stay portable across Web and Android. Replacing an avatar, updating an unlocked post's body (diffing `/api/images/serve/<userId>/...` references before vs after), permanently deleting a post, or emptying Trash calls `cleanupUnusedOwnedImage` — deleting the file from R2/D1 only when no remaining post (including Trash) or profile still references it. Soft-deleted posts in Trash preserve their media until permanently purged.
 - **Identicons:** Seeded from `profile.id` so every user looks identical on all devices and never changes when renaming usernames.
@@ -61,6 +65,8 @@ Technical overview of arKive's architecture, security model, encryption/recovery
 - **Authorization (`getSpaceAccess`):** Distinguishes `owner`, `contributor`, and `reader` roles via `space_members.role`. Owners and contributors can publish posts into the space (`POST /api/posts`); contributors own and manage their own posts, while owners can detach posts from their space without destroying the contributor's underlying entry.
 - **Reactions & Comments:** `post_reactions` (unique per `(post_id, user_id, emoji)`) and `post_comments` allow published space posts to host clean icon toggles (love, appreciate, smile, insightful, save, notable) and threaded replies visible to all authorized space members.
 - **Unread Tracking, Mute & Hide:** `space_reads` tracks `(space_id, user_id, last_read_at, hidden, muted)`. Muted spaces zero out `unread_count` badges; hidden spaces stay hidden from the sidebar while remaining recoverable in **Settings -> Spaces**.
+- **Per-Space Settings (`/space/:id/settings`) & Shared Space Calendar (`GET /api/spaces/:id/calendar`):** Each space has a dedicated settings route allowing owners to edit identity (name, SVG icon, linked tag, sidebar visibility), copy or regenerate invite links (`New link`), toggle `spaces.show_calendar`, and add/promote/remove members, while shared members can mute, hide, mark all read, or `POST /api/spaces/:id/leave`. When shared and containing dated entries (with `show_calendar` enabled), `SpacePage` shows a **Calendar** tab beside **Posts** and **Gallery**.
+- **Momentum Tracking (`GET /api/profile/momentum`):** Computes current streak, longest streak, monthly count, and 7-day cadence from `COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))`.
 - **Feed Pinned De-duplication & Pagination:** Unfiltered feed requests pass `exclude_pinned=1`, returning up to `20` non-pinned entries per page below the top `Pinned` rail cleanly with zero duplicates.
 
 ---
