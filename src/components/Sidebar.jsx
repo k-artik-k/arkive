@@ -4,6 +4,7 @@ import { apiCreateSpace, apiGetPeople, apiGetSpaces } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import Avatar from './Avatar';
 import { SpaceIcon } from './MetaGlyphs';
+import SpaceIconPicker from './SpaceIconPicker';
 import { notifyError } from '../utils/toast';
 import './Sidebar.css';
 
@@ -248,16 +249,8 @@ export default function Sidebar({
                   style={{ width: '100%', marginBottom: 8, fontSize: 13 }}
                   autoFocus
                 />
+                <SpaceIconPicker compact value={newSpaceIcon} onChange={setNewSpaceIcon} />
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <input
-                    type="text"
-                    value={newSpaceIcon}
-                    onChange={(e) => setNewSpaceIcon(e.target.value)}
-                    placeholder="Label"
-                    maxLength={4}
-                    style={{ width: 60, fontSize: 12 }}
-                    title="Optional short label"
-                  />
                   <button className="btn btn-primary" style={{ flex: 1, fontSize: 12, padding: '4px 8px' }} onClick={handleCreateSpace}>
                     Create
                   </button>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   apiAddComment,
@@ -18,6 +18,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import PassphraseDialog from '../components/PassphraseDialog';
 import PostActionsMenu from '../components/PostActionsMenu';
 import PostOrganizerDialog from '../components/PostOrganizerDialog';
+import ThemedDatePicker from '../components/ThemedDatePicker';
 import {
   CloseIcon,
   MoodIcon,
@@ -44,8 +45,6 @@ export default function ReadPost() {
   const shouldStartEditing = searchParams.get('edit') === '1';
   const recoverToken = searchParams.get('recover_token') || '';
   const recoverErrorParam = searchParams.get('recover_error') || '';
-  const editDateRef = useRef(null);
-  const editVanishRef = useRef(null);
 
   const [post, setPost] = useState(null);
   const [tags, setTags] = useState([]);
@@ -209,21 +208,6 @@ export default function ReadPost() {
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
   }, [allPostIds, id, navigate, editing, lightboxSrc]);
-
-  function openPicker(ref) {
-    const input = ref?.current;
-    if (!input) return;
-    try {
-      if (typeof input.showPicker === 'function') {
-        input.showPicker();
-        return;
-      }
-    } catch {
-      // Fallback below
-    }
-    input.focus();
-    input.click();
-  }
 
   async function handleDecrypt(passphrase) {
     try {
@@ -773,43 +757,15 @@ export default function ReadPost() {
           <div className="read-post-edit-meta">
             <div className="read-post-edit-field">
               <label className="read-post-edit-label" htmlFor="edit-post-date">Date</label>
-              <div className="read-post-picker-control">
-                <input
-                  ref={editDateRef}
-                  id="edit-post-date"
-                  type="date"
-                  className="read-post-picker-input"
-                  value={editDateTag}
-                  onChange={(e) => setEditDateTag(e.target.value)}
-                />
-                {editDateTag && (
-                  <button
-                    type="button"
-                    className="read-post-picker-clear"
-                    onClick={() => setEditDateTag('')}
-                    aria-label="Clear date"
-                  >
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="read-post-picker-btn"
-                  onClick={() => openPicker(editDateRef)}
-                  aria-label="Choose date"
-                  title="Choose date"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                    <line x1="16" y1="2" x2="16" y2="6" />
-                    <line x1="8" y1="2" x2="8" y2="6" />
-                    <line x1="3" y1="10" x2="21" y2="10" />
-                  </svg>
-                </button>
-              </div>
+              <ThemedDatePicker
+                id="edit-post-date"
+                mode="date"
+                value={editDateTag}
+                onChange={setEditDateTag}
+                placeholder="Optional date"
+                clearable
+                ariaLabel="Choose entry date"
+              />
             </div>
 
             <div className="read-post-edit-field">
@@ -834,31 +790,19 @@ export default function ReadPost() {
             {editVanishMode === 'custom' && (
               <div className="read-post-edit-field">
                 <label className="read-post-edit-label" htmlFor="edit-post-vanish-custom">Vanish at</label>
-                <div className="read-post-picker-control">
-                  <input
-                    ref={editVanishRef}
-                    id="edit-post-vanish-custom"
-                    type="datetime-local"
-                    className="read-post-picker-input"
-                    value={editVanishCustom}
-                    onChange={(e) => {
-                      setEditVanishCustom(e.target.value);
-                      setSaveError('');
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="read-post-picker-btn"
-                    onClick={() => openPicker(editVanishRef)}
-                    aria-label="Choose vanish time"
-                    title="Choose vanish time"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="10" />
-                      <polyline points="12 6 12 12 16 14" />
-                    </svg>
-                  </button>
-                </div>
+                <ThemedDatePicker
+                  id="edit-post-vanish-custom"
+                  mode="datetime"
+                  value={editVanishCustom}
+                  onChange={(val) => {
+                    setEditVanishCustom(val);
+                    setSaveError('');
+                  }}
+                  placeholder="Choose future vanish time"
+                  disablePast
+                  clearable
+                  ariaLabel="Choose vanish time"
+                />
               </div>
             )}
           </div>

@@ -2153,7 +2153,7 @@ app.get('/posts/calendar', requireAuth, async (c) => {
     ? "COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))"
     : 'date_tag';
 
-  let sql = `SELECT id, user_id, title, subtitle, date_tag, created_at, mood, unlock_at,
+  let sql = `SELECT id, user_id, title, subtitle, body, passphrase_hash, space_id, date_tag, created_at, mood, unlock_at,
                     ${effectiveExpr} AS effective_date
              FROM posts
              WHERE ${scopeWhere}
@@ -2167,7 +2167,7 @@ app.get('/posts/calendar', requireAuth, async (c) => {
     sql += ' AND mood = ?';
     params.push(moodFilter);
   }
-  sql += ' ORDER BY effective_date ASC';
+  sql += ' ORDER BY effective_date ASC, created_at ASC';
 
   const [{ results: yearRows }, { results: allYearMeta }] = await Promise.all([
     db.prepare(sql).bind(...params).all(),
@@ -2184,29 +2184,50 @@ app.get('/posts/calendar', requireAuth, async (c) => {
   const now = nowIso();
   const posts = (yearRows || []).map((row) => {
     const isTimeLocked = Boolean(row.unlock_at && row.unlock_at > now);
+    const isLocked = Boolean(row.passphrase_hash);
+    const rawPlain =
+      !isTimeLocked && !isLocked && typeof row.body === 'string'
+        ? row.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180)
+        : '';
     return {
       id: row.id,
       title: row.title,
       subtitle: isTimeLocked ? '' : row.subtitle || '',
+      preview: rawPlain,
       date_tag: row.effective_date,
       mood: row.mood || null,
+      space_id: row.space_id || null,
       is_shared: row.user_id !== userId,
+      is_locked: isLocked,
       is_time_locked: isTimeLocked,
+      unlock_at: row.unlock_at || null,
       created_at: row.created_at,
     };
   });
 
-  const yearSet = new Set([new Date().getFullYear(), Number(year)]);
+  const currentYear = new Date().getFullYear();
+  const activeYears = [];
+  let minYear = Math.min(1970, currentYear - 50, Number(year));
+  let maxYear = Math.max(currentYear + 2, Number(year));
+
   for (const r of allYearMeta || []) {
     const parsed = Number(r.yr);
     if (/^\d{4}$/.test(String(r.yr)) && parsed >= 1900 && parsed <= 2150) {
-      yearSet.add(parsed);
+      activeYears.push(parsed);
+      if (parsed < minYear) minYear = parsed;
+      if (parsed > maxYear) maxYear = parsed;
     }
+  }
+
+  const allYears = [];
+  for (let y = maxYear; y >= minYear; y -= 1) {
+    allYears.push(y);
   }
 
   return c.json({
     posts,
-    years: [...yearSet].sort((a, b) => b - a),
+    years: allYears,
+    activeYears: [...new Set(activeYears)].sort((a, b) => b - a),
     stats: computeCalendarStats(posts),
   });
 });
@@ -2417,6 +2438,9 @@ app.post('/posts', requireAuth, async (c) => {
   if (body.unlock_at !== undefined) {
     const parsedUnlock = parseIsoTimestampInput(body.unlock_at, 'time-lock unlock date');
     if (parsedUnlock.error) return c.json({ error: parsedUnlock.error }, 400);
+    if (parsedUnlock.value && parsedUnlock.value <= nowIso()) {
+      return c.json({ error: 'Time-lock unlock date/time must be in the future' }, 400);
+    }
     unlockAt = parsedUnlock.value;
   }
 
@@ -2574,6 +2598,9 @@ app.put('/posts/:id', requireAuth, async (c) => {
   if (body.unlock_at !== undefined) {
     const parsedUnlock = parseIsoTimestampInput(body.unlock_at, 'time-lock unlock date');
     if (parsedUnlock.error) return c.json({ error: parsedUnlock.error }, 400);
+    if (parsedUnlock.value && parsedUnlock.value !== existing.unlock_at && parsedUnlock.value <= now) {
+      return c.json({ error: 'Time-lock unlock date/time must be in the future' }, 400);
+    }
     nextUnlockAt = parsedUnlock.value;
   }
 

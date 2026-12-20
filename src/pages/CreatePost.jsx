@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import RichTextEditor from '../components/RichTextEditor';
 import TagPill from '../components/TagPill';
 import PassphraseDialog from '../components/PassphraseDialog';
+import ThemedDatePicker from '../components/ThemedDatePicker';
 import { MoodIcon, SpaceIcon } from '../components/MetaGlyphs';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
@@ -29,10 +30,9 @@ export default function CreatePost() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialSpaceId = searchParams.get('space') || '';
+  const rawInitialDate = searchParams.get('date') || '';
+  const initialDate = /^\d{4}-\d{2}-\d{2}$/.test(rawInitialDate) ? rawInitialDate : '';
   const tagDropdownRef = useRef(null);
-  const dateInputRef = useRef(null);
-  const vanishInputRef = useRef(null);
-  const unlockInputRef = useRef(null);
   const appliedSpaceRef = useRef('');
 
   const [title, setTitle] = useState('');
@@ -44,7 +44,7 @@ export default function CreatePost() {
   const [allSpaces, setAllSpaces] = useState([]);
   const [selectedSpaceId, setSelectedSpaceId] = useState(initialSpaceId);
   const [showTagDropdown, setShowTagDropdown] = useState(false);
-  const [dateTag, setDateTag] = useState('');
+  const [dateTag, setDateTag] = useState(initialDate);
   const [vanishMode, setVanishMode] = useState('off');
   const [vanishCustom, setVanishCustom] = useState('');
   const [unlockAtInput, setUnlockAtInput] = useState('');
@@ -240,21 +240,6 @@ export default function CreatePost() {
     });
   }
 
-  function openPicker(ref) {
-    const input = ref?.current;
-    if (!input) return;
-    try {
-      if (typeof input.showPicker === 'function') {
-        input.showPicker();
-        return;
-      }
-    } catch {
-      // Fallback below if showPicker is restricted
-    }
-    input.focus();
-    input.click();
-  }
-
   async function handleSave(isDraft) {
     if (!title.trim()) {
       setSaveError('Title is required.');
@@ -428,44 +413,15 @@ export default function CreatePost() {
 
           <div className="create-post-meta-card">
             <label className="create-post-meta-label" htmlFor="post-date">Date</label>
-            <div className="create-post-picker-control">
-              <input
-                ref={dateInputRef}
-                id="post-date"
-                type="date"
-                className="create-post-date-input create-post-picker-input"
-                value={dateTag}
-                onChange={(e) => setDateTag(e.target.value)}
-              />
-              {dateTag && (
-                <button
-                  type="button"
-                  className="create-post-picker-clear"
-                  onClick={() => setDateTag('')}
-                  aria-label="Clear date"
-                  title="Clear date"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-              <button
-                type="button"
-                className="create-post-picker-btn"
-                onClick={() => openPicker(dateInputRef)}
-                aria-label="Choose date"
-                title="Choose date"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-              </button>
-            </div>
+            <ThemedDatePicker
+              id="post-date"
+              mode="date"
+              value={dateTag}
+              onChange={setDateTag}
+              placeholder="Optional date"
+              clearable
+              ariaLabel="Entry date"
+            />
             <p className="create-post-meta-hint">Optional.</p>
           </div>
 
@@ -485,29 +441,19 @@ export default function CreatePost() {
               ))}
             </select>
             {vanishMode === 'custom' && (
-              <div className="create-post-picker-control" style={{ marginTop: 8 }}>
-                <input
-                  ref={vanishInputRef}
-                  type="datetime-local"
-                  className="create-post-date-input create-post-picker-input"
+              <div style={{ marginTop: 8 }}>
+                <ThemedDatePicker
+                  mode="datetime"
                   value={vanishCustom}
-                  onChange={(e) => {
-                    setVanishCustom(e.target.value);
+                  onChange={(val) => {
+                    setVanishCustom(val);
                     setSaveError('');
                   }}
+                  placeholder="Future vanish time"
+                  disablePast
+                  clearable
+                  ariaLabel="Choose vanish date and time"
                 />
-                <button
-                  type="button"
-                  className="create-post-picker-btn"
-                  onClick={() => openPicker(vanishInputRef)}
-                  aria-label="Choose vanish date and time"
-                  title="Choose vanish date and time"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="10" />
-                    <polyline points="12 6 12 12 16 14" />
-                  </svg>
-                </button>
               </div>
             )}
             <p className="create-post-meta-hint">
@@ -517,45 +463,19 @@ export default function CreatePost() {
 
           <div className="create-post-meta-card">
             <label className="create-post-meta-label" htmlFor="post-unlock">Time-lock (Future Me)</label>
-            <div className="create-post-picker-control">
-              <input
-                ref={unlockInputRef}
-                id="post-unlock"
-                type="datetime-local"
-                className="create-post-date-input create-post-picker-input"
-                value={unlockAtInput}
-                onChange={(e) => {
-                  setUnlockAtInput(e.target.value);
-                  setSaveError('');
-                }}
-              />
-              {unlockAtInput && (
-                <button
-                  type="button"
-                  className="create-post-picker-clear"
-                  onClick={() => setUnlockAtInput('')}
-                  aria-label="Clear time-lock"
-                  title="Clear time-lock"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-              <button
-                type="button"
-                className="create-post-picker-btn"
-                onClick={() => openPicker(unlockInputRef)}
-                aria-label="Choose unlock time"
-                title="Choose unlock time"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-              </button>
-            </div>
+            <ThemedDatePicker
+              id="post-unlock"
+              mode="datetime"
+              value={unlockAtInput}
+              onChange={(val) => {
+                setUnlockAtInput(val);
+                setSaveError('');
+              }}
+              placeholder="Choose future date"
+              disablePast
+              clearable
+              ariaLabel="Choose future unlock time"
+            />
             <p className="create-post-meta-hint">
               {unlockAtInput ? 'Sealed until unlock date.' : 'Open immediately.'}
             </p>

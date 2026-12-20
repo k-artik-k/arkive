@@ -1,0 +1,40 @@
+.space-icon-picker {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.space-icon-picker.compact {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.space-icon-choice {
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color var(--transition), background-color var(--transition), color var(--transition);
+}
+
+.space-icon-picker.compact .space-icon-choice {
+  height: 28px;
+  border-radius: 5px;
+}
+
+.space-icon-choice:hover {
+  border-color: var(--text-muted);
+  color: var(--text);
+}
+
+.space-icon-choice.active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--text);
+}

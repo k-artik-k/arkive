@@ -13,6 +13,7 @@ import { DEFAULT_PREFERENCES, mergePreferences } from '../utils/preferences';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
 import SettingsShell from '../components/SettingsShell';
+import ThemedDatePicker from '../components/ThemedDatePicker';
 
 export default function SettingsProfile() {
   const {
@@ -500,7 +501,10 @@ export default function SettingsProfile() {
     }
   }
 
-  const exportYears = Array.from({ length: 12 }, (_, i) => String(now.getFullYear() - 8 + i));
+  const exportYears = Array.from(
+    { length: Math.max(12, now.getFullYear() - 1970 + 3) },
+    (_, i) => String(now.getFullYear() + 2 - i)
+  );
 
   return (
     <SettingsShell title="Profile">
@@ -656,10 +660,12 @@ export default function SettingsProfile() {
           </label>
           <label className="settings-field">
             <span className="settings-label">Daily reminder time</span>
-            <input
-              type="time"
+            <ThemedDatePicker
+              mode="time"
               value={remTime}
-              onChange={(e) => setRemTime(e.target.value)}
+              onChange={setRemTime}
+              placeholder="22:00"
+              ariaLabel="Daily reminder time"
             />
           </label>
         </div>
@@ -917,7 +923,13 @@ export default function SettingsProfile() {
             {exportMode === 'single-month' && (
               <label className="settings-field">
                 <span className="settings-label">Month</span>
-                <input type="month" value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} />
+                <ThemedDatePicker
+                  mode="month"
+                  value={exportMonth}
+                  onChange={setExportMonth}
+                  placeholder="Select month"
+                  ariaLabel="Export month"
+                />
               </label>
             )}
 
@@ -937,11 +949,23 @@ export default function SettingsProfile() {
             <div className="settings-form-grid" style={{ marginTop: 12 }}>
               <label className="settings-field">
                 <span className="settings-label">From month</span>
-                <input type="month" value={exportFromMonth} onChange={(e) => setExportFromMonth(e.target.value)} />
+                <ThemedDatePicker
+                  mode="month"
+                  value={exportFromMonth}
+                  onChange={setExportFromMonth}
+                  placeholder="From month"
+                  ariaLabel="From month"
+                />
               </label>
               <label className="settings-field">
                 <span className="settings-label">To month</span>
-                <input type="month" value={exportToMonth} onChange={(e) => setExportToMonth(e.target.value)} />
+                <ThemedDatePicker
+                  mode="month"
+                  value={exportToMonth}
+                  onChange={setExportToMonth}
+                  placeholder="To month"
+                  ariaLabel="To month"
+                />
               </label>
             </div>
           )}
@@ -950,11 +974,23 @@ export default function SettingsProfile() {
             <div className="settings-form-grid" style={{ marginTop: 12 }}>
               <label className="settings-field">
                 <span className="settings-label">From date</span>
-                <input type="date" value={exportFromDate} onChange={(e) => setExportFromDate(e.target.value)} />
+                <ThemedDatePicker
+                  mode="date"
+                  value={exportFromDate}
+                  onChange={setExportFromDate}
+                  placeholder="Start date"
+                  ariaLabel="Export start date"
+                />
               </label>
               <label className="settings-field">
                 <span className="settings-label">To date</span>
-                <input type="date" value={exportToDate} onChange={(e) => setExportToDate(e.target.value)} />
+                <ThemedDatePicker
+                  mode="date"
+                  value={exportToDate}
+                  onChange={setExportToDate}
+                  placeholder="End date"
+                  ariaLabel="Export end date"
+                />
               </label>
             </div>
           )}

@@ -1,26 +1,41 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiGetCalendarPosts } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
 import CalendarGrid from '../components/CalendarGrid';
+import ThemedDatePicker from '../components/ThemedDatePicker';
 import { MoodIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import './Calendar.css';
+
+function buildDefaultYears(anchorYear) {
+  const maxY = anchorYear + 2;
+  const minY = Math.min(1970, anchorYear - 50);
+  const list = [];
+  for (let y = maxY; y >= minY; y -= 1) {
+    list.push(y);
+  }
+  return list;
+}
 
 export default function Calendar() {
   const { user } = useAuth();
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
-  const [years, setYears] = useState([currentYear]);
+  const [years, setYears] = useState(() => buildDefaultYears(currentYear));
+  const [activeYears, setActiveYears] = useState([]);
   const [posts, setPosts] = useState([]);
   const [stats, setStats] = useState({ totalEntries: 0, activeDays: 0, longestStreak: 0, moodCounts: {} });
   const [includeAll, setIncludeAll] = useState(true);
   const [includeShared, setIncludeShared] = useState(false);
   const [moodFilter, setMoodFilter] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
 
   const fetchDiaryPosts = useCallback(async () => {
     if (!user) return;
+    setLoading(true);
     setLoadError(null);
     try {
       const res = await apiGetCalendarPosts(year, {
@@ -32,6 +47,9 @@ export default function Calendar() {
       if (Array.isArray(res.years) && res.years.length > 0) {
         setYears(res.years);
       }
+      if (Array.isArray(res.activeYears)) {
+        setActiveYears(res.activeYears);
+      }
       if (res.stats) {
         setStats(res.stats);
       }
@@ -41,13 +59,35 @@ export default function Calendar() {
         code: err?.isNetworkError || err?.isTimeout ? 'network' : String(err?.status || '500'),
         message: err?.message || 'Unable to load Calendar entries.',
       });
+    } finally {
+      setLoading(false);
     }
   }, [user, year, includeAll, includeShared, moodFilter]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchDiaryPosts();
   }, [fetchDiaryPosts]);
+
+  const activeYearSet = useMemo(() => new Set(activeYears), [activeYears]);
+  const minAvailableYear = years.length > 0 ? years[years.length - 1] : 1970;
+  const maxAvailableYear = years.length > 0 ? years[0] : currentYear + 2;
+
+  function handleJumpToDate(dateStr) {
+    if (!dateStr) {
+      setSelectedDate('');
+      return;
+    }
+    const targetYear = parseInt(dateStr.slice(0, 4), 10);
+    if (!Number.isNaN(targetYear) && targetYear !== year) {
+      setYear(targetYear);
+    }
+    setSelectedDate(dateStr);
+  }
+
+  function handleChangeYear(nextYear) {
+    setYear(nextYear);
+    setSelectedDate('');
+  }
 
   if (loadError) {
     return (
@@ -75,6 +115,21 @@ export default function Calendar() {
             <span>·</span>
             <span>Longest streak: {stats.longestStreak}d</span>
           </div>
+          {activeYears.length > 0 && (
+            <div className="calendar-active-years">
+              <span className="calendar-active-years-label">Years with entries:</span>
+              {activeYears.map((y) => (
+                <button
+                  key={y}
+                  type="button"
+                  className={`calendar-year-chip ${year === y ? 'active' : ''}`}
+                  onClick={() => handleChangeYear(y)}
+                >
+                  {y}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="calendar-controls">
@@ -109,10 +164,49 @@ export default function Calendar() {
             ))}
           </select>
 
+          <div className="calendar-date-jump">
+            <ThemedDatePicker
+              mode="date"
+              value={selectedDate}
+              onChange={handleJumpToDate}
+              placeholder="Read date..."
+              clearable
+              ariaLabel="Jump to date to read entries"
+            />
+          </div>
+
           <div className="calendar-year-picker">
-            <select value={year} onChange={(e) => setYear(parseInt(e.target.value, 10))}>
-              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            <button
+              type="button"
+              className="calendar-year-step"
+              onClick={() => handleChangeYear(Math.max(minAvailableYear, year - 1))}
+              disabled={year <= minAvailableYear}
+              aria-label="Previous year"
+              title="Previous year"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
+            </button>
+            <select
+              value={year}
+              onChange={(e) => handleChangeYear(parseInt(e.target.value, 10))}
+              aria-label="Select year"
+            >
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {activeYearSet.has(y) ? `${y} ·` : y}
+                </option>
+              ))}
             </select>
+            <button
+              type="button"
+              className="calendar-year-step"
+              onClick={() => handleChangeYear(Math.min(maxAvailableYear, year + 1))}
+              disabled={year >= maxAvailableYear}
+              aria-label="Next year"
+              title="Next year"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+            </button>
           </div>
         </div>
       </div>
@@ -139,7 +233,13 @@ export default function Calendar() {
         </div>
       )}
 
-      <CalendarGrid year={year} posts={posts} />
+      <CalendarGrid
+        year={year}
+        posts={posts}
+        loading={loading}
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+      />
     </div>
   );
 }

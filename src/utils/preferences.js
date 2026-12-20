@@ -72,6 +72,21 @@ export function clearDocumentPreferences() {
 
 const EMOJI_CHAR_RE = /[\u{1F000}-\u{1FAFF}\u{2300}-\u{27BF}]/u;
 
+export const SPACE_ICON_PRESETS = [
+  { id: '', label: 'Folder' },
+  { id: 'icon:book', label: 'Journal' },
+  { id: 'icon:feather', label: 'Writing' },
+  { id: 'icon:lock', label: 'Private' },
+  { id: 'icon:star', label: 'Highlight' },
+  { id: 'icon:heart', label: 'Memory' },
+  { id: 'icon:sun', label: 'Daily' },
+  { id: 'icon:moon', label: 'Night' },
+  { id: 'icon:compass', label: 'Travel' },
+  { id: 'icon:camera', label: 'Gallery' },
+  { id: 'icon:mic', label: 'Voice' },
+  { id: 'icon:archive', label: 'Archive' },
+];
+
 export function hasEmojiChars(value = '') {
   return typeof value === 'string' && EMOJI_CHAR_RE.test(value);
 }
@@ -79,6 +94,7 @@ export function hasEmojiChars(value = '') {
 export function formatSpaceOptionLabel(space, suffix = '') {
   if (!space) return '';
   const cleaned = typeof space.icon === 'string' ? space.icon.trim() : '';
-  const prefix = cleaned && !hasEmojiChars(cleaned) ? `${cleaned.slice(0, 4)} ` : '';
+  const isPresetKey = cleaned.startsWith('icon:');
+  const prefix = cleaned && !isPresetKey && !hasEmojiChars(cleaned) ? `${cleaned.slice(0, 4)} ` : '';
   return `${prefix}${space.name || 'Space'}${suffix}`;
 }

@@ -50,8 +50,8 @@ Under **Profile -> Daily Writing Reminder**:
 ### Templates, Moods, Tags, Spaces & Dates
 - **Templates:** Pick built-in prompts (*Morning Pages*, *Evening Reflection*, *Daily Gratitude*, *Weekly Review*) from the **Use template...** dropdown, or click **Save template** to save your current layout as a reusable custom template.
 - **Mood Check-in:** Pick a mood (*Happy*, *Calm*, *Grateful*, *Reflective*, *Excited*, *Tired*, *Anxious*, *Sad*) when creating or editing. Moods appear on cards, Calendar insights, and feed filters.
-- **Space:** Choose **Private only**, one of your owned spaces, or any shared space where you hold **Contributor** permission.
-- **Date:** Click the calendar icon inside Date (or leave empty to auto-parse a diary date from the title on creation).
+- **Space:** Choose **Private only**, one of your owned spaces (with customizable monochrome SVG default space icons under Sidebar create or **Profile -> Spaces**), or any shared space where you hold **Contributor** permission.
+- **Date:** Click inside the dark themed Date picker (or leave empty to auto-parse a diary date from the title on creation).
 - **Tags:** Assign color-coded tags (`1–20` characters; customize presets including rich brown `#8b4513` or any `#hex` under **Profile -> Tags**). Clicking any tag pill filters entries immediately (including from Reading View).
 
 ### Image Lightbox, Bulk Organize & Trash
@@ -101,7 +101,7 @@ Under **Profile -> Daily Writing Reminder**:
 ## 7. Calendar, Insights, Memory Flashbacks & Search
 
 - **On This Day:** Entries from previous years on today's month & day appear in an **On this day in past years** strip on Home.
-- **Calendar & Streaks:** Open **Calendar** to browse any year with recorded entries (dynamically populated), toggle **All entries** (include undated posts by creation date) or **Include shared**, filter by mood, view your **Active days** and **Longest streak**, and hover/click any highlighted date.
+- **Calendar, All-Year Browsing & Day Reader:** Open **Calendar** to browse any historical year (`1970` onward, via the year selector, `<`/`>` year arrows, or clickable **Years with entries** chips), use **Read date...** to jump straight to any day, toggle **All entries** or **Include shared**, filter by mood, view your **Active days** and **Longest streak**, and click any date in the grid to read full previews, flip across entry days (`Prev entry day` / `Next entry day`), open entries directly, or start a new entry for that exact date.
 - **Search & Power Operators (`.*` button):** Global search (Home / **All (incl. Shared)**) and Space Search match titles, subtitles, unlocked non-time-locked bodies, tags, moods, and dates (`2026-12-16`, `16/12/2026`, `December`, `16 Dec 2026`, etc.), and support full boolean & regex syntax:
   - `a && b` / `a AND b` — both must match
   - `a || b` / `a OR b` — either matches

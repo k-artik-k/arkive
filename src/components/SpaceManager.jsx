@@ -13,6 +13,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import { hasEmojiChars } from '../utils/preferences';
 import { SpaceIcon } from './MetaGlyphs';
+import SpaceIconPicker from './SpaceIconPicker';
 import SettingsItemMenu from './SettingsItemMenu';
 import './SettingsManager.css';
 
@@ -151,34 +152,29 @@ export default function SpaceManager() {
   return (
     <div className="settings-tool">
       <div className="settings-tool-form">
-        <div className="settings-tool-grid settings-tool-grid-compact">
-          <label className="settings-tool-field">
-            <span className="settings-tool-label">Icon</span>
-            <input
-              className="settings-tool-input icon"
-              type="text"
-              value={icon}
-              onChange={(event) => {
-                setIcon(event.target.value);
-                setFeedback({ type: '', text: '' });
-              }}
-              title="Icon"
-            />
-          </label>
+        <label className="settings-tool-field">
+          <span className="settings-tool-label">Name</span>
+          <input
+            className="settings-tool-input"
+            type="text"
+            placeholder="Space name"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setFeedback({ type: '', text: '' });
+            }}
+          />
+        </label>
 
-          <label className="settings-tool-field">
-            <span className="settings-tool-label">Name</span>
-            <input
-              className="settings-tool-input"
-              type="text"
-              placeholder="Space name"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                setFeedback({ type: '', text: '' });
-              }}
-            />
-          </label>
+        <div className="settings-tool-field">
+          <span className="settings-tool-label">Default Icon</span>
+          <SpaceIconPicker
+            value={icon}
+            onChange={(nextIcon) => {
+              setIcon(nextIcon);
+              setFeedback({ type: '', text: '' });
+            }}
+          />
         </div>
 
         <label className="settings-tool-field">
