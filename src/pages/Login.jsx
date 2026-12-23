@@ -22,20 +22,21 @@ export default function Login() {
   const rawRedirect = searchParams.get('redirect') || '/';
   const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
   const urlError = searchParams.get('error') || '';
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(urlError);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!email || !password) {
-      setError('Fill in all fields');
+    const idTrim = identifier.trim();
+    if (!idTrim || !password) {
+      setError('Enter your username or email and password');
       return;
     }
     setLoading(true);
     setError('');
-    const { error: err } = await signIn(email, password);
+    const { error: err } = await signIn(idTrim, password);
     if (err) {
       setError(err.message || 'Unable to sign in');
     } else {
@@ -53,14 +54,14 @@ export default function Login() {
         <h1 className="auth-title">arKive</h1>
         <p className="auth-subtitle">Sign in to your account</p>
         <form className="auth-form" onSubmit={handleSubmit}>
-          <label htmlFor="login-email" className="sr-only">Email</label>
+          <label htmlFor="login-identifier" className="sr-only">Username or email</label>
           <input
-            id="login-email"
-            type="email"
-            placeholder="Email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            id="login-identifier"
+            type="text"
+            placeholder="Username or email"
+            autoComplete="username"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
           />
           <label htmlFor="login-password" className="sr-only">Password</label>
           <input
@@ -71,6 +72,9 @@ export default function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          <div className="auth-forgot-row">
+            <Link to="/forgot-password" className="auth-forgot-link">Forgot password?</Link>
+          </div>
           {error && <p className="auth-error">{error}</p>}
           <button className="btn btn-primary" style={{ width: '100%', padding: '10px' }} type="submit" disabled={loading}>
             {loading ? 'Signing in...' : 'Sign In'}

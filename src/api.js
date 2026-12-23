@@ -94,13 +94,20 @@ export async function apiRegister(email, password, username) {
   return data;
 }
 
-export async function apiLogin(email, password) {
+export async function apiLogin(identifier, password) {
   const data = await request('/auth/login', {
     method: 'POST',
-    body: { email, password },
+    body: { identifier, password },
   });
   if (data?.token) await setNativeToken(data.token);
   return data;
+}
+
+export async function apiForgotPasswordReset({ identifier, recovery_code, new_password }) {
+  return request('/auth/forgot-password', {
+    method: 'POST',
+    body: { identifier, recovery_code, new_password },
+  });
 }
 
 export async function apiLogout() {
@@ -203,8 +210,7 @@ export async function apiGetPosts({
   search = '',
   tag = '',
   drafts = false,
-  mood = '',
-  scope = 'mine',
+  scheduled = false,
   excludePinned = false,
 } = {}) {
   const params = new URLSearchParams();
@@ -212,19 +218,18 @@ export async function apiGetPosts({
   if (search) params.set('search', search);
   if (tag) params.set('tag', tag);
   if (drafts) params.set('drafts', '1');
-  if (mood) params.set('mood', mood);
-  if (scope && scope !== 'mine') params.set('scope', scope);
+  else if (scheduled) params.set('scheduled', '1');
   if (excludePinned) params.set('exclude_pinned', '1');
   const qs = params.toString();
   return request(`/posts${qs ? `?${qs}` : ''}`);
 }
 
-export async function apiGetPinnedPosts({ search = '', tag = '', drafts = false, mood = '' } = {}) {
+export async function apiGetPinnedPosts({ search = '', tag = '', drafts = false, scheduled = false } = {}) {
   const params = new URLSearchParams();
   if (search) params.set('search', search);
   if (tag) params.set('tag', tag);
   if (drafts) params.set('drafts', '1');
-  if (mood) params.set('mood', mood);
+  else if (scheduled) params.set('scheduled', '1');
   const qs = params.toString();
   return request(`/posts/pinned${qs ? `?${qs}` : ''}`);
 }
@@ -248,11 +253,9 @@ export async function apiGetLinkCandidates(q = '') {
   return request(`/posts/link-candidates${qs ? `?${qs}` : ''}`);
 }
 
-export async function apiGetCalendarPosts(year, { includeAll = false, includeShared = false, mood = '' } = {}) {
+export async function apiGetCalendarPosts(year, { includeAll = false } = {}) {
   const params = new URLSearchParams({ year: String(year) });
   if (includeAll) params.set('includeAll', '1');
-  if (includeShared) params.set('includeShared', '1');
-  if (mood) params.set('mood', mood);
   return request(`/posts/calendar?${params.toString()}`);
 }
 
@@ -389,26 +392,20 @@ export async function apiUpdateSpacePreferences(spaceId, prefs) {
 
 export async function apiGetSpacePosts(
   spaceId,
-  { page = 0, tag = '', search = '', mood = '', excludePinned = false } = {}
+  { page = 0, tag = '', search = '', excludePinned = false } = {}
 ) {
   const params = new URLSearchParams();
   if (page) params.set('page', String(page));
   if (tag) params.set('tag', tag);
   if (search) params.set('search', search);
-  if (mood) params.set('mood', mood);
   if (excludePinned) params.set('exclude_pinned', '1');
   const qs = params.toString();
   return request(`/spaces/${encodeURIComponent(spaceId)}/posts${qs ? `?${qs}` : ''}`);
 }
 
-export async function apiGetSpaceCalendar(
-  spaceId,
-  year,
-  { includeAll = false, mood = '' } = {}
-) {
+export async function apiGetSpaceCalendar(spaceId, year, { includeAll = false } = {}) {
   const params = new URLSearchParams({ year: String(year) });
   if (includeAll) params.set('includeAll', '1');
-  if (mood) params.set('mood', mood);
   return request(`/spaces/${encodeURIComponent(spaceId)}/calendar?${params.toString()}`);
 }
 

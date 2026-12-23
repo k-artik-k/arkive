@@ -1,11 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { App as CapacitorApp } from '@capacitor/app';
-import { Browser } from '@capacitor/browser';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   apiDeleteAccount,
   apiGenerateRecoveryCode,
-  apiGetMobileGoogleAuthUrl,
   apiGetProfile,
   apiLogin,
   apiLogout,
@@ -22,12 +18,10 @@ import {
   clearNativeToken,
   hydrateNativeToken,
   isBiometricLockEnabledForUser,
-  isNativeApp,
   setBiometricLockEnabledForUser,
-  setNativeToken,
 } from '../utils/nativeMobile';
 import { applyPreferencesToDocument, clearDocumentPreferences } from '../utils/preferences';
-import { clearNativeWidgets, syncWidgetFromApp } from '../utils/widgetSync';
+import { clearNativeWidgets } from '../utils/widgetSync';
 
 const AuthContext = createContext({});
 
@@ -61,14 +55,12 @@ function setPinSessionUnlocked(userId, unlocked) {
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthProvider({ children }) {
-  const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [appLocked, setAppLocked] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
-  const backgroundedAtRef = useRef(0);
 
   const loadSession = useCallback(async () => {
     try {
@@ -115,10 +107,7 @@ export function AuthProvider({ children }) {
     } else {
       clearDocumentPreferences();
     }
-    if (profile?.id) {
-      syncWidgetFromApp({ profile, biometricEnabled });
-    }
-  }, [profile, biometricEnabled]);
+  }, [profile]);
 
   const lockApp = useCallback(() => {
     const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
@@ -163,7 +152,7 @@ export function AuthProvider({ children }) {
     [profile?.id]
   );
 
-  // Auto-lock after configured inactivity period when PIN or Biometric Lock is active
+  // Auto-lock after configured inactivity period when PIN lock is active
   useEffect(() => {
     const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
     const minutes = Number(profile?.preferences?.autoLockMinutes || 0);
@@ -192,110 +181,6 @@ export function AuthProvider({ children }) {
       }
     };
   }, [profile?.has_app_pin, biometricAvailable, biometricEnabled, profile?.preferences?.autoLockMinutes, appLocked, lockApp]);
-
-  // Native Capacitor foreground resume sync, background inactivity enforcement, widgets & OAuth deep links
-  useEffect(() => {
-    if (!isNativeApp()) return undefined;
-    let urlListenerPromise;
-    let stateListenerPromise;
-    let backListenerPromise;
-
-    async function handleIncomingUrl(url) {
-      if (!url || typeof url !== 'string') return;
-      if (url.startsWith('arkive://open')) {
-        try {
-          const parsed = new URL(url);
-          const toParam = parsed.searchParams.get('to') || '/';
-          const safeRoute = toParam.startsWith('/') && !toParam.startsWith('//') ? toParam : '/';
-          navigate(safeRoute);
-        } catch {
-          // ignore malformed widget route
-        }
-        return;
-      }
-
-      if (!url.startsWith('arkive://auth-callback')) return;
-      Browser.close().catch(() => {});
-      try {
-        const parsed = new URL(url);
-        const errorParam = parsed.searchParams.get('error');
-        const tokenParam = parsed.searchParams.get('token');
-        const recoverTokenParam = parsed.searchParams.get('recover_token');
-        const recoverErrorParam = parsed.searchParams.get('recover_error');
-        const rawRedirect = parsed.searchParams.get('redirect') || '/';
-        const safeRedirect =
-          rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
-
-        if (errorParam) {
-          navigate(`/login?error=${encodeURIComponent(errorParam)}`, { replace: true });
-          return;
-        }
-        if (recoverErrorParam) {
-          const sep = safeRedirect.includes('?') ? '&' : '?';
-          navigate(`${safeRedirect}${sep}recover_error=${encodeURIComponent(recoverErrorParam)}`, { replace: true });
-          return;
-        }
-        if (recoverTokenParam) {
-          const sep = safeRedirect.includes('?') ? '&' : '?';
-          navigate(`${safeRedirect}${sep}recover_token=${encodeURIComponent(recoverTokenParam)}`, { replace: true });
-          return;
-        }
-        if (tokenParam) {
-          await setNativeToken(tokenParam);
-          await loadSession();
-          navigate(safeRedirect, { replace: true });
-        }
-      } catch {
-        // ignore malformed deep link
-      }
-    }
-
-    urlListenerPromise = CapacitorApp.addListener('appUrlOpen', ({ url }) => {
-      handleIncomingUrl(url);
-    });
-
-    CapacitorApp.getLaunchUrl()
-      .then((res) => {
-        if (res?.url) {
-          handleIncomingUrl(res.url);
-        }
-      })
-      .catch(() => {});
-
-    backListenerPromise = CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-      if (canGoBack) {
-        window.history.back();
-      } else {
-        CapacitorApp.minimizeApp().catch(() => {});
-      }
-    });
-
-    stateListenerPromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-      if (!isActive) {
-        backgroundedAtRef.current = Date.now();
-        return;
-      }
-      const minutes = Number(profile?.preferences?.autoLockMinutes || 0);
-      const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
-      if (
-        hasAnyLock &&
-        minutes > 0 &&
-        backgroundedAtRef.current > 0 &&
-        Date.now() - backgroundedAtRef.current >= minutes * 60 * 1000
-      ) {
-        lockApp();
-      }
-      backgroundedAtRef.current = 0;
-      loadSession();
-      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
-    });
-
-    return () => {
-      urlListenerPromise?.then((h) => h.remove()).catch(() => {});
-      stateListenerPromise?.then((h) => h.remove()).catch(() => {});
-      backListenerPromise?.then((h) => h.remove()).catch(() => {});
-    };
-  }, [navigate, loadSession, lockApp, profile?.has_app_pin, profile?.preferences?.autoLockMinutes, biometricAvailable, biometricEnabled]);
 
   async function updateProfile(updates) {
     try {
@@ -355,24 +240,11 @@ export function AuthProvider({ children }) {
 
   function signInWithGoogle(redirectPath = '/') {
     const authUrl = getGoogleAuthUrl(redirectPath);
-    if (isNativeApp()) {
-      Browser.open({ url: authUrl }).catch(() => {
-        window.location.assign(authUrl);
-      });
-      return;
-    }
     window.location.assign(authUrl);
   }
 
   async function recoverWithGoogle(redirectPath = '/') {
-    if (!isNativeApp()) {
-      window.location.assign(getGoogleAuthUrl(redirectPath, 'recover'));
-      return;
-    }
-    const { url } = await apiGetMobileGoogleAuthUrl(redirectPath, 'recover');
-    if (url) {
-      await Browser.open({ url });
-    }
+    window.location.assign(getGoogleAuthUrl(redirectPath, 'recover'));
   }
 
   async function signOut() {

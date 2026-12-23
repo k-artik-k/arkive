@@ -10,6 +10,7 @@ import {
   parseIsoTimestampInput,
   parsePreferences,
   sanitizePreferences,
+  validateDiaryDateTag,
   validateMood,
 } from '../../api-lib/helpers.js';
 import {
@@ -653,29 +654,6 @@ async function canAccessSpace(db, space, userId) {
   return access.allowed;
 }
 
-async function getAccessibleSharedSpaceIds(db, userId) {
-  const username = await getMyUsername(db, userId);
-  if (!username) return [];
-  const { results } = await db
-    .prepare(
-      `SELECT s.id
-       FROM spaces s
-       JOIN space_members sm ON sm.space_id = s.id
-       WHERE LOWER(sm.member_username) = LOWER(?) AND s.user_id != ?`
-    )
-    .bind(username, userId)
-    .all();
-  return (results || []).map((r) => r.id);
-}
-
-async function getAllCollaborativeSpaceIds(db, userId) {
-  const [sharedIds, { results: ownedRows }] = await Promise.all([
-    getAccessibleSharedSpaceIds(db, userId),
-    db.prepare('SELECT id FROM spaces WHERE user_id = ?').bind(userId).all(),
-  ]);
-  return [...new Set([...sharedIds, ...(ownedRows || []).map((r) => r.id)])];
-}
-
 async function logActivity(db, userId, action, detail = '') {
   try {
     await db
@@ -1081,11 +1059,17 @@ app.post('/auth/login', async (c) => {
   }
 
   const body = await c.req.json().catch(() => ({}));
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const rawIdentifier =
+    typeof body.identifier === 'string'
+      ? body.identifier
+      : typeof body.email === 'string'
+        ? body.email
+        : '';
+  const identifier = rawIdentifier.trim();
   const password = typeof body.password === 'string' ? body.password : '';
 
-  if (!email || !password) {
-    return c.json({ error: 'Email and password are required' }, 400);
+  if (!identifier || !password) {
+    return c.json({ error: 'Username or email and password are required' }, 400);
   }
 
   const db = c.env.DB;
@@ -1095,9 +1079,18 @@ app.post('/auth/login', async (c) => {
     return c.json({ error: 'Too many sign-in attempts. Try again in a few minutes.' }, 429);
   }
 
-  const userRow = await db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').bind(email).first();
+  const userRow = await db
+    .prepare(
+      `SELECT u.*
+       FROM users u
+       LEFT JOIN profiles p ON p.id = u.id
+       WHERE LOWER(u.email) = LOWER(?) OR LOWER(p.username) = LOWER(?)
+       LIMIT 1`
+    )
+    .bind(identifier, identifier)
+    .first();
   if (!userRow) {
-    return c.json({ error: 'Invalid email or password' }, 401);
+    return c.json({ error: 'Invalid username, email, or password' }, 401);
   }
 
   if (userRow.password_hash?.startsWith('MIGRATION_LOCKED:')) {
@@ -1115,14 +1108,14 @@ app.post('/auth/login', async (c) => {
 
   const valid = await verifyPassword(password, userRow.password_hash);
   if (!valid) {
-    return c.json({ error: 'Invalid email or password' }, 401);
+    return c.json({ error: 'Invalid username, email, or password' }, 401);
   }
 
   await clearAuthRateLimit(db, 'login', ip);
   await ensureUserRecoveryKeys(c.env, db, userRow.id);
   const profile = await db.prepare('SELECT * FROM profiles WHERE id = ?').bind(userRow.id).first();
   const token = await signJwt(userRow.id, secret, Number(userRow.token_version) || 1);
-  await logActivity(db, userRow.id, 'login', 'Signed in with email & password');
+  await logActivity(db, userRow.id, 'login', 'Signed in with password');
   const isHttps = new URL(c.req.url).protocol === 'https:';
   c.header('Set-Cookie', buildSessionCookie(token, isHttps));
   const includeToken = c.req.header('X-Arkive-Client') === 'mobile';
@@ -1509,6 +1502,79 @@ app.get('/auth/google/callback', async (c) => {
   return new Response(null, { status: 302, headers });
 });
 
+app.post('/auth/forgot-password', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const rawIdentifier =
+    typeof body.identifier === 'string'
+      ? body.identifier
+      : typeof body.email === 'string'
+        ? body.email
+        : '';
+  const identifier = rawIdentifier.trim();
+  const rawCode = typeof body.recovery_code === 'string' ? body.recovery_code : '';
+  const newPassword =
+    typeof body.new_password === 'string'
+      ? body.new_password
+      : typeof body.password === 'string'
+        ? body.password
+        : '';
+
+  if (!identifier || !rawCode.trim()) {
+    return c.json({ error: 'Username or email and account recovery code are required' }, 400);
+  }
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    return c.json({ error: 'New password must be between 6 and 128 characters' }, 400);
+  }
+
+  const db = c.env.DB;
+  const ip = getClientIp(c);
+  const rate = await checkAuthRateLimit(db, 'forgot_pw', ip);
+  if (!rate.allowed) {
+    return c.json({ error: 'Too many password reset attempts. Try again in a few minutes.' }, 429);
+  }
+
+  const userRow = await db
+    .prepare(
+      `SELECT u.id, u.email, u.password_hash, u.token_version, p.recovery_code_hash
+       FROM users u
+       LEFT JOIN profiles p ON p.id = u.id
+       WHERE LOWER(u.email) = LOWER(?) OR LOWER(p.username) = LOWER(?)
+       LIMIT 1`
+    )
+    .bind(identifier, identifier)
+    .first();
+
+  let verified = false;
+  if (userRow?.recovery_code_hash) {
+    verified = await verifyPassword(normalizeRecoveryCode(rawCode), userRow.recovery_code_hash);
+  }
+  if (!userRow || !verified) {
+    return c.json(
+      {
+        error:
+          'Invalid username/email or recovery code. If you have not saved a recovery code or use Google Sign-In, sign in with Google instead.',
+      },
+      401
+    );
+  }
+
+  await clearAuthRateLimit(db, 'forgot_pw', ip);
+  const passwordHash = await hashPassword(newPassword);
+  const nextVersion = (Number(userRow.token_version) || 1) + 1;
+  await db
+    .prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?')
+    .bind(passwordHash, nextVersion, userRow.id)
+    .run();
+  await logActivity(
+    db,
+    userRow.id,
+    'password_reset',
+    'Password reset using account recovery code (all sessions revoked)'
+  );
+
+  return c.json({ ok: true });
+});
+
 app.put('/auth/password', requireAuth, async (c) => {
   const userId = c.get('userId');
   const secret = c.env?.JWT_SECRET;
@@ -1835,15 +1901,17 @@ app.get('/profile/momentum', requireAuth, async (c) => {
   const db = c.env.DB;
   const rawDates = (c.req.query('dates') || '').split(',').map((d) => d.trim()).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 14);
   const today = rawDates[rawDates.length - 1] || nowIso().slice(0, 10);
+  const now = nowIso();
 
   const { results } = await db
     .prepare(
       `SELECT COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) AS entry_date, COUNT(*) AS cnt
        FROM posts
        WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0
+         AND (scheduled_at IS NULL OR scheduled_at <= ?)
        GROUP BY entry_date`
     )
-    .bind(userId)
+    .bind(userId, now)
     .all();
 
   const countsMap = new Map();
@@ -1971,49 +2039,26 @@ app.get('/posts', requireAuth, async (c) => {
   const page = Math.max(0, parseInt(c.req.query('page') || '0', 10) || 0);
   const search = (c.req.query('search') || '').trim();
   const tagId = (c.req.query('tag') || '').trim();
-  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
   const draftsOnly = c.req.query('drafts') === '1';
+  const scheduledOnly = !draftsOnly && c.req.query('scheduled') === '1';
   const excludePinned = c.req.query('exclude_pinned') === '1';
-  const scope = (c.req.query('scope') || 'mine').trim().toLowerCase();
+  const now = nowIso();
 
-  let whereClause = 'deleted_at IS NULL';
-  const params = [];
-
-  if (scope === 'shared' || scope === 'all') {
-    const collaborativeIds =
-      scope === 'shared'
-        ? await getAccessibleSharedSpaceIds(db, userId)
-        : await getAllCollaborativeSpaceIds(db, userId);
-    if (scope === 'shared') {
-      if (collaborativeIds.length === 0 || draftsOnly) {
-        return c.json({ posts: [], hasMore: false });
-      }
-      const ph = collaborativeIds.map(() => '?').join(',');
-      whereClause += ` AND is_draft = 0 AND space_id IN (${ph})`;
-      params.push(...collaborativeIds);
-    } else if (collaborativeIds.length > 0 && !draftsOnly) {
-      const ph = collaborativeIds.map(() => '?').join(',');
-      whereClause += ` AND (user_id = ? OR (is_draft = 0 AND space_id IN (${ph})))`;
-      params.push(userId, ...collaborativeIds);
-    } else {
-      whereClause += ' AND user_id = ?';
-      params.push(userId);
-    }
-  } else {
-    whereClause += ' AND user_id = ?';
-    params.push(userId);
-  }
+  let whereClause = 'deleted_at IS NULL AND user_id = ?';
+  const params = [userId];
 
   if (draftsOnly) {
     whereClause += ' AND is_draft = 1';
+  } else if (scheduledOnly) {
+    whereClause += ' AND is_draft = 0 AND scheduled_at IS NOT NULL AND scheduled_at > ?';
+    params.push(now);
+  } else {
+    whereClause += ' AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?)';
+    params.push(now);
   }
   if (tagId) {
     whereClause += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     params.push(tagId);
-  }
-  if (moodFilter && VALID_MOODS.has(moodFilter)) {
-    whereClause += ' AND mood = ?';
-    params.push(moodFilter);
   }
 
   const { rows, hasMore } = await executePostSearch(db, {
@@ -2035,22 +2080,25 @@ app.get('/posts/pinned', requireAuth, async (c) => {
   const db = c.env.DB;
   const search = (c.req.query('search') || '').trim();
   const tagId = (c.req.query('tag') || '').trim();
-  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
   const draftsOnly = c.req.query('drafts') === '1';
+  const scheduledOnly = !draftsOnly && c.req.query('scheduled') === '1';
+  const now = nowIso();
 
   let baseWhere = 'user_id = ? AND deleted_at IS NULL AND is_pinned = 1';
   const params = [userId];
 
   if (draftsOnly) {
     baseWhere += ' AND is_draft = 1';
+  } else if (scheduledOnly) {
+    baseWhere += ' AND is_draft = 0 AND scheduled_at IS NOT NULL AND scheduled_at > ?';
+    params.push(now);
+  } else {
+    baseWhere += ' AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?)';
+    params.push(now);
   }
   if (tagId) {
     baseWhere += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     params.push(tagId);
-  }
-  if (moodFilter && VALID_MOODS.has(moodFilter)) {
-    baseWhere += ' AND mood = ?';
-    params.push(moodFilter);
   }
 
   const { rows } = await executePostSearch(db, {
@@ -2083,10 +2131,11 @@ app.get('/posts/vanish-due', requireAuth, async (c) => {
 
 app.get('/posts/ids', requireAuth, async (c) => {
   const userId = c.get('userId');
+  const now = nowIso();
   const { results } = await c.env.DB.prepare(
-    'SELECT id FROM posts WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC'
+    'SELECT id FROM posts WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?) ORDER BY created_at DESC'
   )
-    .bind(userId)
+    .bind(userId, now)
     .all();
 
   return c.json({ ids: (results || []).map((r) => r.id) });
@@ -2105,12 +2154,13 @@ app.get('/posts/on-this-day', requireAuth, async (c) => {
     .prepare(
       `SELECT * FROM posts
        WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0
+         AND (scheduled_at IS NULL OR scheduled_at <= ?)
          AND substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 6, 5) = ?
          AND substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 1, 4) < ?
        ORDER BY COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) DESC
        LIMIT 10`
     )
-    .bind(userId, monthDay, currentYear)
+    .bind(userId, now, monthDay, currentYear)
     .all();
 
   const posts = await enrichPosts(db, results || []);
@@ -2273,26 +2323,24 @@ app.post('/posts/bulk', requireAuth, async (c) => {
   return c.json({ ok: true, count: ownedIds.length });
 });
 
-async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, includeAll, moodFilter, viewerId }) {
+async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, includeAll, viewerId }) {
   const effectiveExpr = includeAll
     ? "COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))"
     : 'date_tag';
+  const now = nowIso();
 
-  let sql = `SELECT id, user_id, title, subtitle, body, passphrase_hash, space_id, date_tag, created_at, mood, unlock_at,
-                    ${effectiveExpr} AS effective_date
-             FROM posts
-             WHERE ${scopeWhere}
-               AND deleted_at IS NULL
-               AND ${effectiveExpr} IS NOT NULL
-               AND ${effectiveExpr} >= ?
-               AND ${effectiveExpr} <= ?`;
-  const params = [...scopeParams, `${year}-01-01`, `${year}-12-31`];
-
-  if (moodFilter && VALID_MOODS.has(moodFilter)) {
-    sql += ' AND mood = ?';
-    params.push(moodFilter);
-  }
-  sql += ' ORDER BY effective_date ASC, created_at ASC';
+  const sql = `SELECT id, user_id, title, subtitle, body, passphrase_hash, space_id, date_tag, created_at, mood, unlock_at,
+                      ${effectiveExpr} AS effective_date
+               FROM posts
+               WHERE ${scopeWhere}
+                 AND deleted_at IS NULL
+                 AND is_draft = 0
+                 AND (scheduled_at IS NULL OR scheduled_at <= ?)
+                 AND ${effectiveExpr} IS NOT NULL
+                 AND ${effectiveExpr} >= ?
+                 AND ${effectiveExpr} <= ?
+               ORDER BY effective_date ASC, created_at ASC`;
+  const params = [...scopeParams, now, `${year}-01-01`, `${year}-12-31`];
 
   const [{ results: yearRows }, { results: allYearMeta }] = await Promise.all([
     db.prepare(sql).bind(...params).all(),
@@ -2302,13 +2350,14 @@ async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, include
          FROM posts
          WHERE ${scopeWhere}
            AND deleted_at IS NULL
+           AND is_draft = 0
+           AND (scheduled_at IS NULL OR scheduled_at <= ?)
            AND ${effectiveExpr} IS NOT NULL`
       )
-      .bind(...scopeParams)
+      .bind(...scopeParams, now)
       .all(),
   ]);
 
-  const now = nowIso();
   const posts = (yearRows || []).map((row) => {
     const isTimeLocked = Boolean(row.unlock_at && row.unlock_at > now);
     const isLocked = Boolean(row.passphrase_hash);
@@ -2322,7 +2371,6 @@ async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, include
       subtitle: isTimeLocked ? '' : row.subtitle || '',
       preview: rawPlain,
       date_tag: row.effective_date,
-      mood: row.mood || null,
       space_id: row.space_id || null,
       is_shared: row.user_id !== viewerId,
       is_locked: isLocked,
@@ -2334,27 +2382,27 @@ async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, include
 
   const currentYear = new Date().getFullYear();
   const activeYears = [];
-  let minYear = Math.min(1970, currentYear - 50, Number(year));
-  let maxYear = Math.max(currentYear + 2, Number(year));
+  const requestedYear = Number(year);
+  let minYear = Math.min(1970, currentYear - 50, Number.isFinite(requestedYear) && requestedYear <= currentYear ? requestedYear : currentYear);
+  const maxYear = currentYear;
 
   for (const r of allYearMeta || []) {
     const parsed = Number(r.yr);
-    if (/^\d{4}$/.test(String(r.yr)) && parsed >= 1900 && parsed <= 2150) {
+    if (/^\d{4}$/.test(String(r.yr)) && parsed >= 1900 && parsed <= currentYear) {
       activeYears.push(parsed);
       if (parsed < minYear) minYear = parsed;
-      if (parsed > maxYear) maxYear = parsed;
     }
   }
 
   const allYears = [];
-  for (let y = maxYear; y >= minYear; y -= 1) {
+  for (let y = minYear; y <= maxYear; y += 1) {
     allYears.push(y);
   }
 
   return {
     posts,
     years: allYears,
-    activeYears: [...new Set(activeYears)].sort((a, b) => b - a),
+    activeYears: [...new Set(activeYears)].sort((a, b) => a - b),
     stats: computeCalendarStats(posts),
   };
 }
@@ -2362,31 +2410,19 @@ async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, include
 app.get('/posts/calendar', requireAuth, async (c) => {
   const userId = c.get('userId');
   const db = c.env.DB;
-  const year = (c.req.query('year') || '').trim();
-  if (!/^\d{4}$/.test(year)) {
+  const rawYear = (c.req.query('year') || '').trim();
+  const currentYear = new Date().getFullYear();
+  if (!/^\d{4}$/.test(rawYear)) {
     return c.json({ error: 'Valid 4-digit year is required' }, 400);
   }
+  const year = Number(rawYear) <= currentYear ? rawYear : String(currentYear);
   const includeAll = c.req.query('includeAll') === '1';
-  const includeShared = c.req.query('includeShared') === '1';
-  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
-
-  let scopeWhere = 'user_id = ?';
-  const scopeParams = [userId];
-  if (includeShared) {
-    const collaborativeIds = await getAllCollaborativeSpaceIds(db, userId);
-    if (collaborativeIds.length > 0) {
-      const ph = collaborativeIds.map(() => '?').join(',');
-      scopeWhere = `(user_id = ? OR (is_draft = 0 AND space_id IN (${ph})))`;
-      scopeParams.push(...collaborativeIds);
-    }
-  }
 
   const payload = await buildCalendarPayload(db, {
-    scopeWhere,
-    scopeParams,
+    scopeWhere: 'user_id = ?',
+    scopeParams: [userId],
     year,
     includeAll,
-    moodFilter,
     viewerId: userId,
   });
 
@@ -2403,9 +2439,10 @@ app.get('/posts/:id', requireAuth, async (c) => {
     return c.json({ error: 'Post not found' }, 404);
   }
 
+  const now = nowIso();
   let spaceRole = null;
   if (post.user_id !== userId) {
-    if (!post.space_id || post.is_draft) {
+    if (!post.space_id || post.is_draft || (post.scheduled_at && post.scheduled_at > now)) {
       return c.json({ error: 'Post not found' }, 404);
     }
     const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
@@ -2421,7 +2458,6 @@ app.get('/posts/:id', requireAuth, async (c) => {
   }
 
   const [enriched] = await enrichPosts(db, [post]);
-  const now = nowIso();
 
   let backlinks = [];
   if (!enriched.is_time_locked) {
@@ -2431,12 +2467,14 @@ app.get('/posts/:id', requireAuth, async (c) => {
       `SELECT id, title, date_tag, created_at, space_id
        FROM posts
        WHERE id != ? AND deleted_at IS NULL AND passphrase_hash IS NULL
+         AND is_draft = 0
+         AND (scheduled_at IS NULL OR scheduled_at <= ?)
          AND (unlock_at IS NULL OR unlock_at <= ?)
          AND (`;
-    const blParams = [postId, now];
+    const blParams = [postId, now, now];
 
     if (post.space_id) {
-      blSql += 'user_id = ? OR (space_id = ? AND is_draft = 0)';
+      blSql += 'user_id = ? OR space_id = ?';
       blParams.push(userId, post.space_id);
     } else {
       blSql += 'user_id = ?';
@@ -2598,6 +2636,20 @@ app.post('/posts', requireAuth, async (c) => {
   const parsedMood = validateMood(body.mood);
   if (parsedMood.error) return c.json({ error: parsedMood.error }, 400);
 
+  const parsedDateTag = validateDiaryDateTag(body.date_tag, body.client_today);
+  if (parsedDateTag.error) return c.json({ error: parsedDateTag.error }, 400);
+
+  const isDraft = body.is_draft ? 1 : 0;
+  let scheduledAt = null;
+  if (!isDraft && body.scheduled_at !== undefined && body.scheduled_at !== null && body.scheduled_at !== '') {
+    const parsedScheduled = parseIsoTimestampInput(body.scheduled_at, 'scheduled publish date/time');
+    if (parsedScheduled.error) return c.json({ error: parsedScheduled.error }, 400);
+    if (parsedScheduled.value && parsedScheduled.value <= nowIso()) {
+      return c.json({ error: 'Scheduled publish date/time must be in the future' }, 400);
+    }
+    scheduledAt = parsedScheduled.value;
+  }
+
   let vanishAt = null;
   if (body.vanish_at !== undefined) {
     const parsedVanish = parseVanishAtInput(body.vanish_at);
@@ -2670,8 +2722,8 @@ app.post('/posts', requireAuth, async (c) => {
       .prepare(
         `INSERT INTO posts (
           id, user_id, title, subtitle, body, is_markdown, is_draft, is_pinned,
-          passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, unlock_at, mood, space_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, unlock_at, scheduled_at, mood, space_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         postId,
@@ -2680,14 +2732,15 @@ app.post('/posts', requireAuth, async (c) => {
         typeof body.subtitle === 'string' ? body.subtitle.trim() : '',
         postBody,
         body.is_markdown ? 1 : 0,
-        body.is_draft ? 1 : 0,
+        isDraft,
         body.is_pinned ? 1 : 0,
         passphraseHash,
         encryptedBody,
         recoveryKeyWrap,
-        body.date_tag || null,
+        parsedDateTag.value,
         vanishAt,
         unlockAt,
+        scheduledAt,
         parsedMood.value,
         spaceId,
         timestamp,
@@ -2780,7 +2833,25 @@ app.put('/posts/:id', requireAuth, async (c) => {
   const nextIsMarkdown = body.is_markdown !== undefined ? (body.is_markdown ? 1 : 0) : existing.is_markdown;
   const nextIsDraft = body.is_draft !== undefined ? (body.is_draft ? 1 : 0) : existing.is_draft;
   const nextIsPinned = body.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : existing.is_pinned;
-  const nextDateTag = body.date_tag !== undefined ? body.date_tag || null : existing.date_tag;
+
+  let nextDateTag = existing.date_tag || null;
+  if (body.date_tag !== undefined && (body.date_tag || null) !== (existing.date_tag || null)) {
+    const parsedDateTag = validateDiaryDateTag(body.date_tag, body.client_today);
+    if (parsedDateTag.error) return c.json({ error: parsedDateTag.error }, 400);
+    nextDateTag = parsedDateTag.value;
+  }
+
+  let nextScheduledAt = existing.scheduled_at || null;
+  if (nextIsDraft) {
+    nextScheduledAt = null;
+  } else if (body.scheduled_at !== undefined) {
+    const parsedScheduled = parseIsoTimestampInput(body.scheduled_at, 'scheduled publish date/time');
+    if (parsedScheduled.error) return c.json({ error: parsedScheduled.error }, 400);
+    if (parsedScheduled.value && parsedScheduled.value !== existing.scheduled_at && parsedScheduled.value <= now) {
+      return c.json({ error: 'Scheduled publish date/time must be in the future' }, 400);
+    }
+    nextScheduledAt = parsedScheduled.value;
+  }
 
   let nextVanishAt = existing.vanish_at || null;
   if (body.vanish_at !== undefined) {
@@ -2819,7 +2890,7 @@ app.put('/posts/:id', requireAuth, async (c) => {
       .prepare(
         `UPDATE posts SET
           title = ?, subtitle = ?, body = ?, is_markdown = ?, is_draft = ?, is_pinned = ?,
-          passphrase_hash = ?, encrypted_body = ?, recovery_key_wrap = ?, date_tag = ?, vanish_at = ?, unlock_at = ?, mood = ?, space_id = ?, updated_at = ?
+          passphrase_hash = ?, encrypted_body = ?, recovery_key_wrap = ?, date_tag = ?, vanish_at = ?, unlock_at = ?, scheduled_at = ?, mood = ?, space_id = ?, updated_at = ?
          WHERE id = ? AND user_id = ?`
       )
       .bind(
@@ -2835,6 +2906,7 @@ app.put('/posts/:id', requireAuth, async (c) => {
         nextDateTag,
         nextVanishAt,
         nextUnlockAt,
+        nextScheduledAt,
         nextMood,
         nextSpaceId,
         nowIso(),
@@ -3186,6 +3258,7 @@ app.get('/spaces', requireAuth, async (c) => {
     .all();
 
   const username = await getMyUsername(db, userId);
+  const now = nowIso();
   let sharedRows = [];
   if (username) {
     const { results } = await db
@@ -3202,6 +3275,7 @@ app.get('/spaces', requireAuth, async (c) => {
                WHERE p.space_id = s.id
                  AND p.deleted_at IS NULL
                  AND p.is_draft = 0
+                 AND (p.scheduled_at IS NULL OR p.scheduled_at <= ?)
                  AND p.user_id != ?
                  AND COALESCE(p.updated_at, p.created_at) > COALESCE(sr.last_read_at, sm.created_at)
              )
@@ -3213,7 +3287,7 @@ app.get('/spaces', requireAuth, async (c) => {
          WHERE LOWER(sm.member_username) = LOWER(?) AND s.user_id != ?
          ORDER BY s.created_at ASC`
       )
-      .bind(userId, userId, username, userId)
+      .bind(now, userId, userId, username, userId)
       .all();
     sharedRows = results || [];
   }
@@ -3290,13 +3364,14 @@ app.get('/spaces/:id', requireAuth, async (c) => {
     return c.json({ error: 'Space not available' }, 404);
   }
 
+  const now = nowIso();
   const [memberCountRow, datedCountRow] = await Promise.all([
     db.prepare('SELECT COUNT(*) AS cnt FROM space_members WHERE space_id = ?').bind(spaceId).first(),
     db
       .prepare(
-        "SELECT COUNT(*) AS cnt FROM posts WHERE space_id = ? AND deleted_at IS NULL AND (is_draft = 0 OR user_id = ?) AND NULLIF(date_tag, '') IS NOT NULL"
+        "SELECT COUNT(*) AS cnt FROM posts WHERE space_id = ? AND deleted_at IS NULL AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?) AND NULLIF(date_tag, '') IS NOT NULL"
       )
-      .bind(spaceId, userId)
+      .bind(spaceId, now)
       .first(),
   ]);
 
@@ -3490,9 +3565,9 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
   const page = Math.max(0, parseInt(c.req.query('page') || '0', 10) || 0);
   const tagId = (c.req.query('tag') || '').trim();
   const search = (c.req.query('search') || '').trim();
-  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
   const excludePinned = c.req.query('exclude_pinned') === '1';
   const db = c.env.DB;
+  const now = nowIso();
 
   const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(spaceId).first();
   const access = await getSpaceAccess(db, space, userId);
@@ -3500,15 +3575,11 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
     return c.json({ error: 'Space not available' }, 404);
   }
 
-  let baseWhere = 'deleted_at IS NULL AND space_id = ? AND (is_draft = 0 OR user_id = ?)';
-  const baseParams = [spaceId, userId];
+  let baseWhere = 'deleted_at IS NULL AND space_id = ? AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?)';
+  const baseParams = [spaceId, now];
   if (tagId) {
     baseWhere += ' AND id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)';
     baseParams.push(tagId);
-  }
-  if (moodFilter && VALID_MOODS.has(moodFilter)) {
-    baseWhere += ' AND mood = ?';
-    baseParams.push(moodFilter);
   }
 
   const searchResult = await executePostSearch(db, {
@@ -3551,10 +3622,11 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
              WHERE space_id = ?
                AND deleted_at IS NULL
                AND is_draft = 0
+               AND (scheduled_at IS NULL OR scheduled_at <= ?)
                AND user_id != ?
                AND COALESCE(updated_at, created_at) > ?`
           )
-          .bind(spaceId, userId, lastReadAt)
+          .bind(spaceId, now, userId, lastReadAt)
           .first();
         unreadCount = Number(unreadRow?.unread || 0);
       }
@@ -3594,14 +3666,15 @@ app.get('/spaces/:id/gallery', requireAuth, async (c) => {
        FROM posts
        WHERE deleted_at IS NULL
          AND space_id = ?
-         AND (is_draft = 0 OR user_id = ?)
+         AND is_draft = 0
+         AND (scheduled_at IS NULL OR scheduled_at <= ?)
          AND (passphrase_hash IS NULL OR passphrase_hash = '')
          AND (unlock_at IS NULL OR unlock_at <= ?)
          AND instr(LOWER(body), '<img') > 0
        ORDER BY is_pinned DESC, created_at DESC
        LIMIT ? OFFSET ?`
     )
-    .bind(spaceId, userId, now, limit + 1, offset)
+    .bind(spaceId, now, now, limit + 1, offset)
     .all();
 
   const rows = results || [];
@@ -3633,12 +3706,13 @@ app.get('/spaces/:id/gallery', requireAuth, async (c) => {
 app.get('/spaces/:id/calendar', requireAuth, async (c) => {
   const userId = c.get('userId');
   const spaceId = c.req.param('id');
-  const year = (c.req.query('year') || '').trim();
-  if (!/^\d{4}$/.test(year)) {
+  const rawYear = (c.req.query('year') || '').trim();
+  const currentYear = new Date().getFullYear();
+  if (!/^\d{4}$/.test(rawYear)) {
     return c.json({ error: 'Valid 4-digit year is required' }, 400);
   }
+  const year = Number(rawYear) <= currentYear ? rawYear : String(currentYear);
   const includeAll = c.req.query('includeAll') === '1';
-  const moodFilter = (c.req.query('mood') || '').trim().toLowerCase();
   const db = c.env.DB;
 
   const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(spaceId).first();
@@ -3648,11 +3722,10 @@ app.get('/spaces/:id/calendar', requireAuth, async (c) => {
   }
 
   const payload = await buildCalendarPayload(db, {
-    scopeWhere: 'space_id = ? AND (is_draft = 0 OR user_id = ?)',
-    scopeParams: [spaceId, userId],
+    scopeWhere: 'space_id = ?',
+    scopeParams: [spaceId],
     year,
     includeAll,
-    moodFilter,
     viewerId: userId,
   });
 
@@ -3843,9 +3916,10 @@ app.get('/shared/:shareLink/post/:postId', requireAuth, async (c) => {
     return c.json({ exists: false });
   }
 
+  const now = nowIso();
   const post = await db
-    .prepare('SELECT id FROM posts WHERE id = ? AND space_id = ? AND deleted_at IS NULL AND (is_draft = 0 OR user_id = ?)')
-    .bind(postId, space.id, userId)
+    .prepare('SELECT id FROM posts WHERE id = ? AND space_id = ? AND deleted_at IS NULL AND (is_draft = 0 OR user_id = ?) AND (scheduled_at IS NULL OR scheduled_at <= ? OR user_id = ?)')
+    .bind(postId, space.id, userId, now, userId)
     .first();
 
   return c.json({ exists: Boolean(post) });
@@ -4268,6 +4342,10 @@ app.post('/data/import', requireAuth, async (c) => {
       post.unlock_at !== undefined && post.unlock_at !== null && post.unlock_at !== ''
         ? parseIsoTimestampInput(post.unlock_at, 'unlock date/time')
         : { value: null };
+    const parsedScheduled =
+      post.scheduled_at !== undefined && post.scheduled_at !== null && post.scheduled_at !== ''
+        ? parseIsoTimestampInput(post.scheduled_at, 'scheduled date/time')
+        : { value: null };
     const parsedMood = validateMood(post.mood);
 
     postInserts.push(
@@ -4275,8 +4353,8 @@ app.post('/data/import', requireAuth, async (c) => {
         .prepare(
           `INSERT INTO posts (
             id, user_id, title, subtitle, body, is_markdown, is_draft, is_pinned,
-            passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, unlock_at, mood, space_id, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            passphrase_hash, encrypted_body, recovery_key_wrap, date_tag, vanish_at, unlock_at, scheduled_at, mood, space_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           newId,
@@ -4293,6 +4371,7 @@ app.post('/data/import', requireAuth, async (c) => {
           post.date_tag || null,
           parsedVanish.value || null,
           parsedUnlock.value || null,
+          parsedScheduled.value || null,
           parsedMood.value || null,
           mappedSpaceId,
           postCreatedAt,

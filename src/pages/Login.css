@@ -108,3 +108,34 @@
 .google-btn:hover {
   opacity: 0.85;
 }
+
+.auth-forgot-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -2px;
+}
+
+.auth-forgot-link {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color var(--transition);
+}
+
+.auth-forgot-link:hover {
+  color: var(--accent);
+}
+
+.auth-success {
+  color: var(--success);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.auth-helper-note {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  text-align: center;
+}

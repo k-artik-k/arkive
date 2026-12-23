@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { formatDate, getDaysInMonth, getFirstDayOfMonth, MONTH_ABBR, parseDateTag } from '../utils/dateHelpers';
-import { getMoodOption } from '../utils/preferences';
-import { CloseIcon, MoodIcon, SealedIcon } from './MetaGlyphs';
+import { formatDate, formatLocalDateTag, getDaysInMonth, getFirstDayOfMonth, MONTH_ABBR, parseDateTag } from '../utils/dateHelpers';
+import { CloseIcon, SealedIcon } from './MetaGlyphs';
 import './CalendarGrid.css';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -144,14 +143,11 @@ export default function CalendarGrid({
                       {day}
                       {hoveredDay === hoverKey && hasPosts && (
                         <span className="calendar-tooltip">
-                          {dayPosts.map((p) => {
-                            const mInfo = getMoodOption(p.mood);
-                            return (
-                              <span key={p.id} className="calendar-tooltip-item">
-                                {mInfo ? `[${mInfo.label}] ` : ''}{p.title || 'Untitled'}
-                              </span>
-                            );
-                          })}
+                          {dayPosts.map((p) => (
+                            <span key={p.id} className="calendar-tooltip-item">
+                              {p.title || 'Untitled'}
+                            </span>
+                          ))}
                         </span>
                       )}
                     </span>
@@ -225,9 +221,7 @@ export default function CalendarGrid({
               )}
 
               {!loading &&
-                selectedDayPosts.map((item) => {
-                  const moodInfo = getMoodOption(item.mood);
-                  return (
+                selectedDayPosts.map((item) => (
                     <button
                       key={item.id}
                       type="button"
@@ -249,12 +243,6 @@ export default function CalendarGrid({
                           {item.is_shared && (
                             <span className="calendar-day-badge">Shared</span>
                           )}
-                          {moodInfo && (
-                            <span className="calendar-day-badge">
-                              <MoodIcon mood={item.mood} size={11} />
-                              <span>{moodInfo.label}</span>
-                            </span>
-                          )}
                         </div>
                       </div>
                       {item.subtitle && (
@@ -268,24 +256,28 @@ export default function CalendarGrid({
                             : item.preview || 'Open entry to read full content'}
                       </div>
                     </button>
-                  );
-                })}
+                ))}
             </div>
 
-            <div className="modal-actions" style={{ justifyContent: canCreate ? 'space-between' : 'flex-end' }}>
-              {canCreate && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => navigate(createUrlForDate ? createUrlForDate(selectedDate) : `/create?date=${selectedDate}`)}
-                >
-                  Write for this date
-                </button>
-              )}
-              <button type="button" className="btn btn-ghost" onClick={() => onSelectDate?.('')}>
-                Close
-              </button>
-            </div>
+            {(() => {
+              const allowCreateForDate = canCreate && selectedDate <= formatLocalDateTag(new Date());
+              return (
+                <div className="modal-actions" style={{ justifyContent: allowCreateForDate ? 'space-between' : 'flex-end' }}>
+                  {allowCreateForDate && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => navigate(createUrlForDate ? createUrlForDate(selectedDate) : `/create?date=${selectedDate}`)}
+                    >
+                      Write for this date
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-ghost" onClick={() => onSelectDate?.('')}>
+                    Close
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

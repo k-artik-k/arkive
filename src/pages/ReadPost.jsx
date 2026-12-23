@@ -22,7 +22,6 @@ import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
 import {
   CloseIcon,
-  MoodIcon,
   ReactionIcon,
   SealedIcon,
   SpaceIcon,
@@ -30,8 +29,8 @@ import {
 import ErrorPage from './ErrorPage';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import { sanitizeHTML } from '../utils/sanitize';
-import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
-import { getMoodOption, MOOD_OPTIONS, REACTION_OPTIONS } from '../utils/preferences';
+import { formatDate, formatLocalDateTag, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
+import { REACTION_OPTIONS } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
 import { notifyError } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
@@ -56,8 +55,8 @@ export default function ReadPost() {
   const [editTitle, setEditTitle] = useState('');
   const [editSubtitle, setEditSubtitle] = useState('');
   const [editBody, setEditBody] = useState('');
-  const [editMood, setEditMood] = useState('');
   const [editDateTag, setEditDateTag] = useState('');
+  const [editScheduledAt, setEditScheduledAt] = useState('');
   const [editVanishMode, setEditVanishMode] = useState('keep');
   const [editVanishCustom, setEditVanishCustom] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -113,8 +112,8 @@ export default function ReadPost() {
         setEditTitle(data.title);
         setEditSubtitle(data.subtitle || '');
         setEditBody(data.body || '');
-        setEditMood(data.mood || '');
         setEditDateTag(data.date_tag || '');
+        setEditScheduledAt(data.scheduled_at && data.scheduled_at > new Date().toISOString() ? toLocalDateTimeInput(data.scheduled_at) : '');
         setEditVanishMode(data.vanish_at ? 'keep' : 'off');
         setEditVanishCustom(toLocalDateTimeInput(data.vanish_at));
         setTags(data.post_tags?.map((item) => item.tags).filter(Boolean) || []);
@@ -283,6 +282,22 @@ export default function ReadPost() {
       return;
     }
 
+    const todayStr = formatLocalDateTag(new Date());
+    if (editDateTag && editDateTag !== post?.date_tag && editDateTag > todayStr) {
+      setSaveError('Diary entry date cannot be in the future.');
+      return;
+    }
+
+    let nextScheduledIso = null;
+    if (!post?.is_draft && editScheduledAt) {
+      const parsedScheduled = new Date(editScheduledAt);
+      if (Number.isNaN(parsedScheduled.getTime()) || parsedScheduled.getTime() <= Date.now()) {
+        setSaveError('Scheduled publish date/time must be in the future.');
+        return;
+      }
+      nextScheduledIso = parsedScheduled.toISOString();
+    }
+
     if (editVanishMode === 'custom') {
       if (!editVanishCustom) {
         setSaveError('Select a custom vanish date and time, or set Vanish mode to Off.');
@@ -303,8 +318,9 @@ export default function ReadPost() {
       const payload = {
         title: editTitle.trim(),
         subtitle: editSubtitle.trim(),
-        mood: editMood || null,
         date_tag: editDateTag || null,
+        client_today: todayStr,
+        scheduled_at: post?.is_draft ? null : nextScheduledIso,
         vanish_at: nextVanishAt,
         is_markdown: false,
       };
@@ -335,7 +351,7 @@ export default function ReadPost() {
         setTags(data.post_tags?.map((item) => item.tags).filter(Boolean) || []);
         updatePostInFeedCache(data);
         setEditDateTag(data.date_tag || '');
-        setEditMood(data.mood || '');
+        setEditScheduledAt(data.scheduled_at && data.scheduled_at > new Date().toISOString() ? toLocalDateTimeInput(data.scheduled_at) : '');
         setEditVanishMode(data.vanish_at ? 'keep' : 'off');
         setEditVanishCustom(toLocalDateTimeInput(data.vanish_at));
         if (activePassphrase) {
@@ -637,7 +653,6 @@ export default function ReadPost() {
   const wordCount = bodyPlainText ? bodyPlainText.split(' ').length : 0;
   const readMinutes = Math.max(1, Math.ceil(wordCount / 200));
   const vanishBadge = formatVanishBadge(post.vanish_at);
-  const moodOption = getMoodOption(post.mood);
   const parsedDateTag = parseDateTag(post.date_tag);
   const displayDateLabel = parsedDateTag
     ? formatDate(new Date(parsedDateTag.year, parsedDateTag.month, parsedDateTag.day))
@@ -705,8 +720,12 @@ export default function ReadPost() {
                   setNextPassphrase(undefined);
                   setEditTitle(post.title);
                   setEditSubtitle(post.subtitle || '');
-                  setEditMood(post.mood || '');
                   setEditDateTag(post.date_tag || '');
+                  setEditScheduledAt(
+                    post.scheduled_at && post.scheduled_at > new Date().toISOString()
+                      ? toLocalDateTimeInput(post.scheduled_at)
+                      : ''
+                  );
                   setEditVanishMode(post.vanish_at ? 'keep' : 'off');
                   setEditVanishCustom(toLocalDateTimeInput(post.vanish_at));
                   setEditBody(displayBody);
@@ -759,22 +778,6 @@ export default function ReadPost() {
           <input className="read-post-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} placeholder="Title" />
           <input className="read-post-subtitle" value={editSubtitle} onChange={(e) => setEditSubtitle(e.target.value)} placeholder="Subtitle (optional)" />
 
-          <div className="read-post-edit-mood-row">
-            <span className="read-post-edit-label">Mood</span>
-            {MOOD_OPTIONS.map((m) => (
-              <button
-                key={m.value}
-                type="button"
-                className={`read-post-mood-btn ${editMood === m.value ? 'active' : ''}`}
-                onClick={() => setEditMood((prev) => (prev === m.value ? '' : m.value))}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-              >
-                <MoodIcon mood={m.value} size={13} />
-                <span>{m.label}</span>
-              </button>
-            ))}
-          </div>
-
           <div className="read-post-edit-meta">
             <div className="read-post-edit-field">
               <label className="read-post-edit-label" htmlFor="edit-post-date">Date</label>
@@ -783,12 +786,36 @@ export default function ReadPost() {
                 compact
                 mode="date"
                 value={editDateTag}
-                onChange={setEditDateTag}
+                onChange={(val) => {
+                  setEditDateTag(val);
+                  setSaveError('');
+                }}
                 placeholder="Optional date"
+                disableFuture
                 clearable
                 ariaLabel="Choose entry date"
               />
             </div>
+
+            {!post.is_draft && (
+              <div className="read-post-edit-field">
+                <label className="read-post-edit-label" htmlFor="edit-post-schedule">Schedule publish</label>
+                <ThemedDatePicker
+                  id="edit-post-schedule"
+                  compact
+                  mode="datetime"
+                  value={editScheduledAt}
+                  onChange={(val) => {
+                    setEditScheduledAt(val);
+                    setSaveError('');
+                  }}
+                  placeholder="Publish immediately"
+                  disablePast
+                  clearable
+                  ariaLabel="Schedule future publish date and time"
+                />
+              </div>
+            )}
 
             <div className="read-post-edit-field">
               <label className="read-post-edit-label" htmlFor="edit-post-vanish">Vanish mode</label>
@@ -843,12 +870,6 @@ export default function ReadPost() {
           <h1 className="read-post-title" style={{ cursor: isOwner ? 'text' : 'default' }}>{post.title}</h1>
           {post.subtitle && <div className="read-post-subtitle">{post.subtitle}</div>}
           <div className="read-post-meta">
-            {moodOption && (
-              <span className="read-post-mood-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <MoodIcon mood={post.mood} size={12} />
-                <span>{moodOption.label}</span>
-              </span>
-            )}
             {tags.map((tag) => (
               <TagPill
                 key={tag.id}
@@ -883,6 +904,11 @@ export default function ReadPost() {
             {post.is_draft && (
               <span style={{ display: 'inline-flex', alignItems: 'center', height: 24, fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-elevated)', padding: '0 10px', borderRadius: 'var(--radius-pill)' }}>
                 Draft
+              </span>
+            )}
+            {post.is_scheduled && (
+              <span className="read-post-vanish-badge" title={`Scheduled publish: ${new Date(post.scheduled_at).toLocaleString()}`}>
+                Scheduled · {new Date(post.scheduled_at).toLocaleString()}
               </span>
             )}
             {vanishBadge && (

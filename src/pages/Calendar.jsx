@@ -2,23 +2,17 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigationType } from 'react-router-dom';
 import { apiGetCalendarPosts } from '../api';
 import { useAuth } from '../contexts/AuthContext';
-import { getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
+import { buildYearOptions } from '../utils/dateHelpers';
 import { getFeedCache, setFeedCache } from '../utils/scrollAndCache';
 import CalendarGrid from '../components/CalendarGrid';
 import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
-import { MoodIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import './Calendar.css';
 
 function buildDefaultYears(anchorYear) {
-  const maxY = anchorYear + 2;
   const minY = Math.min(1970, anchorYear - 50);
-  const list = [];
-  for (let y = maxY; y >= minY; y -= 1) {
-    list.push(y);
-  }
-  return list;
+  return buildYearOptions(minY, anchorYear);
 }
 
 export default function Calendar() {
@@ -27,26 +21,24 @@ export default function Calendar() {
   const restorePopRef = useRef(navigationType === 'POP');
   const savedCalUi = restorePopRef.current ? getFeedCache('calendar:ui') : null;
   const currentYear = new Date().getFullYear();
-  const [year, setYear] = useState(() => savedCalUi?.year ?? currentYear);
+  const [year, setYear] = useState(() => Math.min(currentYear, savedCalUi?.year ?? currentYear));
   const [years, setYears] = useState(() => buildDefaultYears(currentYear));
   const [activeYears, setActiveYears] = useState([]);
   const [posts, setPosts] = useState([]);
-  const [stats, setStats] = useState({ totalEntries: 0, activeDays: 0, longestStreak: 0, moodCounts: {} });
+  const [stats, setStats] = useState({ totalEntries: 0, activeDays: 0, longestStreak: 0 });
   const [includeAll, setIncludeAll] = useState(() => (savedCalUi ? Boolean(savedCalUi.includeAll) : true));
-  const [includeShared, setIncludeShared] = useState(() => Boolean(savedCalUi?.includeShared));
-  const [moodFilter, setMoodFilter] = useState(() => savedCalUi?.moodFilter || '');
   const [selectedDate, setSelectedDate] = useState(() => savedCalUi?.selectedDate || '');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
 
   useEffect(() => {
-    setFeedCache('calendar:ui', { year, includeAll, includeShared, moodFilter, selectedDate });
-  }, [year, includeAll, includeShared, moodFilter, selectedDate]);
+    setFeedCache('calendar:ui', { year, includeAll, selectedDate });
+  }, [year, includeAll, selectedDate]);
 
   const fetchDiaryPosts = useCallback(async (forceRefresh = false) => {
     if (!user) return;
     const isForced = forceRefresh === true;
-    const cacheKey = `calendar:${user.id}:${year}:${includeAll}:${includeShared}:${moodFilter}`;
+    const cacheKey = `calendar:${user.id}:${year}:${includeAll}`;
 
     if (!isForced && restorePopRef.current) {
       restorePopRef.current = false;
@@ -68,8 +60,6 @@ export default function Calendar() {
     try {
       const res = await apiGetCalendarPosts(year, {
         includeAll,
-        includeShared,
-        mood: moodFilter,
       });
       setPosts(res.posts || []);
       if (Array.isArray(res.years) && res.years.length > 0) {
@@ -96,15 +86,15 @@ export default function Calendar() {
     } finally {
       setLoading(false);
     }
-  }, [user, year, includeAll, includeShared, moodFilter]);
+  }, [user, year, includeAll]);
 
   useEffect(() => {
     fetchDiaryPosts();
   }, [fetchDiaryPosts]);
 
   const activeYearSet = useMemo(() => new Set(activeYears), [activeYears]);
-  const minAvailableYear = years.length > 0 ? years[years.length - 1] : 1970;
-  const maxAvailableYear = years.length > 0 ? years[0] : currentYear + 2;
+  const minAvailableYear = years.length > 0 ? Math.min(...years) : 1970;
+  const maxAvailableYear = years.length > 0 ? Math.max(...years) : currentYear;
 
   function handleJumpToDate(dateStr) {
     if (!dateStr) {
@@ -134,8 +124,6 @@ export default function Calendar() {
       />
     );
   }
-
-  const activeMoodEntries = Object.entries(stats.moodCounts || {}).sort((a, b) => b[1] - a[1]);
 
   return (
     <div className="calendar-page">
@@ -175,26 +163,6 @@ export default function Calendar() {
           >
             All entries
           </button>
-          <button
-            type="button"
-            className={`feed-filter-btn ${includeShared ? 'active' : ''}`}
-            onClick={() => setIncludeShared((prev) => !prev)}
-            title="Include entries from shared spaces"
-          >
-            Include shared
-          </button>
-
-          <ThemedSelect
-            compact
-            className="calendar-mood-filter"
-            value={moodFilter}
-            onChange={(nextVal) => setMoodFilter(nextVal)}
-            ariaLabel="Filter calendar by mood"
-            options={[
-              { value: '', label: 'All moods' },
-              ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
-            ]}
-          />
 
           <div className="calendar-date-jump">
             <ThemedDatePicker
@@ -202,6 +170,7 @@ export default function Calendar() {
               value={selectedDate}
               onChange={handleJumpToDate}
               placeholder="Read date..."
+              disableFuture
               clearable
               ariaLabel="Jump to date to read entries"
             />
@@ -242,28 +211,6 @@ export default function Calendar() {
           </div>
         </div>
       </div>
-
-      {activeMoodEntries.length > 0 && (
-        <div className="calendar-mood-insights">
-          {activeMoodEntries.map(([moodKey, count]) => {
-            const info = getMoodOption(moodKey);
-            if (!info) return null;
-            const active = moodFilter === moodKey;
-            return (
-              <button
-                key={moodKey}
-                type="button"
-                className={`calendar-mood-chip ${active ? 'active' : ''}`}
-                onClick={() => setMoodFilter((prev) => (prev === moodKey ? '' : moodKey))}
-              >
-                <MoodIcon mood={moodKey} size={13} />
-                <span>{info.label}</span>
-                <strong>{count}</strong>
-              </button>
-            );
-          })}
-        </div>
-      )}
 
       <CalendarGrid
         year={year}

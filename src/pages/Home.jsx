@@ -16,11 +16,11 @@ import PinnedPostsRail from '../components/PinnedPostsRail';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
 import LoadingSkeleton from '../components/LoadingSkeleton';
-import { ClockArchiveIcon, MoodIcon } from '../components/MetaGlyphs';
+import { ClockArchiveIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import ThemedSelect from '../components/ThemedSelect';
 import { formatLocalDateTag } from '../utils/dateHelpers';
-import { formatSpaceOptionLabel, getMoodOption, MOOD_OPTIONS } from '../utils/preferences';
+import { formatSpaceOptionLabel } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize';
 import {
@@ -41,6 +41,20 @@ const DAILY_PROMPTS = [
   'One small moment worth remembering today.',
   'What would make tomorrow feel like a win?',
   'If nobody else read this, what would you say?',
+  'A conversation you keep replaying, and why.',
+  'Something ordinary today that surprised you.',
+  'Where did your energy go without you noticing?',
+  'What are you avoiding naming out loud right now?',
+  'One boundary you are glad you kept recently.',
+  'What did today teach you about your own pace?',
+  'A habit that helped you this week, even slightly.',
+  'Something you want your next-month self to remember.',
+  'Who crossed your mind today, and what reminded you?',
+  'What felt unfinished when the day wrapped up?',
+  'One honest sentence about how this week is actually going.',
+  'A quiet win nobody else saw today.',
+  'What deserves less of your worry tomorrow?',
+  'How does tonight feel different from a month ago?',
 ];
 
 function getLast7LocalDays() {
@@ -77,13 +91,11 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const [searchSyntaxError, setSearchSyntaxError] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
   const [draftsOnly, setDraftsOnly] = useState(() => Boolean(savedUiState?.draftsOnly));
-  const [scope, setScope] = useState(() => savedUiState?.scope || 'mine'); // 'mine' | 'all'
-  const [selectedMood, setSelectedMood] = useState(() => savedUiState?.selectedMood || '');
+  const [scheduledOnly, setScheduledOnly] = useState(() => Boolean(savedUiState?.scheduledOnly));
   const [selectedTag, setSelectedTag] = useState(() => savedUiState?.selectedTag || null);
 
   // Quick thought bar & momentum
   const [quickText, setQuickText] = useState('');
-  const [quickMood, setQuickMood] = useState('');
   const [quickSaving, setQuickSaving] = useState(false);
   const [momentum, setMomentum] = useState(null);
   const [promptIndex, setPromptIndex] = useState(() => new Date().getDate() % DAILY_PROMPTS.length);
@@ -104,7 +116,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const queryKeyRef = useRef('');
 
   const activeTagId = selectedTag?.id || initialTagId || '';
-  const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || selectedMood || scope !== 'mine');
+  const isFiltering = Boolean(debouncedSearch || activeTagId || draftsOnly || scheduledOnly);
 
   useEffect(() => {
     if (searchParams.get('quick') === '1') {
@@ -117,14 +129,14 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
 
   useEffect(() => {
     if (!profile?.id || loading) return;
-    if (isFiltering || scope !== 'mine') return;
+    if (isFiltering) return;
     syncWidgetFromApp({
       profile,
       momentum,
       latestPost: posts[0] || null,
       biometricEnabled,
     });
-  }, [profile, momentum, posts, biometricEnabled, isFiltering, scope, loading]);
+  }, [profile, momentum, posts, biometricEnabled, isFiltering, loading]);
 
   useEffect(() => {
     if (!searchQuery) {
@@ -190,14 +202,14 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   }, [initialTagId, allTags]);
 
   useEffect(() => {
-    setFeedCache('home:ui', { draftsOnly, scope, selectedMood, selectedTag });
-  }, [draftsOnly, scope, selectedMood, selectedTag]);
+    setFeedCache('home:ui', { draftsOnly, scheduledOnly, selectedTag });
+  }, [draftsOnly, scheduledOnly, selectedTag]);
 
   const loadInitial = useCallback(async (forceRefresh = false) => {
     if (!user?.id) return;
     const isForced = forceRefresh === true;
     const excludePinned = !isFiltering;
-    const key = `${user.id}:${debouncedSearch}:${activeTagId}:${draftsOnly}:${selectedMood}:${scope}:${excludePinned}`;
+    const key = `${user.id}:${debouncedSearch}:${activeTagId}:${draftsOnly}:${scheduledOnly}:${excludePinned}`;
 
     if (!isForced && restorePopRef.current) {
       restorePopRef.current = false;
@@ -239,18 +251,15 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
             search: debouncedSearch,
             tag: activeTagId,
             drafts: draftsOnly,
-            mood: selectedMood,
-            scope,
+            scheduled: scheduledOnly,
             excludePinned,
           }),
-          scope === 'mine'
-            ? apiGetPinnedPosts({
-                search: debouncedSearch,
-                tag: activeTagId,
-                drafts: draftsOnly,
-                mood: selectedMood,
-              })
-            : Promise.resolve({ posts: [] }),
+          apiGetPinnedPosts({
+            search: debouncedSearch,
+            tag: activeTagId,
+            drafts: draftsOnly,
+            scheduled: scheduledOnly,
+          }),
         ]);
 
       if (queryKeyRef.current !== key) return;
@@ -275,7 +284,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         setLoading(false);
       }
     }
-  }, [user?.id, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
+  }, [user?.id, debouncedSearch, activeTagId, draftsOnly, scheduledOnly, isFiltering]);
 
   useEffect(() => {
     loadInitial();
@@ -316,8 +325,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         search: debouncedSearch,
         tag: activeTagId,
         drafts: draftsOnly,
-        mood: selectedMood,
-        scope,
+        scheduled: scheduledOnly,
         excludePinned,
       });
 
@@ -340,7 +348,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         setLoadingMore(false);
       }
     }
-  }, [user?.id, debouncedSearch, activeTagId, draftsOnly, selectedMood, scope, isFiltering]);
+  }, [user?.id, debouncedSearch, activeTagId, draftsOnly, scheduledOnly, isFiltering]);
 
   useEffect(() => {
     const sentinel = loadingRef.current;
@@ -414,13 +422,12 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         is_markdown: false,
         is_draft: false,
         date_tag: formatLocalDateTag(new Date()),
-        mood: quickMood || null,
+        client_today: formatLocalDateTag(new Date()),
         quick_thought: true,
       });
       if (created) {
         setPosts((prev) => [created, ...prev]);
         setQuickText('');
-        setQuickMood('');
         invalidateFeedCache('space:');
         notifyToast('Saved to Quick Thoughts.', 'success');
         window.dispatchEvent(new Event('arkive:sidebar-refresh'));
@@ -477,46 +484,34 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     <div className="feed-filters">
       <button
         type="button"
-        className={`feed-filter-btn ${!draftsOnly && scope === 'mine' ? 'active' : ''}`}
+        className={`feed-filter-btn ${!draftsOnly && !scheduledOnly ? 'active' : ''}`}
         onClick={() => {
           setDraftsOnly(false);
-          setScope('mine');
+          setScheduledOnly(false);
         }}
       >
         My Entries
       </button>
       <button
         type="button"
-        className={`feed-filter-btn ${!draftsOnly && scope === 'all' ? 'active' : ''}`}
-        onClick={() => {
-          setDraftsOnly(false);
-          setScope('all');
-        }}
-      >
-        All (incl. Shared)
-      </button>
-      <button
-        type="button"
         className={`feed-filter-btn ${draftsOnly ? 'active' : ''}`}
         onClick={() => {
           setDraftsOnly(true);
-          setScope('mine');
+          setScheduledOnly(false);
         }}
       >
         Drafts
       </button>
-
-      <ThemedSelect
-        compact
-        className="home-mood-select"
-        value={selectedMood}
-        onChange={(nextVal) => setSelectedMood(nextVal)}
-        ariaLabel="Filter by mood"
-        options={[
-          { value: '', label: 'All moods' },
-          ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
-        ]}
-      />
+      <button
+        type="button"
+        className={`feed-filter-btn ${scheduledOnly ? 'active' : ''}`}
+        onClick={() => {
+          setDraftsOnly(false);
+          setScheduledOnly(true);
+        }}
+      >
+        Scheduled
+      </button>
 
       {selectedTag && (
         <div className="feed-filter-tag">
@@ -622,17 +617,6 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
         maxLength={500}
         disabled={quickSaving}
       />
-      <ThemedSelect
-        compact
-        className="home-quick-mood"
-        value={quickMood}
-        onChange={(nextVal) => setQuickMood(nextVal)}
-        ariaLabel="Mood"
-        options={[
-          { value: '', label: 'Mood' },
-          ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
-        ]}
-      />
       <button type="submit" className="btn btn-primary home-quick-submit" disabled={quickSaving || !quickText.trim()}>
         {quickSaving ? 'Saving...' : 'Save'}
       </button>
@@ -649,15 +633,11 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       </div>
       <div className="home-otd-list">
         {onThisDayPosts.map((item) => {
-          const moodInfo = getMoodOption(item.mood);
           const itemYear = (item.date_tag || item.created_at || '').slice(0, 4);
           return (
             <Link key={item.id} to={`/post/${item.id}`} className="home-otd-item">
               <span className="home-otd-year">{itemYear}</span>
-              <span className="home-otd-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                {moodInfo && <MoodIcon mood={item.mood} size={12} />}
-                <span>{item.title || 'Untitled'}</span>
-              </span>
+              <span className="home-otd-title">{item.title || 'Untitled'}</span>
             </Link>
           );
         })}
@@ -764,10 +744,10 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
                 ? `No posts matching ${debouncedSearch}`
                 : draftsOnly
                   ? 'You have no saved drafts.'
-                  : selectedTag
-                    ? `No posts tagged "${selectedTag.name}".`
-                    : selectedMood
-                      ? 'No entries match that mood filter.'
+                  : scheduledOnly
+                    ? 'You have no scheduled posts.'
+                    : selectedTag
+                      ? `No posts tagged "${selectedTag.name}".`
                       : 'Click + or write a quick thought above to start your diary'}
             </p>
           </div>
@@ -802,7 +782,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
               selectable={selectMode && post.user_id === user?.id}
               selected={selectedIds.has(post.id)}
               onToggleSelect={toggleSelectId}
-              showAuthor={scope === 'all' && post.user_id !== user?.id}
+              showAuthor={false}
             />
             {i < posts.length - 1 && <hr className="post-separator" />}
           </div>

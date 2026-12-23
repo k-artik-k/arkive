@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiGetActivityLogs } from '../api';
 import { AVATAR_ACCEPT, uploadProfilePhoto } from '../utils/avatarUpload';
+import { buildYearOptions } from '../utils/dateHelpers';
 import {
   exportAllData,
   exportMarkdownData,
@@ -523,10 +524,7 @@ export default function SettingsProfile() {
     }
   }
 
-  const exportYears = Array.from(
-    { length: Math.max(12, now.getFullYear() - 1970 + 3) },
-    (_, i) => String(now.getFullYear() + 2 - i)
-  );
+  const exportYears = buildYearOptions(1970, now.getFullYear()).map((y) => String(y));
 
   const profileTabs = [
     { id: 'profile', label: 'Profile & Appearance' },
@@ -1116,6 +1114,7 @@ export default function SettingsProfile() {
                   value={exportMonth}
                   onChange={setExportMonth}
                   placeholder="Select month"
+                  disableFuture
                   ariaLabel="Export month"
                 />
               </div>
@@ -1143,6 +1142,7 @@ export default function SettingsProfile() {
                   value={exportFromMonth}
                   onChange={setExportFromMonth}
                   placeholder="From month"
+                  disableFuture
                   ariaLabel="From month"
                 />
               </label>
@@ -1153,6 +1153,7 @@ export default function SettingsProfile() {
                   value={exportToMonth}
                   onChange={setExportToMonth}
                   placeholder="To month"
+                  disableFuture
                   ariaLabel="To month"
                 />
               </label>
@@ -1168,6 +1169,7 @@ export default function SettingsProfile() {
                   value={exportFromDate}
                   onChange={setExportFromDate}
                   placeholder="Start date"
+                  disableFuture
                   ariaLabel="Export start date"
                 />
               </label>
@@ -1178,6 +1180,7 @@ export default function SettingsProfile() {
                   value={exportToDate}
                   onChange={setExportToDate}
                   placeholder="End date"
+                  disableFuture
                   ariaLabel="Export end date"
                 />
               </label>

@@ -250,8 +250,13 @@
   color: var(--text);
 }
 
-.themed-picker-month-btn:hover {
+.themed-picker-month-btn:hover:not(:disabled) {
   border-color: var(--accent);
+}
+
+.themed-picker-month-btn.disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
 }
 
 .themed-picker-month-btn.selected {

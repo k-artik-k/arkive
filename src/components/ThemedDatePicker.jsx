@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getDaysInMonth, getFirstDayOfMonth, MONTH_ABBR, MONTHS } from '../utils/dateHelpers';
+import { buildYearOptions, getDaysInMonth, getFirstDayOfMonth, MONTH_ABBR, MONTHS } from '../utils/dateHelpers';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { CloseIcon } from './MetaGlyphs';
 import ThemedSelect from './ThemedSelect';
@@ -94,6 +94,7 @@ export default function ThemedDatePicker({
   placeholder = 'Select',
   clearable = false,
   disablePast = false,
+  disableFuture = false,
   compact = false,
   className = '',
   ariaLabel = '',
@@ -240,15 +241,9 @@ export default function ThemedDatePicker({
   const yearOptions = useMemo(() => {
     const cy = now.getFullYear();
     const minY = disablePast ? cy : 1970;
-    const maxY = cy + 12;
-    const list = [];
-    if (disablePast) {
-      for (let y = minY; y <= maxY; y += 1) list.push(y);
-    } else {
-      for (let y = maxY; y >= minY; y -= 1) list.push(y);
-    }
-    return list;
-  }, [disablePast, now]);
+    const maxY = disableFuture ? cy : disablePast ? cy + 12 : cy;
+    return buildYearOptions(minY, maxY);
+  }, [disablePast, disableFuture, now]);
 
   function canGoPrevMonth() {
     if (!disablePast) return viewYear > 1970 || viewMonth > 0;
@@ -326,8 +321,10 @@ export default function ThemedDatePicker({
     else if (e.key === 'Home') {
       e.preventDefault();
       for (let d = 1; d <= daysInViewMonth; d += 1) {
-        const disabledPast = disablePast && compareYMD({ year: viewYear, month: viewMonth, day: d }, todayObj) < 0;
-        if (!disabledPast) {
+        const cell = { year: viewYear, month: viewMonth, day: d };
+        const disabledPast = disablePast && compareYMD(cell, todayObj) < 0;
+        const disabledFuture = disableFuture && compareYMD(cell, todayObj) > 0;
+        if (!disabledPast && !disabledFuture) {
           focusDayButton(d);
           return;
         }
@@ -335,7 +332,15 @@ export default function ThemedDatePicker({
       return;
     } else if (e.key === 'End') {
       e.preventDefault();
-      focusDayButton(daysInViewMonth);
+      for (let d = daysInViewMonth; d >= 1; d -= 1) {
+        const cell = { year: viewYear, month: viewMonth, day: d };
+        const disabledPast = disablePast && compareYMD(cell, todayObj) < 0;
+        const disabledFuture = disableFuture && compareYMD(cell, todayObj) > 0;
+        if (!disabledPast && !disabledFuture) {
+          focusDayButton(d);
+          return;
+        }
+      }
       return;
     } else if (e.key === 'PageUp') {
       e.preventDefault();
@@ -346,6 +351,9 @@ export default function ThemedDatePicker({
       return;
     } else if (e.key === 'PageDown') {
       e.preventDefault();
+      if (disableFuture && (viewYear > todayObj.year || (viewYear === todayObj.year && viewMonth >= todayObj.month))) {
+        return;
+      }
       stepMonth(1);
       focusDayButton(Math.min(currentDay, 28), true);
       return;
@@ -363,12 +371,16 @@ export default function ThemedDatePicker({
       return;
     }
     if (targetDay > daysInViewMonth) {
+      if (disableFuture && (viewYear > todayObj.year || (viewYear === todayObj.year && viewMonth >= todayObj.month))) {
+        return;
+      }
       stepMonth(1);
       focusDayButton(1, true);
       return;
     }
     const targetCell = { year: viewYear, month: viewMonth, day: targetDay };
     if (disablePast && compareYMD(targetCell, todayObj) < 0) return;
+    if (disableFuture && compareYMD(targetCell, todayObj) > 0) return;
     focusDayButton(targetDay);
   }
 
@@ -520,13 +532,16 @@ export default function ThemedDatePicker({
                       onChange={(val) => {
                         const nm = Number(val);
                         if (disablePast && viewYear === todayObj.year && nm < todayObj.month) return;
+                        if (disableFuture && viewYear === todayObj.year && nm > todayObj.month) return;
                         setViewMonth(nm);
                       }}
                       ariaLabel="Month"
                       options={MONTHS.map((mName, idx) => ({
                         value: idx,
                         label: MONTH_ABBR[idx],
-                        disabled: disablePast && viewYear === todayObj.year && idx < todayObj.month,
+                        disabled:
+                          (disablePast && viewYear === todayObj.year && idx < todayObj.month) ||
+                          (disableFuture && viewYear === todayObj.year && idx > todayObj.month),
                       }))}
                     />
                     <ThemedSelect
@@ -539,6 +554,9 @@ export default function ThemedDatePicker({
                         if (disablePast && ny === todayObj.year && viewMonth < todayObj.month) {
                           setViewMonth(todayObj.month);
                         }
+                        if (disableFuture && ny === todayObj.year && viewMonth > todayObj.month) {
+                          setViewMonth(todayObj.month);
+                        }
                       }}
                       ariaLabel="Year"
                       options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
@@ -549,6 +567,7 @@ export default function ThemedDatePicker({
                     type="button"
                     className="themed-picker-nav-btn"
                     onClick={() => stepMonth(1)}
+                    disabled={disableFuture && (viewYear > todayObj.year || (viewYear === todayObj.year && viewMonth >= todayObj.month))}
                     aria-label="Next month"
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
@@ -567,6 +586,8 @@ export default function ThemedDatePicker({
                     const d = i + 1;
                     const cell = { year: viewYear, month: viewMonth, day: d };
                     const isPast = disablePast && compareYMD(cell, todayObj) < 0;
+                    const isFuture = disableFuture && compareYMD(cell, todayObj) > 0;
+                    const isDisabledDay = isPast || isFuture;
                     const isToday = compareYMD(cell, todayObj) === 0;
                     const isSelected = Boolean(selectedDate && compareYMD(cell, selectedDate) === 0);
 
@@ -575,10 +596,10 @@ export default function ThemedDatePicker({
                         key={d}
                         type="button"
                         data-picker-day={d}
-                        disabled={isPast}
+                        disabled={isDisabledDay}
                         aria-label={`${MONTHS[viewMonth]} ${d}, ${viewYear}`}
                         aria-pressed={isSelected}
-                        className={`themed-picker-day ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isPast ? 'disabled' : ''}`}
+                        className={`themed-picker-day ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isDisabledDay ? 'disabled' : ''}`}
                         onClick={() => handleDayClick(d)}
                         onKeyDown={(e) => handleDayGridKeyDown(e, d)}
                       >
@@ -613,7 +634,8 @@ export default function ThemedDatePicker({
                   <button
                     type="button"
                     className="themed-picker-nav-btn"
-                    onClick={() => setViewYear((y) => y + 1)}
+                    onClick={() => setViewYear((y) => Math.min(disablePast ? todayObj.year + 12 : todayObj.year, y + 1))}
+                    disabled={viewYear >= (disablePast ? todayObj.year + 12 : todayObj.year)}
                     aria-label="Next year"
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
@@ -622,6 +644,7 @@ export default function ThemedDatePicker({
 
                 <div className="themed-picker-months">
                   {MONTH_ABBR.map((abbr, idx) => {
+                    const isMonthFuture = disableFuture && (viewYear > todayObj.year || (viewYear === todayObj.year && idx > todayObj.month));
                     const isSelected = Boolean(
                       selectedMonth && selectedMonth.year === viewYear && selectedMonth.month === idx
                     );
@@ -629,7 +652,8 @@ export default function ThemedDatePicker({
                       <button
                         key={abbr}
                         type="button"
-                        className={`themed-picker-month-btn ${isSelected ? 'selected' : ''}`}
+                        disabled={isMonthFuture}
+                        className={`themed-picker-month-btn ${isSelected ? 'selected' : ''} ${isMonthFuture ? 'disabled' : ''}`}
                         onClick={() => {
                           onChange?.(`${viewYear}-${pad2(idx + 1)}`);
                           setOpen(false);
@@ -690,7 +714,7 @@ export default function ThemedDatePicker({
                     Today
                   </button>
                 )}
-                {mode === 'datetime' && (
+                {mode === 'datetime' && !disableFuture && (
                   <button type="button" className="themed-picker-chip" onClick={handleSelectTomorrow}>
                     Tomorrow 09:00
                   </button>

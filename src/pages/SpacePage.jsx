@@ -19,7 +19,7 @@ import ErrorPage from './ErrorPage';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import { resolveMediaUrl } from '../utils/nativeMobile';
-import { MOOD_OPTIONS } from '../utils/preferences';
+import { buildYearOptions } from '../utils/dateHelpers';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import {
   getFeedCache,
@@ -31,9 +31,7 @@ import {
 import './SpacePage.css';
 
 function buildSpaceDefaultYears(anchorYear) {
-  const list = [];
-  for (let y = anchorYear + 2; y >= 1970; y -= 1) list.push(y);
-  return list;
+  return buildYearOptions(1970, anchorYear);
 }
 
 export default function SpacePage() {
@@ -60,7 +58,6 @@ export default function SpacePage() {
   const [selectedTag, setSelectedTag] = useState(() => savedUi?.selectedTag || null);
   const [searchInput, setSearchInput] = useState(() => savedUi?.searchInput || '');
   const [spaceSearch, setSpaceSearch] = useState(() => savedUi?.spaceSearch || '');
-  const [selectedMood, setSelectedMood] = useState(() => savedUi?.selectedMood || '');
   const [activeTab, setActiveTab] = useState(() => savedUi?.activeTab || 'posts'); // 'posts' | 'gallery' | 'calendar'
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
   const lightboxRef = useRef(null);
@@ -91,7 +88,7 @@ export default function SpacePage() {
   const queryKeyRef = useRef('');
 
   const activeTagId = selectedTag?.id || '';
-  const isFiltering = Boolean(activeTagId || spaceSearch || selectedMood);
+  const isFiltering = Boolean(activeTagId || spaceSearch);
 
   useEffect(() => {
     if (prevIdRef.current === id) return;
@@ -99,14 +96,13 @@ export default function SpacePage() {
     setSelectedTag(null);
     setSearchInput('');
     setSpaceSearch('');
-    setSelectedMood('');
     setActiveTab('posts');
     setCalSelectedDate('');
   }, [id]);
 
   useEffect(() => {
-    setFeedCache(`space:ui:${id}`, { selectedTag, searchInput, spaceSearch, selectedMood, activeTab });
-  }, [id, selectedTag, searchInput, spaceSearch, selectedMood, activeTab]);
+    setFeedCache(`space:ui:${id}`, { selectedTag, searchInput, spaceSearch, activeTab });
+  }, [id, selectedTag, searchInput, spaceSearch, activeTab]);
 
   // Debounce search inside space
   useEffect(() => {
@@ -120,7 +116,7 @@ export default function SpacePage() {
     if (!user) return;
     const isForced = forceRefresh === true;
     const excludePinned = !isFiltering;
-    const key = `${user.id}:${id}:${activeTagId}:${spaceSearch}:${selectedMood}:${excludePinned}`;
+    const key = `${user.id}:${id}:${activeTagId}:${spaceSearch}:${excludePinned}`;
 
     if (!isForced && restorePopRef.current) {
       restorePopRef.current = false;
@@ -178,7 +174,6 @@ export default function SpacePage() {
           page: 0,
           tag: activeTagId,
           search: spaceSearch,
-          mood: selectedMood,
           excludePinned,
         }),
       ]);
@@ -211,7 +206,7 @@ export default function SpacePage() {
         setLoading(false);
       }
     }
-  }, [id, user, activeTagId, spaceSearch, selectedMood, isFiltering]);
+  }, [id, user, activeTagId, spaceSearch, isFiltering]);
 
   useEffect(() => {
     loadInitialSpaceAndPosts();
@@ -255,7 +250,6 @@ export default function SpacePage() {
         page: nextPage,
         tag: activeTagId,
         search: spaceSearch,
-        mood: selectedMood,
         excludePinned,
       });
 
@@ -278,7 +272,7 @@ export default function SpacePage() {
         setLoadingMore(false);
       }
     }
-  }, [user, space, id, activeTagId, spaceSearch, selectedMood, isFiltering]);
+  }, [user, space, id, activeTagId, spaceSearch, isFiltering]);
 
   useEffect(() => {
     const sentinel = loadingRef.current;
@@ -358,7 +352,6 @@ export default function SpacePage() {
     try {
       const res = await apiGetSpaceCalendar(id, calYear, {
         includeAll: false,
-        mood: selectedMood,
       });
       setCalPosts(res.posts || []);
       if (Array.isArray(res.years) && res.years.length > 0) {
@@ -375,7 +368,7 @@ export default function SpacePage() {
     } finally {
       setCalLoading(false);
     }
-  }, [user, space, id, calYear, selectedMood]);
+  }, [user, space, id, calYear]);
 
   useEffect(() => {
     if (activeTab === 'calendar') {
@@ -391,8 +384,8 @@ export default function SpacePage() {
   const displayedCount = Math.max(totalCount, posts.length);
 
   const calActiveYearSet = useMemo(() => new Set(calActiveYears), [calActiveYears]);
-  const calMinYear = calYears.length > 0 ? calYears[calYears.length - 1] : 1970;
-  const calMaxYear = calYears.length > 0 ? calYears[0] : currentYear + 2;
+  const calMinYear = calYears.length > 0 ? Math.min(...calYears) : 1970;
+  const calMaxYear = calYears.length > 0 ? Math.max(...calYears) : currentYear;
 
   const loadSpaceGallery = useCallback(
     async (nextPage = 0, append = false) => {
@@ -581,19 +574,6 @@ export default function SpacePage() {
               />
             </div>
           )}
-
-          <div className="space-page-mood-wrap">
-            <ThemedSelect
-              compact
-              value={selectedMood}
-              onChange={setSelectedMood}
-              ariaLabel="Filter space by mood"
-              options={[
-                { value: '', label: 'All moods' },
-                ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
-              ]}
-            />
-          </div>
         </div>
 
         {selectedTag && (
@@ -632,6 +612,7 @@ export default function SpacePage() {
                     value={calSelectedDate}
                     onChange={handleCalJumpToDate}
                     placeholder="Read date..."
+                    disableFuture
                     clearable
                     ariaLabel="Jump to date in space calendar"
                   />
@@ -763,7 +744,7 @@ export default function SpacePage() {
                 <h2>No posts found</h2>
                 <p>
                   {isFiltering
-                    ? 'Try clearing your search, mood, or tag filter.'
+                    ? 'Try clearing your search or tag filter.'
                     : canWrite
                       ? 'Start with a new post.'
                       : 'Nothing shared here yet.'}

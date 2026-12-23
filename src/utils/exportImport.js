@@ -160,7 +160,6 @@ export async function exportMarkdownData({ from = '', to = '', label = '' } = {}
     lines.push(`## ${p.title || 'Untitled'}`);
     if (p.subtitle) lines.push(`*${p.subtitle}*`);
     const meta = [dateStr];
-    if (p.mood) meta.push(`Mood: ${p.mood}`);
     if (space) meta.push(`Space: ${space.name}`);
     if (tags) meta.push(`Tags: ${tags}`);
     lines.push(meta.filter(Boolean).join(' · '));
@@ -198,7 +197,7 @@ export async function exportPrintableHtml({ from = '', to = '', label = '' } = {
       const dateStr = p.date_tag || (p.created_at || '').slice(0, 10);
       const space = p.space_id ? spaceMap.get(p.space_id) : null;
       const tags = (tagsByPost.get(p.id) || []).map((t) => `#${sanitizeText(t.name)}`).join(' ');
-      const meta = [dateStr, p.mood ? `Mood: ${p.mood}` : '', space ? `Space: ${space.name}` : '', tags]
+      const meta = [dateStr, space ? `Space: ${space.name}` : '', tags]
         .filter(Boolean)
         .map(sanitizeText)
         .join(' · ');

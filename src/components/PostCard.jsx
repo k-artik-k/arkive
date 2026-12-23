@@ -6,10 +6,9 @@ import TagPill from './TagPill';
 import ConfirmDialog from './ConfirmDialog';
 import PostActionsMenu from './PostActionsMenu';
 import PostOrganizerDialog from './PostOrganizerDialog';
-import { MoodIcon, SealedIcon, SpaceIcon } from './MetaGlyphs';
+import { SealedIcon, SpaceIcon } from './MetaGlyphs';
 import { stripHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
-import { getMoodOption } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
 import { notifyError } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
@@ -100,7 +99,6 @@ export default function PostCard({
   const readTimeLabel = wordCount >= 30 ? `${Math.max(1, Math.ceil(wordCount / 200))} min` : '';
 
   const vanishLabel = formatVanishBadge(currentPost.vanish_at);
-  const moodOption = getMoodOption(currentPost.mood);
   const parsedDate = parseDateTag(currentPost.date_tag);
   const dateLabel = parsedDate
     ? formatDate(new Date(parsedDate.year, parsedDate.month, parsedDate.day))
@@ -155,6 +153,11 @@ export default function PostCard({
               </span>
             )}
             {currentPost.is_draft && <span className="post-card-draft">Draft</span>}
+            {currentPost.is_scheduled && (
+              <span className="post-card-timelock" title={`Scheduled for ${new Date(currentPost.scheduled_at).toLocaleString()}`}>
+                Scheduled
+              </span>
+            )}
             {currentPost.is_time_locked && (
               <span className="post-card-timelock" title={`Unlocks on ${formatDate(currentPost.unlock_at)}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <SealedIcon size={11} />
@@ -199,12 +202,6 @@ export default function PostCard({
           <div className="post-card-body">{stripHTML(currentPost.body)}</div>
         ) : null}
         <div className="post-card-footer">
-          {moodOption && (
-            <span className="post-card-mood" title={`Mood: ${moodOption.label}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <MoodIcon mood={currentPost.mood} size={12} />
-              <span>{moodOption.label}</span>
-            </span>
-          )}
           {currentTags.map((tag) => (
             <TagPill
               key={tag.id}

@@ -1,11 +1,5 @@
-import { registerPlugin } from '@capacitor/core';
 import { formatLocalDateTag } from './dateHelpers';
 import { DEFAULT_PREFERENCES, mergePreferences } from './preferences';
-import { isNativeApp } from './nativeMobile';
-
-const ArkiveWidgetBridge = isNativeApp()
-  ? registerPlugin('ArkiveWidgetBridge')
-  : null;
 
 const WIDGET_PROMPTS = [
   'What felt heavier or lighter today?',
@@ -96,14 +90,8 @@ export function buildWidgetPayload({
   };
 }
 
-export async function syncWidgetFromApp(params) {
-  if (!ArkiveWidgetBridge || !params?.profile?.id) return;
-  try {
-    const payload = buildWidgetPayload(params);
-    await ArkiveWidgetBridge.syncWidgetData(payload);
-  } catch {
-    // Non-fatal native widget sync error
-  }
+export async function syncWidgetFromApp() {
+  // Desktop/web browser sessions do not host Android AppWidgets.
 }
 
 export async function clearNativeWidgets() {
@@ -115,10 +103,4 @@ export async function clearNativeWidgets() {
     latestTitle: '',
     latestSpace: '',
   };
-  if (!ArkiveWidgetBridge) return;
-  try {
-    await ArkiveWidgetBridge.clearWidgetData();
-  } catch {
-    // Non-fatal native widget clear error
-  }
 }

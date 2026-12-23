@@ -17,7 +17,7 @@ import { SpaceIcon } from '../components/MetaGlyphs';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
 import { lockPostBody } from '../utils/postCrypto';
-import { formatSpaceOptionLabel, MOOD_OPTIONS } from '../utils/preferences';
+import { formatSpaceOptionLabel } from '../utils/preferences';
 import { invalidateFeedCache } from '../utils/scrollAndCache';
 import { BUILTIN_TEMPLATES } from '../utils/postTemplates';
 import { resolveVanishAt, VANISH_PRESETS } from '../utils/vanishHelpers';
@@ -40,13 +40,13 @@ export default function CreatePost() {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [body, setBody] = useState('');
-  const [mood, setMood] = useState('');
   const [selectedTags, setSelectedTags] = useState([]);
   const [allTags, setAllTags] = useState([]);
   const [allSpaces, setAllSpaces] = useState([]);
   const [selectedSpaceId, setSelectedSpaceId] = useState(initialSpaceId);
   const [showTagDropdown, setShowTagDropdown] = useState(false);
   const [dateTag, setDateTag] = useState(initialDate);
+  const [scheduledAtInput, setScheduledAtInput] = useState('');
   const [vanishMode, setVanishMode] = useState('off');
   const [vanishCustom, setVanishCustom] = useState('');
   const [unlockAtInput, setUnlockAtInput] = useState('');
@@ -124,9 +124,9 @@ export default function CreatePost() {
             title,
             subtitle,
             body,
-            mood,
             dateTag,
             selectedSpaceId,
+            scheduledAtInput,
             unlockAtInput,
             savedAt: new Date().toISOString(),
           })
@@ -137,7 +137,7 @@ export default function CreatePost() {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [user?.id, title, subtitle, body, mood, dateTag, selectedSpaceId, unlockAtInput]);
+  }, [user?.id, title, subtitle, body, dateTag, selectedSpaceId, scheduledAtInput, unlockAtInput]);
 
   useEffect(() => {
     if (!selectedSpaceId || allTags.length === 0 || allSpaces.length === 0) return;
@@ -187,9 +187,9 @@ export default function CreatePost() {
     setTitle(pendingLocalDraft.title || '');
     setSubtitle(pendingLocalDraft.subtitle || '');
     setBody(pendingLocalDraft.body || '');
-    setMood(pendingLocalDraft.mood || '');
     setDateTag(pendingLocalDraft.dateTag || '');
     if (pendingLocalDraft.selectedSpaceId) setSelectedSpaceId(pendingLocalDraft.selectedSpaceId);
+    setScheduledAtInput(pendingLocalDraft.scheduledAtInput || '');
     setUnlockAtInput(pendingLocalDraft.unlockAtInput || '');
     setPendingLocalDraft(null);
   }
@@ -210,7 +210,6 @@ export default function CreatePost() {
     const tpl = allTemplates.find((t) => t.id === templateId);
     if (!tpl) return;
     if (!subtitle.trim() && tpl.subtitle) setSubtitle(tpl.subtitle);
-    if (tpl.mood) setMood(tpl.mood);
     if (tpl.body) setBody(tpl.body);
     setTemplateMsg(`Applied "${tpl.name}" template.`);
   }
@@ -224,7 +223,6 @@ export default function CreatePost() {
         name: trimmedName,
         subtitle: subtitle.trim(),
         body: sanitizeHTML(body),
-        mood,
       });
       if (template) {
         setCustomTemplates((prev) => [template, ...prev]);
@@ -249,6 +247,22 @@ export default function CreatePost() {
     if (!title.trim()) {
       setSaveError('Title is required.');
       return;
+    }
+
+    const todayStr = formatLocalDateTag(new Date());
+    if (dateTag && dateTag > todayStr) {
+      setSaveError('Diary entry date cannot be in the future.');
+      return;
+    }
+
+    let scheduledAtIso = null;
+    if (!isDraft && scheduledAtInput) {
+      const parsedScheduled = new Date(scheduledAtInput);
+      if (Number.isNaN(parsedScheduled.getTime()) || parsedScheduled.getTime() <= Date.now()) {
+        setSaveError('Scheduled publish date/time must be in the future.');
+        return;
+      }
+      scheduledAtIso = parsedScheduled.toISOString();
     }
 
     if (vanishMode === 'custom') {
@@ -277,6 +291,9 @@ export default function CreatePost() {
 
     const sanitizedBody = sanitizeHTML(body);
     const diaryDate = parseDiaryDate(title);
+    const parsedDiaryTag = formatLocalDateTag(diaryDate);
+    const effectiveDateTag =
+      dateTag || (parsedDiaryTag && parsedDiaryTag <= todayStr ? parsedDiaryTag : null);
     const vanishAt = resolveVanishAt(vanishMode, vanishCustom);
 
     let passphraseHash = null;
@@ -300,10 +317,11 @@ export default function CreatePost() {
         passphrase_hash: passphraseHash,
         encrypted_body: encryptedBody,
         recovery_key_wrap: recoveryKeyWrap,
-        date_tag: dateTag || formatLocalDateTag(diaryDate),
+        date_tag: effectiveDateTag,
+        client_today: todayStr,
+        scheduled_at: isDraft ? null : scheduledAtIso,
         vanish_at: vanishAt,
         unlock_at: unlockAtIso,
-        mood: mood || null,
         space_id: selectedSpaceId || null,
         tag_ids: selectedTags.map((tag) => tag.id),
       });
@@ -327,7 +345,10 @@ export default function CreatePost() {
     return `Vanish: ${VANISH_PRESETS.find((p) => p.value === vanishMode)?.label || vanishMode}`;
   }, [vanishMode, vanishCustom]);
 
-  const activeOptionsCount = (vanishMode !== 'off' ? 1 : 0) + (unlockAtInput ? 1 : 0);
+  const activeOptionsCount =
+    (vanishMode !== 'off' ? 1 : 0) +
+    (unlockAtInput ? 1 : 0) +
+    (scheduledAtInput ? 1 : 0);
 
   return (
     <div className="create-post-page">
@@ -370,6 +391,19 @@ export default function CreatePost() {
                   setVanishCustom('');
                 }}
                 aria-label="Clear vanish mode"
+              >
+                ×
+              </button>
+            </span>
+          )}
+          {scheduledAtInput && (
+            <span className="create-post-flag-chip">
+              <span>Scheduled for {new Date(scheduledAtInput).toLocaleString()}</span>
+              <button
+                type="button"
+                className="create-post-flag-clear"
+                onClick={() => setScheduledAtInput('')}
+                aria-label="Clear scheduled publish time"
               >
                 ×
               </button>
@@ -427,6 +461,24 @@ export default function CreatePost() {
                   />
                 </div>
               )}
+            </div>
+
+            <div className="create-post-option-field">
+              <label className="create-post-meta-label" htmlFor="post-schedule">Schedule publish</label>
+              <ThemedDatePicker
+                id="post-schedule"
+                compact
+                mode="datetime"
+                value={scheduledAtInput}
+                onChange={(val) => {
+                  setScheduledAtInput(val);
+                  setSaveError('');
+                }}
+                placeholder="Publish immediately"
+                disablePast
+                clearable
+                ariaLabel="Schedule future publish date and time"
+              />
             </div>
 
             <div className="create-post-option-field">
@@ -595,24 +647,16 @@ export default function CreatePost() {
               compact
               mode="date"
               value={dateTag}
-              onChange={setDateTag}
+              onChange={(val) => {
+                setDateTag(val);
+                setSaveError('');
+              }}
               placeholder="Date"
+              disableFuture
               clearable
               ariaLabel="Entry date"
             />
           </div>
-
-          <ThemedSelect
-            compact
-            className="create-post-mood-select"
-            value={mood}
-            onChange={(nextVal) => setMood(nextVal)}
-            ariaLabel="Mood"
-            options={[
-              { value: '', label: 'No mood' },
-              ...MOOD_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
-            ]}
-          />
         </div>
 
         {selectedTags.length > 0 && (
@@ -658,7 +702,13 @@ export default function CreatePost() {
             Draft
           </button>
           <button type="button" className="btn btn-primary" onClick={() => handleSave(false)} disabled={saving}>
-            {saving ? 'Posting...' : 'Post'}
+            {saving
+              ? scheduledAtInput
+                ? 'Scheduling...'
+                : 'Posting...'
+              : scheduledAtInput
+                ? 'Schedule Post'
+                : 'Post'}
           </button>
         </div>
       </div>

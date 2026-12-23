@@ -68,3 +68,8 @@ android/local.properties
 *.jks
 *.keystore
 release/
+
+# Film build / temporary QA frames
+film/build/
+film/out/qa/
+film/**/.orig*

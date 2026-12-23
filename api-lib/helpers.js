@@ -168,6 +168,41 @@ export function parseIsoTimestampInput(raw, label = 'date/time') {
   return { value: parsed.toISOString() };
 }
 
+export function validateDiaryDateTag(raw, clientToday = null) {
+  if (raw === undefined || raw === null || raw === '') return { value: null };
+  if (typeof raw !== 'string') return { error: 'Invalid date format' };
+  const trimmed = raw.trim().slice(0, 10);
+  if (!trimmed) return { value: null };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return { error: 'Diary date must use YYYY-MM-DD format' };
+  }
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return { error: 'Invalid calendar date' };
+  }
+  // Allow up to UTC+14 (Line Islands) unless the client provided a valid local today date within [UTC-12, UTC+14].
+  const utcMaxToday = new Date(Date.now() + 14 * 3600 * 1000).toISOString().slice(0, 10);
+  const utcMinToday = new Date(Date.now() - 12 * 3600 * 1000).toISOString().slice(0, 10);
+  let maxAllowedDay = utcMaxToday;
+  if (
+    typeof clientToday === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(clientToday.trim()) &&
+    clientToday.trim() >= utcMinToday &&
+    clientToday.trim() <= utcMaxToday
+  ) {
+    maxAllowedDay = clientToday.trim();
+  }
+  if (trimmed > maxAllowedDay) {
+    return { error: 'Diary entry date cannot be in the future' };
+  }
+  return { value: trimmed };
+}
+
 export function extractOwnedMediaKeys(bodyText, userId) {
   if (!bodyText || typeof bodyText !== 'string' || !userId) return [];
   const keys = new Set();
@@ -185,6 +220,7 @@ export function extractOwnedMediaKeys(bodyText, userId) {
 
 export function normalizePostRow(row, spaceMap, tagsByPost, authorMap, nowTimestamp) {
   const isTimeLocked = Boolean(row.unlock_at && nowTimestamp && row.unlock_at > nowTimestamp);
+  const isScheduled = Boolean(!row.is_draft && row.scheduled_at && nowTimestamp && row.scheduled_at > nowTimestamp);
   return {
     id: row.id,
     user_id: row.user_id,
@@ -201,7 +237,9 @@ export function normalizePostRow(row, spaceMap, tagsByPost, authorMap, nowTimest
     date_tag: row.date_tag || null,
     vanish_at: row.vanish_at || null,
     unlock_at: row.unlock_at || null,
+    scheduled_at: row.scheduled_at || null,
     is_time_locked: isTimeLocked,
+    is_scheduled: isScheduled,
     mood: row.mood || null,
     deleted_at: row.deleted_at || null,
     space_id: row.space_id || null,

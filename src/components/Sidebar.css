@@ -242,8 +242,8 @@
 }
 
 .sidebar-toggle-btn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--bg);
@@ -254,11 +254,17 @@
   cursor: pointer;
   color: var(--text-muted);
   position: absolute;
-  top: 18px;
+  top: 16px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 2;
   padding: 0;
+  transition: left var(--transition), transform var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.sidebar.collapsed + .sidebar-toggle .sidebar-toggle-btn {
+  left: 12px;
+  transform: none;
 }
 
 .sidebar-toggle-btn:hover {

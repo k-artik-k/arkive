@@ -15,7 +15,7 @@
 }
 
 .layout-main.sidebar-collapsed {
-  margin-left: calc(var(--sidebar-collapsed) + 18px);
+  margin-left: calc(var(--sidebar-collapsed) + 32px);
 }
 
 @media (max-width: 768px) {

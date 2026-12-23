@@ -60,6 +60,16 @@ export function getFirstDayOfMonth(year, month) {
   return new Date(year, month, 1).getDay();
 }
 
+export function buildYearOptions(minYear = 1970, maxYear = new Date().getFullYear()) {
+  const safeMax = Number.isFinite(Number(maxYear)) ? Number(maxYear) : new Date().getFullYear();
+  const safeMin = Math.min(Number.isFinite(Number(minYear)) ? Number(minYear) : 1970, safeMax);
+  const years = [];
+  for (let y = safeMin; y <= safeMax; y += 1) {
+    years.push(y);
+  }
+  return years;
+}
+
 export function formatDate(date) {
   if (!date) return '';
   const d = new Date(date);
