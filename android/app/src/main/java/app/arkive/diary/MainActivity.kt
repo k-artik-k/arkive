@@ -1,7 +1,9 @@
 package app.arkive.diary
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -104,6 +106,9 @@ sealed class AppRoute {
         val dateTag: String? = null,
         val decryptedBody: String? = null,
         val passphrase: String? = null,
+        val initialTitle: String? = null,
+        val initialBody: String? = null,
+        val sharedImageUris: List<String> = emptyList(),
     ) : AppRoute()
 }
 
@@ -198,6 +203,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIntentDeepLink(intent: Intent?) {
+        val action = intent?.action
+        if (action == Intent.ACTION_SEND) {
+            val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            val streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            val imgs = listOfNotNull(streamUri?.toString())
+            if (sharedSubject.isNotBlank() || sharedText.isNotBlank() || imgs.isNotEmpty()) {
+                pendingDeepRoute.value = AppRoute.Composer(
+                    initialTitle = sharedSubject.ifBlank { null },
+                    initialBody = sharedText.ifBlank { null },
+                    sharedImageUris = imgs,
+                )
+            }
+            return
+        }
+        if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                ?.take(10)
+                ?.map { it.toString() }
+                .orEmpty()
+            if (sharedSubject.isNotBlank() || sharedText.isNotBlank() || uris.isNotEmpty()) {
+                pendingDeepRoute.value = AppRoute.Composer(
+                    initialTitle = sharedSubject.ifBlank { null },
+                    initialBody = sharedText.ifBlank { null },
+                    sharedImageUris = uris,
+                )
+            }
+            return
+        }
+
         val data = intent?.data ?: return
         if (data.scheme != "arkive") return
         when (data.host) {
@@ -415,6 +452,9 @@ private fun ArkiveMainApp(
                         initialDateTag = route.dateTag,
                         unlockedExistingBody = route.decryptedBody,
                         unlockedExistingPassphrase = route.passphrase,
+                        initialSharedTitle = route.initialTitle,
+                        initialSharedBody = route.initialBody,
+                        sharedImageUris = route.sharedImageUris,
                         onBack = { popBack() },
                         onSaved = { savedSpace ->
                             if (savedSpace != null && stack.any { it is AppRoute.SpaceDetail }) {

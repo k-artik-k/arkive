@@ -1,8 +1,10 @@
 package app.arkive.diary.ui.screens
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -63,9 +65,16 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
+import app.arkive.diary.DailyJournalWidgetProvider
+import app.arkive.diary.OnThisDayWidgetProvider
+import app.arkive.diary.QuickCaptureWidgetProvider
+import app.arkive.diary.RandomEntryWidgetProvider
+import app.arkive.diary.StreakWidgetProvider
+import app.arkive.diary.reminder.ReminderReceiver
 import app.arkive.diary.ui.ArkiveViewModel
 import app.arkive.diary.ui.MainUiState
 import app.arkive.diary.ui.components.AvatarPreviewDialog
+import app.arkive.diary.ui.components.ExportFormatter
 import app.arkive.diary.ui.components.IdenticonAvatar
 import app.arkive.diary.ui.components.TagPillView
 import app.arkive.diary.ui.components.formatDateTimeLocalFriendly
@@ -328,6 +337,20 @@ private fun ProfileAndAppearanceTab(state: MainUiState, vm: ArkiveViewModel) {
                 Text("Skip if already posted today", color = c.textSecondary, fontSize = 13.sp)
                 Switch(checked = skipPostedToday, onCheckedChange = { skipPostedToday = it })
             }
+            TextButton(
+                onClick = {
+                    val sent = ReminderReceiver.showNotification(ctx, reminderPhrase)
+                    if (sent) {
+                        vm.showToast("Test reminder sent.")
+                    } else if (Build.VERSION.SDK_INT >= 33) {
+                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        vm.showToast("Enable notification permission, then tap Test again.")
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            ) {
+                Text("Send test notification", color = c.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            }
         }
         Spacer(modifier = Modifier.height(48.dp))
     }
@@ -569,6 +592,7 @@ private fun WorkspaceAndDataTab(state: MainUiState, vm: ArkiveViewModel) {
     var newTagName by remember { mutableStateOf("") }
     var selectedPalette by remember { mutableStateOf(TAG_PALETTES[1]) } // Defaults cleanly to warm brown / any chosen
     var blockUsernameInput by remember { mutableStateOf("") }
+    var exportFormat by remember { mutableStateOf("json") } // "json" | "md" | "html"
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -592,22 +616,51 @@ private fun WorkspaceAndDataTab(state: MainUiState, vm: ArkiveViewModel) {
                 val from = when (mode) {
                     "week" -> today.minusDays(6).format(DateTimeFormatter.ISO_LOCAL_DATE)
                     "month" -> today.minusDays(29).format(DateTimeFormatter.ISO_LOCAL_DATE)
+                    "year" -> "${today.year}-01-01"
                     else -> ""
                 }
                 val to = if (from.isNotBlank()) today.format(DateTimeFormatter.ISO_LOCAL_DATE) else ""
-                val raw = vm.api.exportRawJson(from, to)
-                val outFile = File(ctx.cacheDir, "arkive-export-${today}.json")
-                outFile.writeText(raw)
+                val (ext, mime, content) = when (exportFormat) {
+                    "md" -> {
+                        val payload = vm.api.exportData(from, to)
+                        Triple("md", "text/markdown", ExportFormatter.toMarkdown(payload))
+                    }
+                    "html" -> {
+                        val payload = vm.api.exportData(from, to)
+                        Triple("html", "text/html", ExportFormatter.toPrintableHtml(payload))
+                    }
+                    else -> Triple("json", "application/json", vm.api.exportRawJson(from, to))
+                }
+                val label = when (mode) {
+                    "week" -> "week-$today"
+                    "month" -> "30days-$today"
+                    "year" -> "${today.year}"
+                    else -> "all-$today"
+                }
+                val outFile = File(ctx.cacheDir, "arkive-export-$label.$ext")
+                outFile.writeText(content)
                 val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/json"
+                    type = mime
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                ctx.startActivity(Intent.createChooser(shareIntent, "Export arKive Backup"))
+                ctx.startActivity(Intent.createChooser(shareIntent, "Export arKive Backup ($ext)"))
             } catch (e: Exception) {
                 vm.showToast(e.message ?: "Export failed.", true)
             }
+        }
+    }
+
+    fun pinWidget(providerClass: Class<*>, label: String) {
+        val mgr = AppWidgetManager.getInstance(ctx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mgr.isRequestPinAppWidgetSupported) {
+            val accepted = mgr.requestPinAppWidget(ComponentName(ctx, providerClass), null, null)
+            if (!accepted) {
+                vm.showToast("Long-press home screen -> Widgets -> arKive to add $label.")
+            }
+        } else {
+            vm.showToast("Long-press home screen -> Widgets -> arKive to add $label.")
         }
     }
 
@@ -615,12 +668,56 @@ private fun WorkspaceAndDataTab(state: MainUiState, vm: ArkiveViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     ) {
+        // Home Screen Widgets
+        SectionCard(title = "Home Screen Widgets") {
+            Text(
+                "Add minimal arKive widgets directly to your launcher.",
+                color = c.textMuted,
+                fontSize = 12.sp,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val widgets = listOf(
+                    QuickCaptureWidgetProvider::class.java to "Quick Note",
+                    RandomEntryWidgetProvider::class.java to "Random Memory",
+                    StreakWidgetProvider::class.java to "Streak",
+                    OnThisDayWidgetProvider::class.java to "On This Day",
+                    DailyJournalWidgetProvider::class.java to "Daily Prompt",
+                )
+                widgets.forEach { (cls, label) ->
+                    OutlinedButton(
+                        onClick = { pinWidget(cls, label) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) { Text("+ $label", color = c.text, fontSize = 12.sp) }
+                }
+            }
+        }
+
         // Export & Import
         SectionCard(title = "Backups & Portability") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("json" to "JSON", "md" to "Markdown", "html" to "Printable HTML").forEach { (id, label) ->
+                    val active = exportFormat == id
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) c.accentDim else c.bgElevated,
+                        border = BorderStroke(1.dp, if (active) c.accent else c.border),
+                        modifier = Modifier.clickable { exportFormat = id },
+                    ) {
+                        Text(
+                            label,
+                            color = if (active) c.accent else c.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { shareExport("all") }) { Text("Export All JSON", color = c.text, fontSize = 12.sp) }
-                OutlinedButton(onClick = { shareExport("week") }) { Text("Export 7 Days", color = c.text, fontSize = 12.sp) }
-                OutlinedButton(onClick = { shareExport("month") }) { Text("Export 30 Days", color = c.text, fontSize = 12.sp) }
+                OutlinedButton(onClick = { shareExport("all") }) { Text("All Entries", color = c.text, fontSize = 12.sp) }
+                OutlinedButton(onClick = { shareExport("week") }) { Text("7 Days", color = c.text, fontSize = 12.sp) }
+                OutlinedButton(onClick = { shareExport("month") }) { Text("30 Days", color = c.text, fontSize = 12.sp) }
+                OutlinedButton(onClick = { shareExport("year") }) { Text("This Year", color = c.text, fontSize = 12.sp) }
                 Button(
                     onClick = { importPicker.launch(arrayOf("application/json", "*/*")) },
                     colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.accentContrast),

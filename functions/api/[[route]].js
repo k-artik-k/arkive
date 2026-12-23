@@ -1347,7 +1347,7 @@ app.post('/auth/logout-all', requireAuth, async (c) => {
   const db = c.env.DB;
   const secret = c.env?.JWT_SECRET;
   const body = await c.req.json().catch(() => ({}));
-  const includeCurrent = Boolean(body?.include_current);
+  const includeCurrent = Boolean(body?.include_current ?? body?.includeCurrent);
 
   await db
     .prepare('UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ?')

@@ -1,28 +1,25 @@
 # Deployment & Local Development
 
-Guide for running **arKive** locally, applying Cloudflare D1 migrations, configuring secrets, and deploying updates to Cloudflare Pages & Workers.
+Guide for running **arKive** locally, applying Cloudflare D1 migrations, deploying to Cloudflare Pages, and building/signing the native Kotlin Android APK.
 
 ---
 
 ## 1. Prerequisites
 
-- Node.js 20+
+- Node.js 22+ (`npm install`)
 - Cloudflare account + Wrangler (`npx wrangler login`)
 - D1 database configured in `wrangler.toml` (`arkive-db`)
+- Android Studio / Android SDK + JDK 17 (for native Android builds in `android/`)
 
 ---
 
 ## 2. Local Development
 
-1. Install dependencies:
-   ```powershell
-   npm install
-   ```
-2. Copy `.dev.vars.example` to `.dev.vars` and set `JWT_SECRET` (plus optional `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`):
+1. Copy `.dev.vars.example` to `.dev.vars` and set `JWT_SECRET` (plus optional `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`):
    ```ini
    JWT_SECRET=dev-only-change-this-secret-in-production
    ```
-3. Apply all local D1 migrations (`0001` through `0007`):
+2. Apply all local D1 migrations (`0001` through `0009`):
    ```powershell
    npx wrangler d1 execute arkive-db --local --file=migrations/0001_schema.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0002_media_chunks.sql
@@ -31,23 +28,25 @@ Guide for running **arKive** locally, applying Cloudflare D1 migrations, configu
    npx wrangler d1 execute arkive-db --local --file=migrations/0005_space_reads.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0006_features_v2.sql
    npx wrangler d1 execute arkive-db --local --file=migrations/0007_space_settings.sql
+   npx wrangler d1 execute arkive-db --local --file=migrations/0008_scheduled_posts.sql
+   npx wrangler d1 execute arkive-db --local --file=migrations/0009_collab_blocks_streaks.sql
    ```
-4. Build and start the full-stack local server (frontend + Pages Functions + local D1):
+3. Build and start the full-stack local server (frontend + Pages Functions + local D1):
    ```powershell
    npm run build
    npm run dev:cf
    ```
-   Or run `npm run dev` alongside `npm run dev:cf` for hot reload on port `5173` (proxying `/api` to `localhost:8788`).
+   Or run `npm run dev` alongside `npm run dev:cf` for Vite HMR on port `5173`.
 
 ---
 
-## 3. Security Headers (`public/_headers`)
+## 3. Security Headers & PWA (`public/_headers`)
 
-`public/_headers` configures CSP, HSTS, COOP, and `Permissions-Policy` including `microphone=(self)` and `media-src 'self' blob:;` so inline voice-memo recording (`MediaRecorder`) and `<audio controls>` playback work in production alongside image uploads and OAuth redirects. Worker API responses additionally enforce `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on dynamic JSON routes.
+`public/_headers` configures strict CSP, HSTS, COOP, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(self), geolocation=()`, and explicit `Cache-Control: no-cache, no-store, must-revalidate` on `/sw.js` so PWA updates take effect reliably while `/api/*` remains excluded from browser cache storage.
 
 ---
 
-## 4. Production Secrets (Cloudflare Pages)
+## 4. Production Secrets & D1 Migrations
 
 ```powershell
 npx wrangler pages secret put JWT_SECRET
@@ -55,31 +54,14 @@ npx wrangler pages secret put GOOGLE_CLIENT_ID
 npx wrangler pages secret put GOOGLE_CLIENT_SECRET
 ```
 
-> Secret updates take effect on the next deployment.
-
----
-
-## 5. Production Database Migrations & Deploy
-
-Apply new migrations to the remote D1 database (skip migrations already applied to an existing DB):
+Apply any pending D1 migrations to remote `arkive-db` in numeric order (`0001` through `0009`):
 
 ```powershell
-npx wrangler d1 execute arkive-db --remote --file=migrations/0007_space_settings.sql
+npx wrangler d1 execute arkive-db --remote --file=migrations/0008_scheduled_posts.sql
+npx wrangler d1 execute arkive-db --remote --file=migrations/0009_collab_blocks_streaks.sql
 ```
 
-For a brand-new database, run `0001` through `0007` in order:
-
-```powershell
-npx wrangler d1 execute arkive-db --remote --file=migrations/0001_schema.sql
-npx wrangler d1 execute arkive-db --remote --file=migrations/0002_media_chunks.sql
-npx wrangler d1 execute arkive-db --remote --file=migrations/0003_rate_limits.sql
-npx wrangler d1 execute arkive-db --remote --file=migrations/0004_vanish_and_recovery.sql
-npx wrangler d1 execute arkive-db --remote --file=migrations/0005_space_reads.sql
-npx wrangler d1 execute arkive-db --remote --file=migrations/0006_features_v2.sql
-npx wrangler d1 execute arkive-db --remote --file=migrations/0007_space_settings.sql
-```
-
-Build, test, lint, and deploy to Cloudflare Pages:
+Verify, build, and deploy to Cloudflare Pages:
 
 ```powershell
 npm run lint
@@ -89,25 +71,29 @@ npm run deploy
 
 ---
 
-## 6. Android APK Build (Capacitor)
+## 5. Native Kotlin Android APK Build & Signing (`android/`)
 
-The mobile app bundles the built React SPA (`dist/`) inside a Capacitor Android container and connects to the live Cloudflare API origin (`https://arkive-3jb.pages.dev` by default, overrideable with `VITE_API_ORIGIN`).
+The Android app in `android/` is a standalone pure Kotlin + Jetpack Compose project targeting `https://arkive-3jb.pages.dev` (`BuildConfig.API_ORIGIN` in `android/app/build.gradle`).
 
+### Build & Run Unit Tests
 ```powershell
-npm run build
-npx cap sync android
 cd android
-.\gradlew assembleRelease
+.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease --no-daemon
 ```
 
-Sign the unsigned release APK using Android build-tools `apksigner` and a release keystore before distributing on GitHub Releases or sideloading onto Android devices.
+### Release Signing (`keystore.properties`)
+`android/app/build.gradle` automatically applies release signing if you create a gitignored `android/keystore.properties` file:
+```ini
+storeFile=path/to/your-release.jks
+storePassword=your-store-password
+keyAlias=your-key-alias
+keyPassword=your-key-password
+```
+Without `keystore.properties`, Gradle outputs `android/app/build/outputs/apk/release/app-release-unsigned.apk`, which can be aligned and signed with Android SDK build-tools (`zipalign` + `apksigner`). Note that switching an already-installed APK from the debug keystore to a new release keystore requires a one-time uninstall before installing the newly signed build.
 
 ---
 
-## 7. CLI Helpers
+## 6. CLI Helpers
 
-- **Emergency Password Reset:**
-  ```powershell
-  node scripts/reset-password.mjs user@example.com NewPassword123 --remote
-  ```
-- **Supabase Migration:** See `scripts/export-supabase.mjs` and `scripts/import-to-d1.mjs`.
+- **Emergency Password Reset:** `node scripts/reset-password.mjs user@example.com NewPassword123 --remote`
+- **Supabase Migration:** `scripts/export-supabase.mjs` and `scripts/import-to-d1.mjs`

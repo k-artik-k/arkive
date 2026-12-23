@@ -1,10 +1,10 @@
 # arKive Documentation
 
-Welcome to the documentation for **arKive** — a quiet, private diary and shared reflection space running on Cloudflare Pages, Workers (Hono), and D1.
+Welcome to the documentation for **arKive** — a quiet, private digital diary and shared reflection space powered by Cloudflare Pages, Hono Workers, Cloudflare D1, an installable React PWA, and a pure native Kotlin + Jetpack Compose Android app.
 
 ## Contents
 
-- **[User Manual](user-manual.md)** — Complete walkthrough for web and mobile (APK): writing entries with streamlined composer & options drawer, 7-day writing streak & prompts, templates, voice memos, checklists, moods, time-locked letters, vanish mode, locking & recovering posts, customizable reminders, App Lock PIN & fingerprint/biometrics, dedicated per-space Settings (`/space/:id/settings`), shared Space Calendar & gallery, global calendar streaks, search operators, Trash, and JSON/Markdown/Printable exports.
-- **[How It Works](how-it-works.md)** — Deep dive into arKive's architecture, mobile sync (Capacitor + CORS + deep-link OAuth), JWT `token_version` revocation, client-side encryption & post recovery (`v3` CEK + RSA-OAEP), server-side time-lock sealing, media chunking & HTTP Range streaming, soft delete, and import deduplication.
+- **[User Manual](user-manual.md)** — Complete walkthrough for Web & Android: username/email login and recovery, rich writing (voice memos, checklists, wikilinks, camera/gallery), scheduled posts, Vanish mode, Future Me time-locks, passphrase encryption (`v3`), shared spaces (roles, co-editing, delete consensus, single reaction + dislike, blocking, shared space Calendar & gallery), streaks & achievements, customizable reminders, App Lock PIN & fingerprint/biometrics, 5 minimal Android widgets, Android Share Sheet & offline cache, power search operators, and JSON/Markdown/HTML exports.
+- **[How It Works](how-it-works.md)** — Technical deep dive into Cloudflare D1 + Hono architecture, JWT `token_version` session revocation, Google OAuth PKCE, client-side AES-GCM encryption & RSA recovery, hardware-encrypted Android offline cache/outbox, PWA shell exclusion rules, media chunking with HTTP Range streaming, and recursive-descent boolean/regex search.
 - **[API Reference](api-reference.md)** — Full REST API specification for `/api/*`.
-- **[Deployment & Operations](deployment.md)** — Local development, D1 migrations (`0001`–`0007`), secrets, Cloudflare Pages deployment, Android APK build steps, and maintenance scripts.
+- **[Deployment & Operations](deployment.md)** — Local development, D1 migrations (`0001`–`0009`), secrets, Cloudflare Pages deployment, native Kotlin Android APK release signing, and maintenance scripts.

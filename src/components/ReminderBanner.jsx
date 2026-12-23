@@ -88,7 +88,26 @@ export default function ReminderBanner() {
         }
         if (!alreadyNotified) {
           try {
-            new Notification('arKive Reminder', { body: phrase });
+            if ('serviceWorker' in navigator) {
+              navigator.serviceWorker.ready
+                .then((reg) => {
+                  if (reg?.showNotification) {
+                    return reg.showNotification('arKive Reminder', {
+                      body: phrase,
+                      icon: '/icon-192.png',
+                      tag: 'arkive-daily-reminder',
+                      data: { url: '/create' },
+                    });
+                  }
+                  new Notification('arKive Reminder', { body: phrase });
+                  return undefined;
+                })
+                .catch(() => {
+                  new Notification('arKive Reminder', { body: phrase });
+                });
+            } else {
+              new Notification('arKive Reminder', { body: phrase });
+            }
             localStorage.setItem(notifiedKey, '1');
           } catch {
             // ignore notification failure

@@ -216,6 +216,38 @@ fun HomeScreen(
                 }
             }
 
+            if (state.isOfflineCache || state.pendingOutboxCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = c.bgElevated,
+                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = when {
+                                state.pendingOutboxCount > 0 ->
+                                    "${state.pendingOutboxCount} offline note(s) waiting to sync"
+                                else -> "Showing encrypted offline cache"
+                            },
+                            color = c.textSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { vm.refreshHomeAll(isPullRefresh = true) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        ) {
+                            Text("Sync now", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
             if (selectMode) {
                 Surface(
                     color = c.bgElevated,

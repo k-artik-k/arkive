@@ -1,13 +1,17 @@
 package app.arkive.diary.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
-import android.text.TextUtils
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -39,8 +45,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,19 +60,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import app.arkive.diary.data.model.LinkCandidate
 import app.arkive.diary.data.model.Tag
 import app.arkive.diary.security.PostCrypto
 import app.arkive.diary.ui.ArkiveViewModel
 import app.arkive.diary.ui.MainUiState
 import app.arkive.diary.ui.components.ArkiveIcon
 import app.arkive.diary.ui.components.ArkiveIconKind
+import app.arkive.diary.ui.components.ComposerMarkdown
 import app.arkive.diary.ui.components.TagPillView
 import app.arkive.diary.ui.components.ThemedDatePickerDialog
 import app.arkive.diary.ui.components.formatDateTimeLocalFriendly
 import app.arkive.diary.ui.components.formatDisplayDate
 import app.arkive.diary.ui.components.stripHtmlPlain
 import app.arkive.diary.ui.theme.LocalArkiveColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -87,6 +102,9 @@ fun ComposerScreen(
     initialDateTag: String?,
     unlockedExistingBody: String?,
     unlockedExistingPassphrase: String?,
+    initialSharedTitle: String? = null,
+    initialSharedBody: String? = null,
+    sharedImageUris: List<String> = emptyList(),
     onBack: () -> Unit,
     onSaved: (spaceId: String?) -> Unit,
 ) {
@@ -94,10 +112,11 @@ fun ComposerScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var title by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf(if (editingPostId == null) initialSharedTitle.orEmpty() else "") }
     var subtitle by remember { mutableStateOf("") }
-    var bodyText by remember { mutableStateOf("") }
+    var bodyText by remember { mutableStateOf(if (editingPostId == null) initialSharedBody.orEmpty() else "") }
     var rawUploadedMediaTags by remember { mutableStateOf(listOf<String>()) }
+    var sharedImagesProcessed by remember { mutableStateOf(false) }
     var selectedSpaceId by remember { mutableStateOf(initialSpaceId ?: "") }
     var selectedTags by remember { mutableStateOf(listOf<Tag>()) }
     var dateTag by remember { mutableStateOf(initialDateTag ?: "") }
@@ -118,6 +137,17 @@ fun ComposerScreen(
     var showVanishCustomPicker by remember { mutableStateOf(false) }
     var showLockDialog by remember { mutableStateOf(false) }
     var showTemplateMenu by remember { mutableStateOf(false) }
+    var showLinkDialog by remember { mutableStateOf(false) }
+    var linkLabelInput by remember { mutableStateOf("") }
+    var linkUrlInput by remember { mutableStateOf("") }
+    var showWikilinkDialog by remember { mutableStateOf(false) }
+    var wikiQuery by remember { mutableStateOf("") }
+    var wikiResults by remember { mutableStateOf(listOf<LinkCandidate>()) }
+    var recordingAudio by remember { mutableStateOf(false) }
+    var recordSeconds by remember { mutableIntStateOf(0) }
+    var activeRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var activeAudioFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var lockInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
@@ -130,12 +160,8 @@ fun ComposerScreen(
                     title = p.title
                     subtitle = p.subtitle
                     val rawHtml = unlockedExistingBody ?: p.body
-                    val imgs = Regex("""<img[^>]+src=["']([^"']+)["'][^>]*>""", RegexOption.IGNORE_CASE)
-                        .findAll(rawHtml)
-                        .map { it.value }
-                        .toList()
-                    rawUploadedMediaTags = imgs
-                    bodyText = stripHtmlPlain(rawHtml)
+                    rawUploadedMediaTags = ComposerMarkdown.extractEmbeddedMediaTags(rawHtml)
+                    bodyText = ComposerMarkdown.htmlToEditableMarkdown(rawHtml)
                     selectedSpaceId = p.spaceId ?: ""
                     selectedTags = p.postTags.mapNotNull { it.tags }
                     dateTag = p.dateTag ?: ""
@@ -148,6 +174,122 @@ fun ComposerScreen(
                     vanishAtIso = p.vanishAt ?: ""
                 }
                 loadedExisting = true
+            }
+        }
+    }
+
+    LaunchedEffect(sharedImageUris) {
+        if (!sharedImagesProcessed && sharedImageUris.isNotEmpty() && editingPostId == null) {
+            sharedImagesProcessed = true
+            uploadingMedia = true
+            for (uriStr in sharedImageUris) {
+                runCatching {
+                    val uploadedUrl = vm.uploadImageUriForEditor(ctx, Uri.parse(uriStr))
+                    rawUploadedMediaTags = rawUploadedMediaTags + """<p><img src="$uploadedUrl" alt="Shared photo" /></p>"""
+                }
+            }
+            uploadingMedia = false
+            vm.showToast("Attached ${rawUploadedMediaTags.size} shared image(s).")
+        }
+    }
+
+    LaunchedEffect(recordingAudio) {
+        if (recordingAudio) {
+            recordSeconds = 0
+            while (recordingAudio) {
+                delay(1000)
+                recordSeconds++
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                activeRecorder?.apply {
+                    stop()
+                    release()
+                }
+            }
+            activeRecorder = null
+            activeAudioFile?.delete()
+        }
+    }
+
+    fun startVoiceRecording() {
+        val outFile = File(ctx.cacheDir, "voice-memo-${UUID.randomUUID()}.m4a")
+        try {
+            @Suppress("DEPRECATION")
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(ctx)
+            } else {
+                MediaRecorder()
+            }
+            rec.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(22050)
+                setAudioEncodingBitRate(64000)
+                setOutputFile(outFile.absolutePath)
+                prepare()
+                start()
+            }
+            activeRecorder = rec
+            activeAudioFile = outFile
+            recordingAudio = true
+        } catch (e: Exception) {
+            outFile.delete()
+            vm.showToast(e.message ?: "Unable to start recording.", true)
+        }
+    }
+
+    fun stopAndUploadVoiceMemo(discard: Boolean) {
+        val rec = activeRecorder
+        val file = activeAudioFile
+        activeRecorder = null
+        activeAudioFile = null
+        recordingAudio = false
+        runCatching { rec?.stop() }
+        runCatching { rec?.release() }
+        if (discard || file == null || !file.exists() || file.length() < 256L) {
+            file?.delete()
+            return
+        }
+        scope.launch {
+            uploadingMedia = true
+            try {
+                val uploadedUrl = vm.uploadAudioFileForEditor(file)
+                rawUploadedMediaTags = rawUploadedMediaTags + """<p><audio src="$uploadedUrl" controls></audio></p>"""
+                vm.showToast("Voice memo attached.")
+            } catch (e: Exception) {
+                errorMsg = e.message ?: "Voice memo upload failed."
+            } finally {
+                file.delete()
+                uploadingMedia = false
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceRecording()
+        else vm.showToast("Microphone permission is needed for voice memos.", true)
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (!success || uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            uploadingMedia = true
+            try {
+                val uploadedUrl = vm.uploadImageUriForEditor(ctx, uri)
+                rawUploadedMediaTags = rawUploadedMediaTags + """<p><img src="$uploadedUrl" alt="Camera photo" /></p>"""
+                vm.showToast("Camera photo attached.")
+            } catch (e: Exception) {
+                errorMsg = e.message ?: "Failed to upload camera photo."
+            } finally {
+                uploadingMedia = false
             }
         }
     }
@@ -172,19 +314,8 @@ fun ComposerScreen(
         state.ownedSpaces + state.sharedSpaces.filter { it.myRole == "contributor" }
     }
 
-    fun convertBodyToSafeHtml(): String {
-        val blocks = bodyText.trim().split(Regex("\n+"))
-            .filter { it.isNotBlank() }
-            .joinToString("\n") { line ->
-                when {
-                    line.startsWith("## ") -> "<h2>${TextUtils.htmlEncode(line.removePrefix("## "))}</h2>"
-                    line.startsWith("> ") -> "<blockquote>${TextUtils.htmlEncode(line.removePrefix("> "))}</blockquote>"
-                    line.startsWith("- ") -> "<ul><li>${TextUtils.htmlEncode(line.removePrefix("- "))}</li></ul>"
-                    else -> "<p>${TextUtils.htmlEncode(line)}</p>"
-                }
-            }
-        return (listOf(blocks) + rawUploadedMediaTags).filter { it.isNotBlank() }.joinToString("\n")
-    }
+    fun convertBodyToSafeHtml(): String =
+        ComposerMarkdown.markdownLinesToSafeHtml(bodyText, rawUploadedMediaTags)
 
     fun submit(isDraft: Boolean) {
         val cleanTitle = title.trim()
@@ -515,7 +646,7 @@ fun ComposerScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // Formatting & Photo Attachment Strip
+            // Rich Formatting, Camera, Gallery & Voice Memo Toolbar
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = c.bgSurface,
@@ -524,34 +655,143 @@ fun ComposerScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                 ) {
-                    TextButton(onClick = { bodyText += if (bodyText.endsWith("\n") || bodyText.isEmpty()) "## " else "\n## " }) {
-                        ArkiveIcon(ArkiveIconKind.HEADING, size = 15.dp, tint = c.textSecondary)
-                    }
-                    TextButton(onClick = { bodyText += if (bodyText.endsWith("\n") || bodyText.isEmpty()) "- " else "\n- " }) {
-                        ArkiveIcon(ArkiveIconKind.LIST, size = 15.dp, tint = c.textSecondary)
-                    }
-                    TextButton(onClick = { bodyText += if (bodyText.endsWith("\n") || bodyText.isEmpty()) "> " else "\n> " }) {
-                        ArkiveIcon(ArkiveIconKind.QUOTE, size = 15.dp, tint = c.textSecondary)
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = { bodyText += "**bold**" },
+                    ) { Text("B", color = c.textSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = { bodyText += "*italic*" },
+                    ) { Text("I", color = c.textSecondary, fontWeight = FontWeight.Medium, fontSize = 13.sp) }
+
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = { bodyText += if (bodyText.endsWith("\n") || bodyText.isEmpty()) "## " else "\n## " },
+                    ) { ArkiveIcon(ArkiveIconKind.HEADING, size = 15.dp, tint = c.textSecondary) }
+
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = { bodyText += if (bodyText.endsWith("\n") || bodyText.isEmpty()) "- " else "\n- " },
+                    ) { ArkiveIcon(ArkiveIconKind.LIST, size = 15.dp, tint = c.textSecondary) }
+
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = { bodyText += if (bodyText.endsWith("\n") || bodyText.isEmpty()) "- [ ] " else "\n- [ ] " },
+                    ) { Text("[ ]", color = c.textSecondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = { bodyText += if (bodyText.endsWith("\n") || bodyText.isEmpty()) "> " else "\n> " },
+                    ) { ArkiveIcon(ArkiveIconKind.QUOTE, size = 15.dp, tint = c.textSecondary) }
+
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = { linkLabelInput = ""; linkUrlInput = ""; showLinkDialog = true },
+                    ) { Text("Link", color = c.textSecondary, fontSize = 12.sp) }
+
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = {
+                            wikiQuery = ""
+                            showWikilinkDialog = true
+                            scope.launch {
+                                runCatching { vm.api.getLinkCandidates("") }.onSuccess { wikiResults = it.posts }
+                            }
+                        },
+                    ) { Text("[[Entry]]", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+
                     TextButton(
                         enabled = !uploadingMedia,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         onClick = {
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                     ) {
                         ArkiveIcon(ArkiveIconKind.IMAGE, size = 15.dp, tint = c.accent)
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            if (uploadingMedia) "Uploading..." else "Add Photo${if (rawUploadedMediaTags.isNotEmpty()) " (${rawUploadedMediaTags.size})" else ""}",
+                            if (uploadingMedia) "..." else "Photo",
                             color = c.accent,
                             fontSize = 12.sp,
                         )
                     }
+
+                    TextButton(
+                        enabled = !uploadingMedia,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = {
+                            val imgFile = File(ctx.cacheDir, "cam-${System.currentTimeMillis()}.jpg")
+                            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", imgFile)
+                            pendingCameraUri = uri
+                            cameraLauncher.launch(uri)
+                        },
+                    ) { Text("Camera", color = c.textSecondary, fontSize = 12.sp) }
+
+                    TextButton(
+                        enabled = !uploadingMedia && !recordingAudio,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            if (granted) startVoiceRecording() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                    ) {
+                        Text("Voice", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
+            }
+
+            if (recordingAudio) {
+                val mins = recordSeconds / 60
+                val secs = recordSeconds % 60
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = c.danger.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, c.danger.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Box(modifier = Modifier.size(8.dp).background(c.danger, CircleShape))
+                        Text(
+                            "Recording %d:%02d".format(mins, secs),
+                            color = c.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { stopAndUploadVoiceMemo(discard = true) }) {
+                            Text("Cancel", color = c.textMuted, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = { stopAndUploadVoiceMemo(discard = false) },
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.accentContrast),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        ) { Text("Attach Memo", fontSize = 12.sp) }
+                    }
+                }
+            }
+
+            if (rawUploadedMediaTags.isNotEmpty()) {
+                val imgCount = rawUploadedMediaTags.count { it.contains("<img", ignoreCase = true) }
+                val audioCount = rawUploadedMediaTags.count { it.contains("<audio", ignoreCase = true) }
+                Text(
+                    buildList {
+                        if (imgCount > 0) add("$imgCount photo(s)")
+                        if (audioCount > 0) add("$audioCount voice memo(s)")
+                    }.joinToString(" · ") + " attached",
+                    color = c.textMuted,
+                    fontSize = 12.sp,
+                )
             }
 
             OutlinedTextField(
@@ -718,6 +958,99 @@ fun ComposerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showTagDialog = false }) { Text("Done", color = c.accent) }
+            },
+        )
+    }
+
+    if (showLinkDialog) {
+        AlertDialog(
+            onDismissRequest = { showLinkDialog = false },
+            containerColor = c.bgSurface,
+            title = { Text("Insert Link", color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = linkLabelInput,
+                        onValueChange = { linkLabelInput = it },
+                        label = { Text("Display text (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = linkUrlInput,
+                        onValueChange = { linkUrlInput = it },
+                        label = { Text("https://...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = linkUrlInput.isNotBlank(),
+                    onClick = {
+                        val rawUrl = linkUrlInput.trim()
+                        val safeUrl = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://") || rawUrl.startsWith("mailto:")) rawUrl else "https://$rawUrl"
+                        val label = linkLabelInput.trim().ifBlank { safeUrl }
+                        bodyText += "${if (bodyText.isEmpty() || bodyText.endsWith("\n") || bodyText.endsWith(" ")) "" else " "}[$label]($safeUrl) "
+                        showLinkDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.accentContrast),
+                ) { Text("Insert") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLinkDialog = false }) { Text("Cancel", color = c.textMuted) }
+            },
+        )
+    }
+
+    if (showWikilinkDialog) {
+        AlertDialog(
+            onDismissRequest = { showWikilinkDialog = false },
+            containerColor = c.bgSurface,
+            title = { Text("Link Another Entry", color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = wikiQuery,
+                        onValueChange = { q ->
+                            wikiQuery = q
+                            scope.launch {
+                                runCatching { vm.api.getLinkCandidates(q) }.onSuccess { wikiResults = it.posts }
+                            }
+                        },
+                        label = { Text("Search entry title...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                    ) {
+                        if (wikiResults.isEmpty()) {
+                            Text("No matching entries.", color = c.textMuted, fontSize = 12.5.sp)
+                        } else {
+                            wikiResults.forEach { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val t = entry.title.trim().ifBlank { "Untitled" }.replace("|", "-")
+                                            bodyText += "${if (bodyText.isEmpty() || bodyText.endsWith("\n") || bodyText.endsWith(" ")) "" else " "}[[$t|${entry.id}]] "
+                                            showWikilinkDialog = false
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                                ) {
+                                    Text(entry.title.ifBlank { "Untitled" }, color = c.text, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                                    Text(formatDisplayDate(entry.dateTag ?: entry.createdAt), color = c.textMuted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWikilinkDialog = false }) { Text("Close", color = c.textMuted) }
             },
         )
     }

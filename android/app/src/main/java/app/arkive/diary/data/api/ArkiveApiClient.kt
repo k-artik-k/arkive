@@ -181,7 +181,7 @@ class ArkiveApiClient(private val storage: SecureStorage) {
             "/auth/logout-all",
             method = "POST",
             bodyJson = buildJsonObject {
-                put("includeCurrent", includeCurrent)
+                put("include_current", includeCurrent)
             }
         )
         val parsed = json.decodeFromString<JsonObject>(raw)

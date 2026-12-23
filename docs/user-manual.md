@@ -1,145 +1,123 @@
 # arKive User Manual
 
-This guide explains every feature in **arKive** and how to use it day-to-day.
+Complete day-to-day guide for **arKive** across the Web PWA (`https://arkive-3jb.pages.dev`) and the native Android app.
 
 ---
 
-## 1. Accounts & Sign-In
+## 1. Accounts, Login & Recovery
 
-- **Email & Password:** Open `/register`, enter a unique username (`2–30` characters: letters, numbers, `.`, `_`, `-`), email address, and password (`6–128` characters).
-- **Google Sign-In:** Click **Continue with Google** on `/login` or `/register` to create or access your account with a verified Google email. On the Android app, Google Sign-In opens via Chrome Custom Tabs and returns cleanly to the app via `arkive://auth-callback`.
-- **Sessions & Cross-Device Sync:** Web browsers use an `HttpOnly` cookie valid for 30 days; the Android app persists an encrypted bearer session token in Capacitor `Preferences`, automatically syncing entries, spaces, profile photos, and settings against `arkive-3jb.pages.dev` whenever opened or resumed. Under **Profile -> App Lock PIN & Sessions**, click **Sign out all other devices** to invalidate every other logged-in browser or device while staying signed in on your current device.
+- **Register & Sign In:** Sign up with a unique username (`2–30` characters: letters, numbers, `.`, `_`, `-`), email, and password (`6–128` chars), or sign in using **either your username or email**.
+- **Google Sign-In:** Click **Continue with Google** for PKCE-backed sign-in. On Android, Google OAuth opens Chrome Custom Tabs and returns cleanly via `arkive://auth-callback`.
+- **Forgot Password (Recovery Code):** Generate your personal backup recovery code (`ARK-XXXX-XXXX-XXXX-XXXX`) under **Profile -> Security & Recovery** (Settings -> Security on Android). On `/forgot-password` (or Android Forgot Password), enter your username/email + recovery code to reset your password and revoke old sessions.
+- **Sessions & Revocation:** Web stores a 30-day `HttpOnly` session cookie; Android encrypts your Bearer JWT inside hardware-backed Android Keystore AES-256-GCM. Use **Sign out all other devices** (Web Security & Recovery / Android Security -> **Sign out others**) anytime to invalidate every other device immediately without logging out the current one.
 
 ---
 
-## 2. Profile, Avatars, Appearance & Reminders
+## 2. Profile, Appearance & Reminders
 
 ### Profile Picture (Inside Profile)
-- Every user gets a deterministic geometric **Identicon** automatically, or can upload a custom photo (`PNG`, `JPEG`, `WebP`, `GIF`, or `AVIF`). Uploaded profile photos sync across all devices for everyone who shares a space with you.
-- **View Profile Picture:** Open **Profile** (from the top-right avatar menu) -> **Profile Picture** -> click your avatar thumbnail or **View picture** to inspect it full-size, **Choose photo / Change photo**, or **Use identicon**.
-- **Contacts:** Click any member's avatar in **Sidebar -> People**, **Profile -> People**, or on `/people/:username` -> **View picture** to inspect their picture.
+- New users get a deterministic **Identicon** seeded by user ID so your avatar looks identical across every device.
+- Under **Profile**, click your avatar or **View picture** to preview full size, upload a custom image (`PNG`, `JPEG`, `WebP`, `GIF`, `AVIF`), or revert to your identicon.
 
-### Appearance, Themes, Custom Accents & Reading Customization
-Under **Profile -> Profile & Appearance**:
-- **Theme:** Switch between **Slate Dark** (default), **Pitch Black (OLED)**, **Warm Paper** (daylight light theme), and **Espresso Dusk** (warm low-glare reading theme).
-- **Accent color:** Pick any curated accent swatch (*Terracotta*, *Cobalt*, *Forest Sage*, *Plum Iris*, *Ochre Amber*, *Deep Teal*, *Mulberry*, *Slate Steel*) or choose any custom `#hex` accent color — synced cleanly across devices.
-- **Reading font:** Choose **Sans-serif**, **Serif (Book)**, or **Monospace (Typewriter)**.
-- **Reading width:** Switch between **Standard (860px)** and **Wide (1120px)**.
-
-(Profile Settings is organized into three quick tabs: **Profile & Appearance**, **Security & Recovery**, and **Reminders & Data**.)
+### Themes, Accent Colors & Reading Fonts
+- **4 Themes:** **Slate Dark**, **Pitch Black (OLED)**, **Warm Paper** (light), and **Espresso Dusk** (sepia).
+- **Accent Colors:** Pick any preset accent swatch or custom `#hex` accent color — updates buttons, badges, menus, calendar highlights, and Android home widgets together.
+- **Reading Typography:** Switch between **Sans**, **Serif**, and **Mono**, plus reading width (**Standard** / **Wide** on Web).
 
 ### Daily Writing Reminders
-Under **Profile -> Daily Writing Reminder**:
-- Enable **Enable daily reminder**, set any **custom reminder phrase or words** (for example `"diary rayu bro"` or your own custom prompt), and pick your **daily reminder time** (default `22:00`).
-- **Smart skip:** Keep **Skip reminder if I already created an entry today** checked so arKive never nags you once you've posted for today.
-- **Browser notifications (optional):** Enable browser/desktop notifications if your browser grants permission, or rely on the clean in-app reminder banner whenever due. Click **Preview phrase** to test your reminder anytime.
+- Set a custom reminder phrase (for example `"diary rayu bro"` or any personal prompt) and daily time (default `22:00`), with **Skip if already posted today**.
+- **Web:** Shows an in-app banner when due and can send browser/Service Worker notifications (`arKive Reminder` opening `/create`).
+- **Android:** Uses reboot-safe `AlarmManager` scheduling (`BootReceiver` re-arms reminders after phone restarts/updates). Use **Send test notification** in Settings -> Profile to verify notification permission and delivery immediately.
 
 ---
 
-## 3. Writing & Organizing Entries
+## 3. Writing, Media, Drafts & Scheduled Posts
 
-### Quick Capture, Momentum & New Post
-- **Writing Momentum & Daily Prompts:** Home displays a 7-day writing cadence bar (`M T W T F S S`), your active streak, monthly count, and a clickable reflection prompt button right above Quick Thought.
-- **Quick Thought Bar:** Type a single line directly in the **Quick thought for today...** bar on Home, pick an optional mood from the themed dropdown, and press **Save** to log a fast entry automatically organized into your dedicated **Quick Thoughts** space (auto-created on first use if needed).
-- **Streamlined Composer:** Click **Create** in the top-right header (or press `Ctrl + K` / `Cmd + K`) to open **New Post** with **Title**, **Subtitle**, a compact toolbar (**Space**, **Date**, **Mood**, **Tags**), and an expandable **Options** panel at the top right for **Vanish mode**, **Time-lock (Future Me)**, and **Templates**.
-- **Auto-Save Drafts:** Unsaved composer text is backed up automatically in local storage (`Draft saved at ...` indicator in the composer footer). If a tab closes unexpectedly, arKive offers a **Restore draft** banner when you return.
-
-### Rich Editor Features
-- **Formatting:** Bold, Italic, Strikethrough, Underline, `H1–H3`, bullet lists, numbered lists (`1.`), blockquotes, code blocks (`</>`), horizontal dividers, hyperlinks, and **interactive checklists**.
-- **Voice Memos:** Record audio directly from your microphone (or upload audio files) to embed an inline playable `<audio controls>` player inside your entry.
-- **Images & Drag/Paste:** Upload images from the toolbar or paste/drop images straight into the editor — pasted/dropped image files upload directly to media storage instead of bloating entry text.
-- **Entry Linking (`[[]]`) & Backlinks:** Click `[[]]` in the toolbar to search and insert a clickable link (`[[Entry Title]]`) to another entry. Any entry referenced by another entry displays a **Referenced in** backlinks section at the bottom when reading.
-- **Word Count & Reading Time:** Reading an entry shows word count and estimated reading minutes beside its date and space badges.
-- **Word & Character Counter:** Live word and character counts display cleanly below the editor while writing.
-
-### Templates, Moods, Tags, Spaces & Dates
-- **Templates:** Open **Options** in **New Post** to apply built-in prompts (*Morning Pages*, *Evening Reflection*, *Daily Gratitude*, *Weekly Review*) or click **Save** to store your current layout as a reusable custom template.
-- **Mood Check-in:** Pick a mood (*Happy*, *Calm*, *Grateful*, *Reflective*, *Excited*, *Tired*, *Anxious*, *Sad*) from the composer toolbar dropdown or Home filter bar. Moods appear on cards, Calendar insights, and feed filters.
-- **Space:** Choose **Private only**, one of your owned spaces (with customizable monochrome SVG default space icons under Sidebar create, **Settings** on a space, or **Profile -> Spaces**), or any shared space where you hold **Contributor** permission.
-- **Date:** Click the **Date** selector (themed dark date picker, or leave empty to auto-parse a diary date from the title on creation).
-- **Tags:** Assign color-coded tags (`1–20` characters; customize presets including rich brown `#8b4513` or any `#hex` under **Profile -> Tags**). Clicking any tag pill filters entries immediately (including from Reading View).
-
-### Image Lightbox, Bulk Organize & Trash
-- **Image Lightbox:** Click any photo while reading an entry (or inside a Space Gallery) to zoom full-screen. Press `Escape` or click outside to close.
-- **Bulk Mode:** Click **Select** on the Home feed to select multiple entries and **Pin**, **Unpin**, **Move to space**, **Add tag**, or **Move to Trash** in one batch.
-- **Trash (30-Day Recovery):** Deleting a post moves it to **Trash** (accessible from the sidebar or top-right profile menu). You can **Restore** trashed entries anytime within 30 days, or **Delete forever / Empty trash** to purge them and free exclusive media storage immediately.
+### Quick Thoughts, Composer & Share Sheet
+- **Quick Thought Bar:** Log fast one-liners straight from Home — entries are automatically organized in your **Quick Thoughts** space (and queued in hardware-encrypted offline outbox on Android if written without internet access).
+- **Composer (`Ctrl + K` / `Cmd + K` on Web, `+` FAB on Android):** Add **Title**, optional **Subtitle**, **Space**, **Date** (today or any past date — future diary entry dates are blocked), and **Tags**.
+- **Formatting & Media:**
+  - Rich text & formatting: **Bold**, *Italic*, Headings, bullet lists, interactive **checklists**, blockquotes, inline links, and `[[Entry]]` wikilinks (with **Referenced in** backlinks).
+  - Attach **Photos** (upload, drag/paste on Web, Gallery or Camera capture on Android) and **Voice Memos** (record directly from microphone on both Web and Android `.m4a` AAC, with inline playback).
+- **Drafts vs Scheduled Posts:**
+  - **Save Draft:** Keeps entries private to the **Drafts** tab (never visible in Spaces, Calendar, or Scheduled until published).
+  - **Schedule Publish (`Options -> Schedule publish`):** Pick a future date and time; the post waits in the **Scheduled** tab until that timestamp arrives, then publishes automatically with its scheduled timestamp shown cleanly.
+- **Android Share Sheet:** Share text, URLs, or photos from any other Android app directly to **arKive** (`ACTION_SEND`) to pre-fill a new entry.
 
 ---
 
-## 4. Vanish Mode & Time-Locked Letters
+## 4. Vanish Mode, Future Me Time-Locks & Post Passphrase Locks
 
-### Vanish Mode (Timed Rant with Confirmation)
-1. Click **Options -> Vanish mode** in **New Post** and pick `1 hour`, `6 hours`, `24 hours`, `3 days`, `7 days`, or a custom future date/time.
-2. When expired, a confirmation dialog prompts you to **Move to Trash** (recoverable in Trash for 30 days), **Keep**, **+24h**, or **Ask later**. Nothing deletes permanently without going through Trash recovery or explicit purge.
+### Vanish Mode
+- Pick a duration (`1h`, `6h`, `24h`, `3d`, `7d`, or custom date/time). Once expired, arKive prompts you to **Move to Trash** (recoverable for 30 days) or **Keep entry** — nothing deletes silently without confirmation.
 
-### Time-Locked Letters ("Letter to Future Me")
-1. Open **Options -> Time-lock (Future Me)** when creating an entry and choose any future date/time (past dates/times are disabled and rejected server-side).
-2. Until that unlock timestamp arrives, the server withholds the entry body and subtitle cleanly — even on direct API fetches — displaying a **Sealed until ...** capsule. Once the date passes, the letter opens automatically.
+### Time-Locked Letters ("Future Me")
+- Set any future unlock date/time (`Options -> Time-lock`). Past dates are blocked. While sealed, the server redacts body, subtitle, and search matches until the unlock timestamp passes.
 
----
-
-## 5. Passphrase Locking, Recovery & App Lock PIN
-
-### Post Passphrase Encryption (`v3`)
-- Click **Lock** when creating or editing a post to encrypt its body in your browser with `AES-256-GCM` before upload.
-- **Forgot passphrase?** Open the locked post -> **Unlock** -> **Forgot passphrase?**, and verify ownership with your **account password**, **backup recovery code** (`ARK-...` generated under **Profile -> Post Lock Recovery**), or **Google verification**.
-
-### App Lock PIN, Fingerprint / Biometrics & Security Log
-- Under **Profile -> App Lock PIN & Sessions**, set a **4–12 character App PIN** and choose an inactivity auto-lock timer (`Manual`, `1`, `5`, `15`, or `30` minutes).
-- **Fingerprint / Biometric Unlock & Minimal Home Widgets (Android APK):** On mobile devices with fingerprint, face unlock, or a screen lock configured, enable **Unlock with Fingerprint / Device Biometrics** under **Profile -> Security & Recovery**. arKive also includes two lightweight native Android Home Screen widgets (**arKive Quick Note** `4x1` and **arKive Journal** `4x2`) that sync your streak, prompt/reminder, and theme (`Slate`, `Pitch Black`, `Warm Paper`, `Espresso Dusk`) with accent color, jump straight into quick capture or Calendar via `arkive://open`, and automatically hide entry titles whenever App Lock PIN or Biometric Lock is active.
-- Opening a fresh launch/tab, idling past the timer, or clicking **Lock app** in the profile menu hides all diary content behind the lock screen until unlocked via PIN or biometrics.
-- Open **View security log** to review recent sign-ins, password/PIN updates, post recoveries, invite link resets, and exports.
+### Passphrase Locking (`v3`)
+- Lock sensitive entries with `AES-256-GCM` encryption (`CEK` wrapped via PBKDF2 + RSA recovery key).
+- **Forgot post passphrase?** Click **Unlock -> Forgot passphrase?** and verify with your account password, `ARK-...` recovery code, or Google sign-in.
 
 ---
 
-## 6. Shared Spaces (Roles, Space Settings, Space Calendar & Gallery)
+## 5. Personal Calendar vs Spaces
 
-- **Unique Names:** Owned space names are unique per account (case-insensitive).
-- **Roles (`Reader` vs `Contributor`):** Under a space's **Settings** page (or **Profile -> People**), choose whether an added user is a **Reader** (view-only) or **Contributor** (can publish their own entries inside that space). You can switch roles or remove members anytime.
-- **Per-Space Settings (`/space/:id/settings`):** Click **Settings** in any space header:
-  - **Owners** manage **(1) Identity & Appearance** (name, SVG icon, default linked tag, sidebar visibility), **(2) Sharing & Invite Link** (`Copy link`, **`New link`** to invalidate old invite URLs immediately, and toggling whether shared members see the Space **Calendar** tab), and **(3) Members & Permissions**.
-  - **Shared members** manage **(4) View Preferences**: **Mute** unread badges, **Hide** from sidebar (re-enable anytime under **Profile -> Spaces -> Hidden Shared Spaces**), **Mark all as read**, or **Leave shared space**.
-- **Shared Space Calendar Tab:** When a space is shared and contains dated entries (and the owner has not disabled the toggle), a **Calendar** tab appears beside **Posts** and **Gallery** inside that space so members can browse dated shared memories by day and year (writers see an option to add entries for any date).
-- **Unread Badges & Divider:** Shared spaces display unread post counts in parenthesis in the sidebar (e.g. `Dinacharya (2)`). When opening a space with new entries, a **New posts above · Previously read below** divider marks where you last caught up.
-- **Reactions, Replies & Paginated Gallery:** Readers and members can react with clean vector icons (Love, Appreciate, Smile, Insightful, Save, Notable) and post replies/comments at the bottom of published space entries, search inside the space, or switch to the **Gallery** tab to browse unlocked images across the entire space (with **Load more photos** pagination).
-- **Scroll Preservation:** Opening an entry from Home, a Space, or Calendar and returning with **Back** keeps your loaded entries and exact scroll position intact.
+- **Strictly Personal Core:** Home feed (**Entries | Drafts | Scheduled**), Personal **Calendar**, and **Trash** show only your personal/private view (no mixed shared clutter).
+- **Personal Calendar:** Dynamic ascending year dropdown (`1970`–present), clickable active years, streaks, day-entry previews, `Read date...` jump box, and `Prev entry day` / `Next entry day` reading controls.
+- **Writing Momentum & Streak Badges:** View your active streak, 7-day cadence, and unlockable milestone achievements on Home.
 
 ---
 
-## 7. Calendar, Insights, Memory Flashbacks & Search
+## 6. Shared Spaces, Collaboration & Safety
 
-- **On This Day:** Entries from previous years on today's month & day appear in an **On this day in past years** strip on Home.
-- **Calendar, All-Year Browsing & Day Reader:** Open **Calendar** to browse any historical year (`1970` onward, via the year selector, `<`/`>` year arrows, or clickable **Years with entries** chips), use **Read date...** to jump straight to any day, toggle **All entries** or **Include shared**, filter by mood, view your **Active days** and **Longest streak**, and click any date in the grid to read full previews, flip across entry days (`Prev entry day` / `Next entry day`), open entries directly, or start a new entry for that exact date.
-- **Search & Power Operators:** Global search (Home / **All (incl. Shared)**) and Space Search match titles, subtitles, unlocked non-time-locked bodies, tags, moods, and dates (`2026-12-16`, `16/12/2026`, `December`, `16 Dec 2026`, etc.), and support boolean & regex syntax:
-  - `a && b` / `a AND b` — both must match
-  - `a || b` / `a OR b` — either matches
-  - `!word` / `-word` — exclude entries matching `word`
-  - `( ... )` — group boolean expressions (e.g. `(work || study) && !burnout`)
-  - `"exact phrase"` — exact substring match
-  - `/pattern/flags` — regular expression matching (e.g. `/\b202[56]-\d{2}\b/i`)
-  - Field filters — `title:`, `subtitle:`, `body:`, `tag:`, `mood:`, `date:`, `space:`, and `has:pin` / `has:draft` / `has:lock` / `has:timelock` / `has:vanish` / `has:image` / `has:audio`.
-
----
-
-## 8. Keyboard Shortcuts
-
-| Shortcut | Action |
-|---|---|
-| `Ctrl + K` / `Cmd + K` | New post |
-| `/` | Focus global search |
-| `g` then `h` | Go to Home feed |
-| `g` then `c` | Go to Calendar |
-| `ArrowLeft` / `ArrowRight` | Previous / next post (in reading view) |
-| `Escape` | Clear search / close modals & lightboxes |
+- **Unique Names & Roles:** Owned space names are unique per account. Add members by exact username as **Reader** or **Contributor**.
+- **Per-Space Settings (`/space/:id/settings`):** Owners edit space name, monochrome vector icon, linked default tag, sidebar visibility, invite link (**Copy link** / **New link**), shared **Calendar** visibility toggle, and member roles. Shared members can mute unread badges, hide spaces, mark all read, or leave.
+- **Shared Space Calendar & Gallery:** Shared spaces with dated entries expose a **Calendar** tab alongside **Posts** and **Gallery** (with paginated **Load more photos**).
+- **Co-Editing Access:** Post authors can grant specific shared-space members per-post edit access cleanly (**Edit Permissions**), tracking `last_edited_by` and `last_edited_at`.
+- **Delete Consensus:** Deleting a shared-space post created/shared among active collaborators sends a delete approval request instead of erasing immediately — every required collaborator must accept before it moves to Trash.
+- **Single Reaction + Dislike & Replies:** Select one reaction per user per post (`Love`, `Appreciate`, `Smile`, `Insightful`, `Save`, `Notable`, or `Dislike` — clicking again removes it; choosing another switches cleanly) plus threaded comments.
+- **Block People:** Block usernames under Settings -> Security / People to hide interactions and strip unwanted sharing ties cleanly.
+- **Unread Badges & Dividers:** Shared spaces display unread/pending delete counts in parentheses beside their name (`Dinacharya (2)`).
+- **Scroll Preservation:** Returning from reading a post keeps your loaded list and exact scroll position intact.
 
 ---
 
-## 9. Exporting & Importing Data
+## 7. Search Operators
 
-Under **Profile -> Data & Backups**:
-- **Ranges:** Export **All data**, **Last 7 days**, **Last 30 days**, **Single month**, **Range of months**, **Single year**, or **Custom date range**.
-- **Formats:**
-  - **Export JSON** — full structured backup (posts, moods, tags, spaces, encrypted ciphertexts).
-  - **Export Markdown (`.md`)** — portable Markdown notebook for reading or archiving outside arKive.
-  - **Printable / PDF** — clean book-formatted print layout (`Print -> Save as PDF`).
-- **Deduplicated JSON Import:** Importing an arKive JSON backup reuses existing spaces/tags by name and automatically skips duplicate non-deleted entries so restoring twice never duplicates posts.
+Global Search and Space Search match titles, subtitles, unlocked/non-time-locked bodies, tags, and dates (`2026-12-23`, `23 Dec 2026`, `December`):
+
+- `a && b` / `a AND b` — require both terms
+- `a || b` / `a OR b` — match either term
+- `!word` / `-word` — exclude entries matching `word`
+- `(a || b) && !c` — parenthesized grouping
+- `"exact phrase"` — exact text match
+- `/pattern/flags` — regular expression match
+- Field filters — `title:`, `subtitle:`, `body:`, `tag:`, `date:`, `space:`, `has:pin`, `has:draft`, `has:lock`, `has:timelock`, `has:vanish`, `has:image`, `has:audio`
+
+---
+
+## 8. Android App Lock, Offline Mode & 5 Minimal Widgets
+
+- **App Lock PIN & Biometrics:** Lock with a 4–12 char PIN and/or fingerprint unlock after inactivity or on resume.
+- **Hardware-Encrypted Offline Cache (Android):** Stores your latest feed snapshot locally encrypted with Keystore AES-256-GCM when offline, and queues Quick Notes in an encrypted outbox that auto-syncs on reconnect.
+- **5 Minimal Android Home Screen Widgets** (add via launcher or Settings -> Workspace & Data -> **Home Screen Widgets**):
+  1. **arKive Quick Note** (`4×1`): Minimal tap-to-jot capsule that opens an instant focused Quick Note modal (`/?quick=1`).
+  2. **arKive Random Memory** (`4×2`): Surfaces a past unlocked entry with an on-widget shuffle button (`cycle`) and tap-to-read (`/post/<id>`).
+  3. **arKive Streak** (`2×2`): Clean day counter + 7-dot rhythm tile linking to Calendar.
+  4. **arKive On This Day** (`4×2`): Highlights an unlocked entry from today's date in a past year.
+  5. **arKive Daily Prompt** (`4×2`): Quiet prompt card with your reminder phrase and `+ Write` / `Calendar` buttons.
+  - Whenever **App Lock PIN** or **Biometric Lock** is enabled, all entry titles and snippets are automatically scrubbed from home screen widgets and replaced with vault-locked placeholders.
+
+---
+
+## 9. Export & Deduplicated Import
+
+- **Web (`Profile -> Reminders & Data`) & Android (`Settings -> Workspace & Data`):** Export **JSON**, **Markdown (`.md`)**, or **Printable HTML** backups across presets (**All**, **7 Days**, **30 Days**, **This Year**, plus month/custom ranges on Web).
+- **Deduplicated JSON Import:** Restores tags, spaces, and entries without duplicating existing space names or non-deleted posts.
+
+---
+
+## 10. Web Keyboard Shortcuts & PWA Install
+
+- `Ctrl + K` / `Cmd + K` — New entry | `/` — Search | `g` then `h` — Home | `g` then `c` — Calendar | `ArrowLeft` / `ArrowRight` — Previous/next entry | `Escape` — Close modals/clear search.
+- Install arKive as a standalone app from Chrome, Edge, Android Chrome, or Safari Share -> **Add to Home Screen**.

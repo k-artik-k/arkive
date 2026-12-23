@@ -1,7 +1,7 @@
 # arKive API Reference
 
-Base path: `/api` (Cloudflare Pages Functions in `functions/api/[[route]].js` + pure helpers in `api-lib/helpers.js`).
-Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authorization: Bearer <jwt>`) whose `ver` claim matches `users.token_version`.
+Base path: `/api` (Cloudflare Pages Functions in `functions/api/[[route]].js` + helpers in `api-lib/helpers.js` & `api-lib/searchQuery.js`).
+Protected endpoints accept either a valid `arkive_session` `HttpOnly` cookie or `Authorization: Bearer <jwt>` whose `ver` claim matches `users.token_version`.
 
 ---
 
@@ -9,83 +9,86 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | Public (rate-limited) | Create account & profile, initialize recovery keypair, set session cookie |
-| `POST` | `/api/auth/login` | Public (rate-limited) | Verify credentials, log sign-in activity, set session cookie |
+| `POST` | `/api/auth/register` | Public (rate-limited) | Create account & profile, initialize RSA recovery keypair, issue session |
+| `POST` | `/api/auth/login` | Public (rate-limited) | Verify username or email + password, log sign-in, issue session |
 | `POST` | `/api/auth/logout` | Public | Clear `arkive_session` cookie |
-| `POST` | `/api/auth/logout-all` | Required | Increment `token_version` to revoke other sessions (`{ include_current?: boolean }`), returning refreshed mobile bearer `token` when applicable |
-| `GET` | `/api/auth/google` | Public | Start Google OAuth PKCE flow (`?redirect=...&mode=login\|recover&client=mobile`) |
-| `POST` | `/api/auth/google/mobile-url` | Required | Issue pre-authenticated Google OAuth recovery/sign-in launch URL for mobile Custom Tabs (`{ redirect, mode }`) |
-| `GET` | `/api/auth/google/callback` | Public | Exchange code; sets `arkive_session` or redirects to `arkive://auth-callback` for mobile (`client=mobile`) |
-| `PUT` | `/api/auth/password` | Required (rate-limited) | Verify `current_password` (when account already has a password), update password, rotate `token_version`, and refresh active session |
-| `DELETE` | `/api/auth/account` | Required | Delete account, owned R2/D1 media, spaces, posts, tags, and memberships |
+| `POST` | `/api/auth/logout-all` | Required | Increment `token_version` (`{ include_current?: boolean }`), revoking other sessions and returning refreshed mobile `token` when applicable |
+| `GET` | `/api/auth/google` | Public | Start Google OAuth PKCE flow (`?redirect=&mode=login\|recover&client=mobile`) |
+| `POST` | `/api/auth/google/mobile-url` | Required | Issue pre-authenticated Google OAuth launch URL for Android Chrome Custom Tabs |
+| `GET` | `/api/auth/google/callback` | Public | Exchange OAuth code; sets cookie or redirects to `arkive://auth-callback` |
+| `POST` | `/api/auth/forgot-password` | Public (rate-limited) | Reset password via `{ identifier, recovery_code, new_password }` and revoke sessions |
+| `PUT` | `/api/auth/password` | Required (rate-limited) | Verify `current_password`, update password, increment `token_version`, refresh active session |
+| `DELETE` | `/api/auth/account` | Required | Delete account, owned R2/D1 media, spaces, memberships, tags & posts |
 
 ---
 
-## Profile, Preferences, App PIN & Reminders
+## Profile, App Lock PIN, Reminders & Streaks
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/profile` | Required | Return `{ user, profile }` including `preferences`, `has_app_pin`, `recovery_public_key`, `has_password`, `has_recovery_code` |
+| `GET` | `/api/profile` | Required | Return `{ user, profile }` with `preferences`, `has_app_pin`, `recovery_public_key`, `has_password`, `has_recovery_code` |
 | `PUT` | `/api/profile` | Required | Update `username`, `display_name`, `avatar_url`, and/or `preferences` (`theme`, `accentColor`, `readingFont`, `readingWidth`, `autoLockMinutes`, `reminder`) |
-| `PUT` | `/api/profile/pin` | Required | Enable, change, or clear `app_pin_hash` (requires `current_pin` or account `password` when modifying an active PIN) |
-| `POST` | `/api/profile/pin/verify` | Required (rate-limited) | Verify the App Lock PIN |
-| `GET` | `/api/profile/reminder-status` | Required | Check if the user has posted today (`?date=YYYY-MM-DD&start=&end=`) -> `{ postedToday }` |
-| `GET` | `/api/profile/momentum` | Required | Streak, longest streak, monthly count, and 7-day cadence (`?dates=YYYY-MM-DD,...`) |
-| `POST` | `/api/profile/recovery-code` | Required | Generate/regenerate personal `ARK-XXXX-XXXX-XXXX-XXXX` backup recovery code |
-| `GET` | `/api/activity` | Required | Latest 50 security/account activity log entries (`activity_logs`) |
+| `PUT` | `/api/profile/pin` | Required | Set, change, or clear `app_pin_hash` (`current_pin` or account `password` required when active) |
+| `POST` | `/api/profile/pin/verify` | Required (rate-limited) | Verify App Lock PIN |
+| `GET` | `/api/profile/reminder-status` | Required | Check whether user posted today (`?date=YYYY-MM-DD&start=&end=`) -> `{ postedToday }` |
+| `GET` | `/api/profile/momentum` | Required | Current streak, longest streak, month/week counts, `last7` cadence, achievements & next milestone |
+| `POST` | `/api/profile/recovery-code` | Required | Generate/regenerate `ARK-XXXX-XXXX-XXXX-XXXX` backup recovery code |
+| `GET` | `/api/activity` | Required | Latest 50 security & account activity log entries |
 
 ---
 
-## Posts, Trash, Bulk Actions, Templates & Social Interactions
+## Posts, Scheduling, Co-Editing, Consensus Delete & Social
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/posts` | Required | Paginated feed (`?page=0&search=&tag=&mood=&drafts=1&scope=mine\|all\|shared&exclude_pinned=1`); excludes Trash (`deleted_at IS NOT NULL`) |
-| `GET` | `/api/posts/pinned` | Required | Non-deleted pinned posts matching filters |
-| `GET` | `/api/posts/on-this-day` | Required | Non-draft memories from previous years (`?monthDay=MM-DD&year=YYYY`) |
-| `GET` | `/api/posts/link-candidates` | Required | Up to 15 matching entry titles (`?q=`) for `[[Title]]` linking |
-| `GET` | `/api/posts/calendar` | Required | Calendar posts + dynamic `years` + `stats` (`?year=YYYY&includeAll=1&includeShared=1&mood=`) |
-| `GET` | `/api/posts/vanish-due` | Required | Expired non-deleted posts (`vanish_at <= now`) awaiting user confirmation |
-| `GET` | `/api/posts/trash` | Required | Auto-purges items >30 days old and lists remaining trashed entries |
-| `DELETE` | `/api/posts/trash/empty` | Required | Permanently delete all trashed entries and clean up unreferenced media |
-| `POST` | `/api/posts/bulk` | Required | Batch actions on `post_ids`: `pin`, `unpin`, `trash`, `restore`, `delete`, `move_space`, `add_tag`, `remove_tag` |
-| `GET` | `/api/posts/ids` | Required | Ordered non-deleted post IDs for `ArrowLeft` / `ArrowRight` navigation |
-| `GET` | `/api/posts/:id` | Required | Fetch single entry (redacts `body`/`subtitle` while `unlock_at > now`) plus `backlinks`, `reactions`, `comments`, `space_role` |
-| `POST` | `/api/posts` | Required | Create entry (`title`, `subtitle`, `body`, `mood`, `date_tag`, `vanish_at`, `unlock_at`, passphrase fields, `space_id` for owner/contributor, `quick_thought` to auto-route into the `"Quick Thoughts"` space, `tag_ids`) |
-| `PUT` | `/api/posts/:id` | Required | Author update; prevents content edits while time-locked and cleans up removed unlocked `/api/images/serve/*` assets |
-| `POST` | `/api/posts/:id/restore` | Required | Restore trashed entry (`deleted_at = NULL`) |
-| `POST` | `/api/posts/:id/recover` | Required (rate-limited) | Owner-only recovery of a `v3` locked post using `{ password }`, `{ recovery_code }`, or `{ recover_token }` |
-| `DELETE` | `/api/posts/:id` | Required | Soft-delete to Trash by default (`?permanent=1` hard-deletes & cleans exclusive media; space owners detach contributor posts) |
-| `POST` | `/api/posts/:id/reactions` | Required | Toggle reaction (`{ emoji }`, key or label) on published space entries |
-| `POST` | `/api/posts/:id/comments` | Required | Add reply (`{ body }`) on published space entries |
-| `DELETE` | `/api/posts/:id/comments/:commentId` | Required | Delete reply (author, post owner, or space owner) |
-| `GET` / `POST` / `DELETE` | `/api/templates`, `/api/templates/:id` | Required | List, save (max 30), and delete custom writing templates |
+| `GET` | `/api/posts` | Required | Personal feed (`?page=0&search=&tag=&drafts=1&scheduled=1&exclude_pinned=1`); excludes Trash (`deleted_at IS NOT NULL`) |
+| `GET` | `/api/posts/pinned` | Required | Personal pinned posts matching filters |
+| `GET` | `/api/posts/on-this-day` | Required | Unlocked non-draft memories from previous years (`?monthDay=MM-DD&year=YYYY`) |
+| `GET` | `/api/posts/link-candidates` | Required | Up to 15 accessible entry titles (`?q=`) for `[[Title]]` wikilinks |
+| `GET` | `/api/posts/calendar` | Required | Personal calendar posts, `years`, `activeYears`, and `stats` (`?year=YYYY&includeAll=1`) |
+| `GET` | `/api/posts/vanish-due` | Required | Expired posts (`vanish_at <= now`) awaiting user Trash/Keep confirmation |
+| `GET` | `/api/posts/trash` | Required | Auto-purges items >30 days old and returns trashed entries |
+| `DELETE` | `/api/posts/trash/empty` | Required | Permanently purge Trash and clean up unused media |
+| `POST` | `/api/posts/bulk` | Required | Batch post actions: `pin`, `unpin`, `trash`, `restore`, `delete`, `move_space`, `add_tag`, `remove_tag` |
+| `GET` | `/api/posts/ids` | Required | Ordered non-deleted personal entry IDs for pager navigation |
+| `GET` | `/api/posts/:id` | Required | Fetch entry (redacts time-locked fields while `unlock_at > now`) with `backlinks`, `reactions`, `comments`, `editors`, `delete_request`, `can_edit`, `space_role` |
+| `POST` | `/api/posts` | Required | Create entry (`title`, `subtitle`, `body`, `date_tag`, `scheduled_at`, `vanish_at`, `unlock_at`, encryption fields, `space_id`, `quick_thought`, `tag_ids`) |
+| `PUT` | `/api/posts/:id` | Required | Author or co-editor update (co-editors edit body/title safely; blocks edits on sealed time-locks) |
+| `GET` | `/api/posts/:id/editors` | Required | List space contributors & per-post `editor_ids` |
+| `PUT` | `/api/posts/:id/editors` | Required | Author/space-owner update of per-post co-editors (`{ editor_ids }`) |
+| `POST` | `/api/posts/:id/delete-request/respond` | Required | Vote `'accept'` or `'reject'` (or cancel as requester) on shared post deletion |
+| `POST` | `/api/posts/:id/restore` | Required | Restore post from Trash (`deleted_at = NULL`) |
+| `POST` | `/api/posts/:id/recover` | Required (rate-limited) | Owner-only recovery of a `v3` encrypted entry (`{ password }`, `{ recovery_code }`, or `{ recover_token }`) |
+| `DELETE` | `/api/posts/:id` | Required | Soft-delete to Trash (`?permanent=1` purges immediately) or initiate shared delete-consensus when required |
+| `POST` | `/api/posts/:id/reactions` | Required | Set/switch/toggle single reaction (`heart`, `clap`, `smile`, `insight`, `bookmark`, `star`, `dislike`) |
+| `POST` | `/api/posts/:id/comments` | Required | Add comment on published space entry |
+| `DELETE` | `/api/posts/:id/comments/:commentId` | Required | Delete comment (comment author, post author, or space owner) |
+| `GET` / `POST` / `DELETE` | `/api/templates`, `/api/templates/:id` | Required | Manage up to 30 reusable writing templates |
 
 ---
 
-## Spaces, Members, Sharing & People
+## Spaces, Sharing, People & Blocking
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/api/spaces` | Required | List `{ owned, shared }` spaces (`shared` includes `unread_count`, `my_role`, `hidden`, `muted`) |
-| `POST` | `/api/spaces` | Required | Create space (enforces unique name per user, case-insensitive) |
-| `GET` | `/api/spaces/:id` | Required | Get space metadata with `my_role`, `hidden`, `muted`, `is_shared`, `has_dated_posts`, `dated_count`, `show_calendar` |
-| `PUT` | `/api/spaces/:id` | Required | Owner-only update (`name`, `icon`, `tag_id`, `show_in_menu`, `show_calendar`, unique name check) |
+| `GET` | `/api/spaces` | Required | List `{ owned, shared }` spaces (`unread_count`, `pending_delete_count`, `my_role`, `hidden`, `muted`) |
+| `POST` | `/api/spaces` | Required | Create space (enforces unique name per account) |
+| `GET` | `/api/spaces/:id` | Required | Fetch space details, `is_shared`, `has_dated_posts`, `show_calendar`, `my_role` |
+| `PUT` | `/api/spaces/:id` | Required | Owner-only update (`name`, `icon`, `tag_id`, `show_in_menu`, `show_calendar`) |
 | `DELETE` | `/api/spaces/:id` | Required | Owner-only delete |
-| `POST` | `/api/spaces/:id/regenerate-link` | Required | Owner-only: replace `share_link` UUID immediately invalidating old invite links |
-| `POST` | `/api/spaces/:id/preferences` | Required | Member-only: toggle `{ hidden?: boolean, muted?: boolean }` for the shared space |
-| `POST` | `/api/spaces/:id/leave` | Required | Member-only: leave a shared space and clear personal read state |
-| `GET` | `/api/spaces/:id/posts` | Required | Paginated space posts (`?page=&tag=&search=&mood=&exclude_pinned=1`), `pinnedPosts`, `totalCount`, `unreadCount`, `lastReadAt`, `myRole` |
-| `GET` | `/api/spaces/:id/gallery` | Required | Paginated unlocked/non-time-locked images (`?page=0`) across the space -> `{ photos, page, hasMore }` |
-| `GET` | `/api/spaces/:id/calendar` | Required | Calendar entries, `years`, `activeYears`, `stats`, and `moodCounts` for an authorized space (`?year=YYYY&includeAll=1&mood=`) |
-| `POST` | `/api/spaces/:id/read` | Required | Mark shared space as read |
-| `GET` | `/api/spaces/:id/members` | Required | Owner-only member list with `role` (`reader` \| `contributor`) and profile avatars |
-| `POST` | `/api/spaces/:id/members` | Required | Owner-only add member by exact username with `{ username, role }` |
-| `PUT` | `/api/spaces/:id/members/:username` | Required | Owner-only change member role between `reader` and `contributor` |
-| `DELETE` | `/api/spaces/:id/members/:username` | Required | Owner-only remove member |
-| `GET` | `/api/shared/:shareLink` | Required | Resolve share UUID to space ID |
-| `GET` | `/api/shared/:shareLink/post/:postId` | Required | Verify non-deleted post belongs to accessible shared space |
-| `GET` | `/api/people` / `/api/people/:username` | Required | Directory of members across owned spaces |
+| `POST` | `/api/spaces/:id/regenerate-link` | Required | Owner-only replace `share_link` UUID |
+| `POST` | `/api/spaces/:id/preferences` | Required | Member toggle `{ hidden?: boolean, muted?: boolean }` |
+| `POST` | `/api/spaces/:id/leave` | Required | Leave shared space and clear personal read state |
+| `GET` | `/api/spaces/:id/posts` | Required | Paginated space posts (`?page=&tag=&search=&exclude_pinned=1`), `pinnedPosts`, `unreadCount`, `lastReadAt`, `pendingDeleteRequests` |
+| `GET` | `/api/spaces/:id/gallery` | Required | Paginated space photos (`?page=0`) -> `{ photos, page, hasMore }` |
+| `GET` | `/api/spaces/:id/calendar` | Required | Shared/space calendar entries, `years`, `activeYears`, and `stats` |
+| `POST` | `/api/spaces/:id/read` | Required | Update unread cursor for space |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/spaces/:id/members*` | Required | Owner management of members & `reader` / `contributor` roles |
+| `GET` | `/api/shared/:shareLink`, `/api/shared/:shareLink/post/:postId` | Required | Resolve invite UUID or validate post membership |
+| `GET` | `/api/people` / `/api/people/:username` | Required | Directory of active non-blocked members across spaces |
+| `GET` | `/api/people/blocked` | Required | List blocked usernames |
+| `POST` | `/api/people/block` | Required | Block username (`{ username }`) |
+| `DELETE` | `/api/people/block/:username` | Required | Unblock username |
 
 ---
 
@@ -93,9 +96,9 @@ Protected routes require a valid `arkive_session` `HttpOnly` cookie (or `Authori
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/tags`, `/api/tags/:id` | Required | Manage user-owned tags |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/tags`, `/api/tags/:id` | Required | Create, update colors, list, and delete user tags |
 | `POST` | `/api/media` (alias `/api/images`) | Required | Upload image or audio voice memo (`<= 2 MB` D1 chunked or `<= 5 MB` R2) |
-| `GET` | `/api/images/serve/*` | Public | Stream media by UUID key with `Accept-Ranges` & `206 Partial Content` support |
+| `GET` | `/api/images/serve/*` | Public | Stream media by UUID key with `Accept-Ranges` / `206 Partial Content` |
 | `DELETE` | `/api/images/*` | Required | Owner-only media delete |
 | `GET` | `/api/data/export` | Required | Export non-deleted JSON backup (`?from=YYYY-MM-DD&to=YYYY-MM-DD`) |
-| `POST` | `/api/data/import` | Required | Import JSON backup; reuses spaces/tags and skips duplicate non-deleted posts (`skipped.posts`) |
+| `POST` | `/api/data/import` | Required | Deduplicated JSON import (reuses spaces/tags and skips matching non-deleted posts) |

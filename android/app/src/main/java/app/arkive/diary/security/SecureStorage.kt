@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -16,7 +17,8 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class SecureStorage(context: Context) {
 
-    private val prefs = context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
 
     private fun getOrCreateMasterKey(): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -72,6 +74,13 @@ class SecureStorage(context: Context) {
         return decryptString(stored) ?: ""
     }
 
+    fun saveLastUserId(userId: String) {
+        if (userId.isBlank()) return
+        prefs.edit().putString(KEY_LAST_USER_ID, userId).apply()
+    }
+
+    fun loadLastUserId(): String = prefs.getString(KEY_LAST_USER_ID, "") ?: ""
+
     fun clearToken() {
         prefs.edit().remove(KEY_TOKEN).apply()
     }
@@ -97,6 +106,48 @@ class SecureStorage(context: Context) {
 
     fun loadCachedAccent(): String = prefs.getString(KEY_ACCENT, "#b94d3f") ?: "#b94d3f"
 
+    fun saveOfflineSnapshot(userId: String, jsonText: String) {
+        if (userId.isBlank()) return
+        encryptToFile(File(appContext.filesDir, "arkive_cache_${userId}.enc"), jsonText)
+    }
+
+    fun loadOfflineSnapshot(userId: String): String? {
+        if (userId.isBlank()) return null
+        return decryptFromFile(File(appContext.filesDir, "arkive_cache_${userId}.enc"))
+    }
+
+    fun savePendingOutbox(userId: String, jsonText: String) {
+        if (userId.isBlank()) return
+        encryptToFile(File(appContext.filesDir, "arkive_outbox_${userId}.enc"), jsonText)
+    }
+
+    fun loadPendingOutbox(userId: String): String? {
+        if (userId.isBlank()) return null
+        return decryptFromFile(File(appContext.filesDir, "arkive_outbox_${userId}.enc"))
+    }
+
+    fun clearOfflineData() {
+        prefs.edit().remove(KEY_LAST_USER_ID).apply()
+        appContext.filesDir.listFiles()?.forEach { file ->
+            if (file.name.startsWith("arkive_cache_") || file.name.startsWith("arkive_outbox_")) {
+                file.delete()
+            }
+        }
+    }
+
+    private fun encryptToFile(file: File, plaintext: String) {
+        runCatching {
+            file.writeText(encryptString(plaintext), StandardCharsets.UTF_8)
+        }
+    }
+
+    private fun decryptFromFile(file: File): String? {
+        if (!file.exists()) return null
+        return runCatching {
+            decryptString(file.readText(StandardCharsets.UTF_8))
+        }.getOrNull()
+    }
+
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "arkive_secure_prefs_key_v1"
@@ -105,5 +156,6 @@ class SecureStorage(context: Context) {
         private const val KEY_BIO_PREFIX = "biometric_lock_"
         private const val KEY_THEME = "cached_theme"
         private const val KEY_ACCENT = "cached_accent"
+        private const val KEY_LAST_USER_ID = "last_user_id"
     }
 }

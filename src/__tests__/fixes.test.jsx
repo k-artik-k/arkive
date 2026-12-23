@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import fs from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { buildYearOptions } from '../utils/dateHelpers';
@@ -249,5 +250,15 @@ describe('year ordering, future-date blocking, scheduled posts, and auth UX', ()
     const unlockedIds = achievements.filter((a) => a.unlocked).map((a) => a.id);
     expect(unlockedIds).toEqual(expect.arrayContaining(['first_entry', 'streak_3', 'streak_7', 'entries_10']));
     expect(unlockedIds).not.toContain('streak_21');
+  });
+
+  it('ships valid PWA manifest and API-excluding service worker', () => {
+    const manifest = JSON.parse(fs.readFileSync('public/manifest.webmanifest', 'utf8'));
+    const sw = fs.readFileSync('public/sw.js', 'utf8');
+
+    expect(manifest.short_name).toBe('arKive');
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.icons.some((ic) => ic.sizes === '512x512')).toBe(true);
+    expect(sw).toContain("url.pathname.startsWith('/api/')");
   });
 });

@@ -489,3 +489,25 @@ data class OkResponse(
     val message: String? = null,
     @SerialName("pending_approval_count") val pendingApprovalCount: Int = 0,
 )
+
+@Serializable
+data class OfflineFeedSnapshot(
+    val profile: Profile? = null,
+    val posts: List<Post> = emptyList(),
+    val pinnedPosts: List<Post> = emptyList(),
+    val tags: List<Tag> = emptyList(),
+    val ownedSpaces: List<Space> = emptyList(),
+    val sharedSpaces: List<Space> = emptyList(),
+    val momentum: MomentumResponse? = null,
+)
+
+@Serializable
+data class OfflineQuickOutboxItem(
+    val id: String = "",
+    val title: String = "",
+    val bodyHtml: String = "",
+    val dateTag: String = "",
+    val createdAt: String = "",
+    val quickThought: Boolean = true,
+    val spaceId: String? = null,
+)

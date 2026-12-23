@@ -62,6 +62,7 @@ android/app/build/
 android/app/src/main/assets/public/
 android/capacitor-cordova-android-plugins/
 android/local.properties
+android/keystore.properties
 *.apk
 *.aab
 *.ap_
