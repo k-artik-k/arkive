@@ -1,11 +1,13 @@
-<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">arKive</string>
-    <string name="title_activity_main">arKive</string>
-    <string name="package_name">app.arkive.diary</string>
-    <string name="custom_url_scheme">app.arkive.diary</string>
-    <string name="widget_quick_capture_name">arKive Quick Note</string>
-    <string name="widget_quick_capture_desc">Minimal bar showing today\'s streak and one-tap quick capture</string>
-    <string name="widget_daily_journal_name">arKive Journal</string>
-    <string name="widget_daily_journal_desc">Today\'s reflection prompt, writing status, and quick shortcuts</string>
+    <string name="widget_quick_capture_label">arKive Quick Note</string>
+    <string name="widget_quick_capture_description">Minimal single-tap bar to jot down a quick thought.</string>
+    <string name="widget_random_entry_label">arKive Random Memory</string>
+    <string name="widget_random_entry_description">Revisit a quiet moment from your personal archive.</string>
+    <string name="widget_streak_label">arKive Streak</string>
+    <string name="widget_streak_description">Minimal writing streak and seven-day rhythm.</string>
+    <string name="widget_on_this_day_label">arKive On This Day</string>
+    <string name="widget_on_this_day_description">An entry written on this date in a past year.</string>
+    <string name="widget_daily_journal_label">arKive Daily Prompt</string>
+    <string name="widget_daily_journal_description">Calm daily writing prompt with quick actions.</string>
 </resources>

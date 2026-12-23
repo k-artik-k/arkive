@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,15 +31,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +56,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +112,7 @@ class MainActivity : AppCompatActivity() {
     private val vm: ArkiveViewModel by viewModels()
     private var backgroundedAtMs: Long = 0L
     private var pendingDeepRoute = mutableStateOf<AppRoute?>(null)
+    private var pendingQuickNote = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -151,6 +161,8 @@ class MainActivity : AppCompatActivity() {
                                 vm = vm,
                                 pendingRoute = pendingDeepRoute.value,
                                 onConsumePendingRoute = { pendingDeepRoute.value = null },
+                                pendingQuickNote = pendingQuickNote.value,
+                                onConsumeQuickNote = { pendingQuickNote.value = false },
                             )
                         }
                     }
@@ -200,7 +212,14 @@ class MainActivity : AppCompatActivity() {
             }
             "open" -> {
                 val to = data.getQueryParameter("to") ?: "/"
+                val postId = if (to.startsWith("/post/")) {
+                    to.removePrefix("/post/").substringBefore("?").trim()
+                } else {
+                    ""
+                }
+                pendingQuickNote.value = to.contains("quick=1")
                 pendingDeepRoute.value = when {
+                    postId.isNotEmpty() -> AppRoute.PostDetail(postId, listOf(postId))
                     to.startsWith("/create") -> AppRoute.Composer()
                     to.startsWith("/calendar") -> AppRoute.Calendar
                     to.startsWith("/spaces") -> AppRoute.Spaces
@@ -217,12 +236,15 @@ private fun ArkiveMainApp(
     vm: ArkiveViewModel,
     pendingRoute: AppRoute?,
     onConsumePendingRoute: () -> Unit,
+    pendingQuickNote: Boolean,
+    onConsumeQuickNote: () -> Unit,
 ) {
     val c = LocalArkiveColors.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var stack by remember { mutableStateOf<List<AppRoute>>(listOf(AppRoute.Home)) }
     val currentRoute = stack.lastOrNull() ?: AppRoute.Home
+    var showQuickNoteDialog by remember { mutableStateOf(false) }
 
     fun navigate(route: AppRoute, clearStack: Boolean = false) {
         stack = if (clearStack) listOf(route) else stack + route
@@ -236,6 +258,13 @@ private fun ArkiveMainApp(
         if (pendingRoute != null) {
             navigate(pendingRoute, clearStack = pendingRoute is AppRoute.Home)
             onConsumePendingRoute()
+        }
+    }
+
+    LaunchedEffect(pendingQuickNote) {
+        if (pendingQuickNote) {
+            showQuickNoteDialog = true
+            onConsumeQuickNote()
         }
     }
 
@@ -568,8 +597,82 @@ private fun ArkiveMainApp(
                 onKeepPost = { vm.keepVanishPost(it) },
                 onDismissAll = { vm.dismissVanishPrompts() },
             )
+
+            if (showQuickNoteDialog) {
+                QuickNoteModal(
+                    onDismiss = { showQuickNoteDialog = false },
+                    onSave = { noteText, done -> vm.saveQuickThought(noteText, done) },
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun QuickNoteModal(
+    onDismiss: () -> Unit,
+    onSave: (String, (Boolean) -> Unit) -> Unit,
+) {
+    val c = LocalArkiveColors.current
+    var text by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = c.bgElevated,
+        title = {
+            Text(
+                "Quick note",
+                color = c.text,
+                fontFamily = FontFamily.Serif,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("Write a quick thought...", fontSize = 14.sp) },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+            )
+        },
+        confirmButton = {
+            Button(
+                enabled = !saving && text.isNotBlank(),
+                onClick = {
+                    saving = true
+                    onSave(text) { ok ->
+                        saving = false
+                        if (ok) onDismiss()
+                    }
+                },
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = c.accent,
+                    contentColor = c.accentContrast,
+                ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Text(if (saving) "Saving..." else "Save", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) {
+                Text("Cancel", color = c.textMuted, fontSize = 13.sp)
+            }
+        },
+    )
 }
 
 @Composable

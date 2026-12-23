@@ -330,6 +330,8 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
                     cur.momentum,
                     cur.posts.firstOrNull(),
                     cur.biometricEnabled,
+                    allPosts = cur.posts,
+                    onThisDay = cur.onThisDay,
                 )
             }
         }
@@ -368,6 +370,20 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
                     feedLoading = false,
                     feedRefreshing = false,
                 )
+            }
+            if (!isFiltering) {
+                val snap = _state.value
+                snap.profile?.let { prof ->
+                    ArkiveWidgetHelper.syncFromState(
+                        getApplication(),
+                        prof,
+                        snap.momentum,
+                        snap.posts.firstOrNull(),
+                        snap.biometricEnabled,
+                        allPosts = snap.posts,
+                        onThisDay = snap.onThisDay,
+                    )
+                }
             }
         } catch (e: Exception) {
             _state.update { it.copy(feedLoading = false, feedRefreshing = false, feedError = e.message ?: "Unable to load entries") }
@@ -695,9 +711,18 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
                 val prefObj = api.json.parseToJsonElement(api.json.encodeToString(nextPrefs)).jsonObject
                 val res = api.updateProfile(preferencesJson = prefObj)
                 res.profile?.let { prof ->
-                    ReminderScheduler.sync(getApplication(), prof.preferences.reminder, _state.value.momentum?.postedToday == true)
+                    val snap = _state.value
+                    ReminderScheduler.sync(getApplication(), prof.preferences.reminder, snap.momentum?.postedToday == true)
                     _state.update { it.copy(profile = prof) }
-                    ArkiveWidgetHelper.syncFromState(getApplication(), prof, _state.value.momentum, _state.value.posts.firstOrNull(), _state.value.biometricEnabled)
+                    ArkiveWidgetHelper.syncFromState(
+                        getApplication(),
+                        prof,
+                        snap.momentum,
+                        snap.posts.firstOrNull(),
+                        snap.biometricEnabled,
+                        allPosts = snap.posts,
+                        onThisDay = snap.onThisDay,
+                    )
                 }
             } catch (e: Exception) {
                 showToast(e.message ?: "Failed to save preferences.", true)
@@ -745,7 +770,15 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(biometricEnabled = enabled) }
         val cur = _state.value
         cur.profile?.let { prof ->
-            ArkiveWidgetHelper.syncFromState(getApplication(), prof, cur.momentum, cur.posts.firstOrNull(), enabled)
+            ArkiveWidgetHelper.syncFromState(
+                getApplication(),
+                prof,
+                cur.momentum,
+                cur.posts.firstOrNull(),
+                enabled,
+                allPosts = cur.posts,
+                onThisDay = cur.onThisDay,
+            )
         }
     }
 
