@@ -34,7 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -315,7 +314,6 @@ fun HomeScreen(
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     state.momentum?.let { mom ->
-                                        val unlockedCnt = mom.achievements.count { it.unlocked }
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -349,22 +347,12 @@ fun HomeScreen(
                                                     }
                                                 }
                                             }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text(
-                                                    "${mom.currentStreak}d streak · ${mom.monthEntries} mo",
-                                                    color = c.textSecondary,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                )
-                                                if (mom.achievements.isNotEmpty()) {
-                                                    Text(
-                                                        "$unlockedCnt/${mom.achievements.size} badges",
-                                                        color = c.accent,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                "${mom.currentStreak}d streak · ${mom.monthEntries} mo",
+                                                color = c.textSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
                                         }
                                     }
 
@@ -610,7 +598,7 @@ fun HomeScreen(
 
     if (showStreakDialog && state.momentum != null) {
         val mom = state.momentum!!
-        val goal = mom.nextMilestone?.takeIf { it.metric == "longestStreak" }?.target?.coerceAtLeast(1) ?: 7
+        val goal = 7.coerceAtLeast(mom.currentStreak.coerceAtLeast(1))
         val targetFraction = (mom.currentStreak.toFloat() / goal.toFloat()).coerceIn(0f, 1f)
         val animatedSweep by animateFloatAsState(
             targetValue = targetFraction * 360f,
@@ -620,77 +608,47 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showStreakDialog = false },
             containerColor = c.bgSurface,
-            title = { Text("Streaks & Achievements", color = c.text, fontWeight = FontWeight.SemiBold) },
+            title = { Text("Writing Streak", color = c.text, fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-                            Canvas(modifier = Modifier.size(72.dp)) {
-                                drawArc(
-                                    color = c.border,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
-                                )
-                                drawArc(
-                                    color = c.accent,
-                                    startAngle = -90f,
-                                    sweepAngle = animatedSweep,
-                                    useCenter = false,
-                                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("${mom.currentStreak}d", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("streak", color = c.textMuted, fontSize = 10.sp)
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Best: ${mom.longestStreak}d · Total: ${mom.totalEntries}", color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                mom.nextMilestone?.let { "Next: ${it.title} (${it.progress}/${it.target})" }
-                                    ?: "All milestones unlocked",
-                                color = c.textSecondary,
-                                fontSize = 12.sp,
+                    Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                        Canvas(modifier = Modifier.size(72.dp)) {
+                            drawArc(
+                                color = c.border,
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                color = c.accent,
+                                startAngle = -90f,
+                                sweepAngle = animatedSweep,
+                                useCenter = false,
+                                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
                             )
                         }
-                    }
-
-                    mom.achievements.forEach { ach ->
-                        val frac = if (ach.target > 0) (ach.progress.toFloat() / ach.target.toFloat()).coerceIn(0f, 1f) else 0f
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (ach.unlocked) c.accentDim else c.bgElevated,
-                            border = BorderStroke(1.dp, if (ach.unlocked) c.accent else c.border),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                    Text(ach.title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        if (ach.unlocked) "Unlocked" else "${ach.progress}/${ach.target}",
-                                        color = if (ach.unlocked) c.accent else c.textMuted,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                Text(ach.description, color = c.textSecondary, fontSize = 11.5.sp)
-                                LinearProgressIndicator(
-                                    progress = { frac },
-                                    color = if (ach.unlocked) c.accent else c.textMuted,
-                                    trackColor = c.border,
-                                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
-                                )
-                            }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${mom.currentStreak}d", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("streak", color = c.textMuted, fontSize = 10.sp)
                         }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (mom.postedToday) "Entry logged today" else "Ready to write today",
+                            color = c.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            "Best: ${mom.longestStreak}d · Month: ${mom.monthEntries} · Total: ${mom.totalEntries}",
+                            color = c.textSecondary,
+                            fontSize = 12.5.sp,
+                        )
                     }
                 }
             },

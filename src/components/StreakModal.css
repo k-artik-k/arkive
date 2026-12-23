@@ -46,8 +46,8 @@
   padding: 16px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: linear-gradient(135deg, var(--accent-dim) 0%, var(--bg-elevated) 65%);
-  margin-bottom: 18px;
+  background: var(--bg-elevated);
+  margin-bottom: 4px;
   flex-wrap: wrap;
 }
 
@@ -181,21 +181,11 @@
 .achievement-card.unlocked {
   opacity: 1;
   border-color: var(--accent);
-  background: linear-gradient(145deg, var(--accent-dim) 0%, var(--bg-surface) 80%);
+  background: var(--bg-surface);
 }
 
 .achievement-card.newly-unlocked {
   animation: achievementCardReveal 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.achievement-card.newly-unlocked::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.16) 50%, transparent 80%);
-  transform: translateX(-110%);
-  animation: achievementSheen 1.1s cubic-bezier(0.22, 1, 0.36, 1) 140ms 1;
-  pointer-events: none;
 }
 
 .achievement-emblem {

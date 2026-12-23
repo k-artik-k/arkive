@@ -356,8 +356,8 @@ html[data-theme="warm-paper"] .space-page-search-error {
 .space-gallery-caption {
   position: absolute;
   inset: auto 0 0 0;
-  padding: 20px 10px 8px;
-  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.85));
+  padding: 10px 10px 8px;
+  background: rgba(14, 17, 19, 0.84);
   color: #f3f5f7;
   display: flex;
   justify-content: space-between;

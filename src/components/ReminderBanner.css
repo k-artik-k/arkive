@@ -3,8 +3,8 @@
   width: min(calc(100% - 32px), var(--page-shell-max));
   padding: 10px 16px;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--accent-ring);
-  background: linear-gradient(90deg, var(--accent-dim), var(--bg-surface));
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -171,7 +171,7 @@
   color: var(--text-muted);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0));
+  background: var(--bg-surface);
 }
 
 .read-post-locked svg {
