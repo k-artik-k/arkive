@@ -6,13 +6,20 @@ import './index.css';
 
 hydrateLastAppearance();
 
-if (
-  typeof window !== 'undefined' &&
-  'serviceWorker' in navigator &&
-  import.meta.env.PROD
-) {
+if (typeof window !== 'undefined') {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+        .catch(() => undefined);
+    }
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .catch(() => undefined);
+    }
   });
 }
 

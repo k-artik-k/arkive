@@ -252,13 +252,14 @@ describe('year ordering, future-date blocking, scheduled posts, and auth UX', ()
     expect(unlockedIds).not.toContain('streak_21');
   });
 
-  it('ships valid PWA manifest and API-excluding service worker', () => {
+  it('ships valid PWA manifest and cache-purging service worker', () => {
     const manifest = JSON.parse(fs.readFileSync('public/manifest.webmanifest', 'utf8'));
     const sw = fs.readFileSync('public/sw.js', 'utf8');
 
     expect(manifest.short_name).toBe('arKive');
     expect(manifest.display).toBe('standalone');
     expect(manifest.icons.some((ic) => ic.sizes === '512x512')).toBe(true);
-    expect(sw).toContain("url.pathname.startsWith('/api/')");
+    expect(sw).toContain('caches.delete');
+    expect(sw).toContain('unregister()');
   });
 });
