@@ -323,7 +323,7 @@ html[data-theme="warm-paper"] .space-page-search-error {
   content: '';
   flex: 1;
   height: 1px;
-  background: rgba(185, 77, 63, 0.45);
+  background: var(--accent-ring);
 }
 
 .space-gallery-grid {
@@ -412,5 +412,48 @@ html[data-theme="warm-paper"] .space-page-search-error {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.space-delete-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.space-delete-approval-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(195, 89, 73, 0.45);
+  background: rgba(195, 89, 73, 0.09);
+}
+
+.space-delete-approval-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.space-delete-approval-copy strong {
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.space-delete-approval-copy span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.space-delete-approval-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
 }

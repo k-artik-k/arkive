@@ -36,12 +36,17 @@ export default function Sidebar({
       ]);
       const visibleOwned = owned.filter((space) => space.show_in_menu);
       const visibleShared = shared.filter(
-        (space) => !space.hidden && (space.show_in_menu || space.unread_count > 0)
+        (space) => !space.hidden && (space.show_in_menu || space.unread_count > 0 || space.pending_delete_count > 0)
       );
       setOwnedSpaces(visibleOwned);
       setSharedSpaces(visibleShared);
       setPeople(peopleData);
-      const totalUnread = visibleShared.reduce((sum, space) => sum + Number(space.unread_count || 0), 0);
+      const totalUnread =
+        visibleShared.reduce(
+          (sum, space) => sum + Number(space.unread_count || 0) + Number(space.pending_delete_count || 0),
+          0
+        ) +
+        visibleOwned.reduce((sum, space) => sum + Number(space.pending_delete_count || 0), 0);
       window.dispatchEvent(new CustomEvent('arkive:unread-spaces', { detail: { totalUnread } }));
     } catch {
       // Non-fatal sidebar load error
@@ -109,27 +114,29 @@ export default function Sidebar({
 
   function renderSpaceItem(space, isShared = false) {
     const unreadCount = isShared ? Number(space.unread_count || 0) : 0;
+    const pendingDel = Number(space.pending_delete_count || 0);
+    const badgeCount = unreadCount + pendingDel;
     return (
       <button
         key={space.id}
-        className={`sidebar-item ${isActive(`/space/${space.id}`) ? 'active' : ''} ${unreadCount > 0 ? 'has-unread' : ''}`}
+        className={`sidebar-item ${isActive(`/space/${space.id}`) ? 'active' : ''} ${badgeCount > 0 ? 'has-unread' : ''}`}
         onClick={() => navigateTo(`/space/${space.id}`)}
         title={
           isShared
-            ? `${space.name}${unreadCount > 0 ? ` (${unreadCount} new)` : ''} (shared with you)`
-            : space.name
+            ? `${space.name}${unreadCount > 0 ? ` (${unreadCount} new)` : ''}${pendingDel > 0 ? ` (${pendingDel} delete request)` : ''} (shared with you)`
+            : `${space.name}${pendingDel > 0 ? ` (${pendingDel} delete request)` : ''}`
         }
       >
         <span className="sidebar-item-icon">
           <SpaceIcon icon={space.icon} size={15} />
-          {unreadCount > 0 && <span className="sidebar-item-unread-dot" aria-hidden="true" />}
+          {badgeCount > 0 && <span className="sidebar-item-unread-dot" aria-hidden="true" />}
         </span>
         <span className="sidebar-item-content">
           <span className="sidebar-item-label-group">
             <span className="sidebar-item-label">{space.name}</span>
-            {unreadCount > 0 && (
-              <span className="sidebar-item-unread-count" aria-label={`${unreadCount} unread`}>
-                ({unreadCount})
+            {badgeCount > 0 && (
+              <span className="sidebar-item-unread-count" aria-label={`${badgeCount} pending updates`}>
+                ({badgeCount})
               </span>
             )}
           </span>

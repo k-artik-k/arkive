@@ -10,7 +10,7 @@ import { SealedIcon, SpaceIcon } from './MetaGlyphs';
 import { stripHTML } from '../utils/sanitize';
 import { formatDate, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
 import { duplicatePostWithTags } from '../utils/postActions';
-import { notifyError } from '../utils/toast';
+import { notifyError, notifyToast } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
 import { formatVanishBadge } from '../utils/vanishHelpers';
 import './PostCard.css';
@@ -25,6 +25,7 @@ export default function PostCard({
   selected = false,
   onToggleSelect,
   showAuthor = false,
+  canEdit: canEditProp = false,
 }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -33,6 +34,9 @@ export default function PostCard({
   const [showDelete, setShowDelete] = useState(false);
   const [showOrganizer, setShowOrganizer] = useState(false);
   const canManage = user?.id === currentPost.user_id;
+
+  const canEdit = Boolean(canManage || canEditProp || currentPost.can_edit);
+  const canDelete = Boolean(canManage || canEdit);
 
   useEffect(() => {
     setCurrentPost(post);
@@ -50,8 +54,14 @@ export default function PostCard({
 
   async function handleDelete() {
     try {
-      await apiDeletePost(currentPost.id);
+      const res = await apiDeletePost(currentPost.id);
       setShowDelete(false);
+      if (res?.pending_approval) {
+        notifyToast('Delete request sent. Other members must accept before deletion.', 'info');
+        window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+        onUpdated?.({ ...currentPost, delete_request: res.delete_request || null }, currentTags);
+        return;
+      }
       onDeleted?.(currentPost.id);
     } catch (err) {
       setShowDelete(false);
@@ -178,6 +188,8 @@ export default function PostCard({
               postId={currentPost.id}
               shareUrl={getPostShareUrl(currentPost)}
               canManage={canManage}
+              canEdit={canEdit}
+              canDelete={canDelete}
               isDraft={currentPost.is_draft}
               isPinned={currentPost.is_pinned}
               onEdit={() => navigate(`/post/${currentPost.id}?edit=1`)}
@@ -234,7 +246,9 @@ export default function PostCard({
           )}
           <span className="post-card-meta">
             {readTimeLabel ? `${readTimeLabel} · ` : ''}
-            {dateLabel ? `${dateLabel} · ${getRelativeTime(currentPost.created_at)}` : getRelativeTime(currentPost.created_at)}
+            {dateLabel
+              ? `${dateLabel} · ${getRelativeTime(currentPost.published_at || currentPost.created_at)}`
+              : getRelativeTime(currentPost.published_at || currentPost.created_at)}
           </span>
         </div>
       </div>

@@ -99,6 +99,7 @@ export const REACTION_OPTIONS = [
   { key: 'insight', label: 'Insightful' },
   { key: 'bookmark', label: 'Save' },
   { key: 'star', label: 'Notable' },
+  { key: 'dislike', label: 'Dislike' },
 ];
 
 export function getMoodOption(value) {
@@ -140,10 +141,25 @@ export function applyPreferencesToDocument(rawPrefs) {
   root.style.setProperty('--accent-dim', tokens.accentDim);
   root.style.setProperty('--accent-ring', tokens.accentRing);
   root.style.setProperty('--accent-contrast', tokens.accentContrast);
+  try {
+    localStorage.setItem('arkive_last_appearance', JSON.stringify({ theme: prefs.theme, accentColor: prefs.accentColor }));
+  } catch {
+    // ignore storage quota errors
+  }
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) {
     const activeTheme = THEME_OPTIONS.find((t) => t.id === prefs.theme);
     themeMeta.setAttribute('content', activeTheme?.swatches?.[0] || '#0e1113');
+  }
+}
+
+export function hydrateLastAppearance() {
+  if (typeof document === 'undefined') return;
+  try {
+    const raw = localStorage.getItem('arkive_last_appearance');
+    if (raw) applyPreferencesToDocument(JSON.parse(raw));
+  } catch {
+    // ignore corrupt cached appearance
   }
 }
 

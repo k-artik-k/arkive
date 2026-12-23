@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { apiBlockUser } from '../api';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import { SpaceIcon } from '../components/MetaGlyphs';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchOwnedSpacePerson } from '../utils/peopleDirectory';
+import { invalidateFeedCache } from '../utils/scrollAndCache';
+import { notifyError, notifyToast } from '../utils/toast';
 import './PersonProfile.css';
 
 export default function PersonProfile() {
@@ -16,6 +20,8 @@ export default function PersonProfile() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showAvatarPreview, setShowAvatarPreview] = useState(false);
+  const [confirmBlock, setConfirmBlock] = useState(false);
+  const [blocking, setBlocking] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,13 +118,23 @@ export default function PersonProfile() {
             {!hasDistinctDisplayName && (
               <p className="person-profile-username">{person.username}</p>
             )}
-            <button
-              type="button"
-              className="btn btn-ghost person-profile-view-btn"
-              onClick={() => setShowAvatarPreview(true)}
-            >
-              View picture
-            </button>
+            <div className="person-profile-btn-row">
+              <button
+                type="button"
+                className="btn btn-ghost person-profile-view-btn"
+                onClick={() => setShowAvatarPreview(true)}
+              >
+                View picture
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline person-profile-block-btn"
+                onClick={() => setConfirmBlock(true)}
+                disabled={blocking}
+              >
+                Block user
+              </button>
+            </div>
           </div>
         </div>
 
@@ -153,6 +169,30 @@ export default function PersonProfile() {
           title={person.displayName || person.username}
           subtitle={hasDistinctDisplayName ? `@${person.username}` : person.username}
           onClose={() => setShowAvatarPreview(false)}
+        />
+      )}
+      {confirmBlock && (
+        <ConfirmDialog
+          title={`Block @${person.username}?`}
+          message={`Blocking @${person.username} removes them from all your shared spaces, removes you from theirs, and blocks shared interactions.`}
+          confirmText={blocking ? 'Blocking...' : 'Block user'}
+          danger
+          onConfirm={async () => {
+            setBlocking(true);
+            try {
+              await apiBlockUser(person.username);
+              invalidateFeedCache();
+              window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+              notifyToast(`Blocked @${person.username}.`, 'info');
+              navigate('/settings/people');
+            } catch (err) {
+              setConfirmBlock(false);
+              notifyError(err);
+            } finally {
+              setBlocking(false);
+            }
+          }}
+          onCancel={() => !blocking && setConfirmBlock(false)}
         />
       )}
     </div>

@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { handle } from 'hono/cloudflare-pages';
 import {
   ALLOWED_MEDIA_TYPES,
+  PUBLISHED_AT_SQL,
   VALID_MOODS,
+  computeAchievements,
   computeCalendarStats,
   extractOwnedMediaKeys,
   normalizeMimeType,
@@ -408,6 +410,7 @@ function formatSpace(row) {
     share_link: row.share_link,
     created_at: row.created_at,
     unread_count: Number(row.unread_count || 0),
+    pending_delete_count: Number(row.pending_delete_count || 0),
     my_role: row.my_role || 'owner',
     hidden: Boolean(row.hidden),
     muted: Boolean(row.muted),
@@ -497,7 +500,7 @@ async function executePostSearch(
       streamWhere += ' AND is_pinned = 0';
     }
 
-    const sql = `SELECT * FROM posts WHERE ${streamWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+    const sql = `SELECT * FROM posts WHERE ${streamWhere} ORDER BY ${PUBLISHED_AT_SQL} DESC LIMIT ? OFFSET ?`;
     const { results } = await db
       .prepare(sql)
       .bind(...streamParams, pageSize + 1, page * pageSize)
@@ -508,7 +511,7 @@ async function executePostSearch(
     let pinnedRows = [];
     if (includePinnedSeparate && page === 0) {
       const pinnedRes = await db
-        .prepare(`SELECT * FROM posts WHERE ${filteredWhere} AND is_pinned = 1 ORDER BY created_at DESC`)
+        .prepare(`SELECT * FROM posts WHERE ${filteredWhere} AND is_pinned = 1 ORDER BY ${PUBLISHED_AT_SQL} DESC`)
         .bind(...filteredParams)
         .all();
       pinnedRows = pinnedRes.results || [];
@@ -522,7 +525,7 @@ async function executePostSearch(
     };
   }
 
-  // Regex AST evaluation path: stream candidate rows ordered by created_at DESC
+  // Regex AST evaluation path: stream candidate rows ordered by published timestamp DESC
   const BATCH_SIZE = 200;
   const MAX_SCAN_ROWS = 2000;
   const neededForPage = (page + 1) * pageSize + 1;
@@ -531,7 +534,7 @@ async function executePostSearch(
 
   while (offset < MAX_SCAN_ROWS) {
     const { results } = await db
-      .prepare(`SELECT * FROM posts WHERE ${baseWhere} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+      .prepare(`SELECT * FROM posts WHERE ${baseWhere} ORDER BY ${PUBLISHED_AT_SQL} DESC LIMIT ? OFFSET ?`)
       .bind(...baseParams, BATCH_SIZE, offset)
       .all();
     const batch = results || [];
@@ -566,7 +569,9 @@ async function enrichPosts(db, rawPosts) {
   if (!rawPosts || rawPosts.length === 0) return [];
 
   const spaceIds = [...new Set(rawPosts.map((p) => p.space_id).filter(Boolean))];
-  const authorIds = [...new Set(rawPosts.map((p) => p.user_id).filter(Boolean))];
+  const authorIds = [
+    ...new Set(rawPosts.flatMap((p) => [p.user_id, p.last_edited_by]).filter(Boolean)),
+  ];
   const postIds = rawPosts.map((p) => p.id);
 
   const spaceMap = new Map();
@@ -632,9 +637,37 @@ async function getMyUsername(db, userId) {
   return row?.username || null;
 }
 
+async function getBlockedUserIdsSet(db, userId) {
+  const set = new Set();
+  if (!userId) return set;
+  const { results } = await db
+    .prepare('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?')
+    .bind(userId, userId)
+    .all();
+  for (const r of results || []) {
+    if (r.blocker_id && r.blocker_id !== userId) set.add(r.blocker_id);
+    if (r.blocked_id && r.blocked_id !== userId) set.add(r.blocked_id);
+  }
+  return set;
+}
+
+async function isUserBlockedBetween(db, userA, userB) {
+  if (!userA || !userB || userA === userB) return false;
+  const row = await db
+    .prepare(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1'
+    )
+    .bind(userA, userB, userB, userA)
+    .first();
+  return Boolean(row);
+}
+
 async function getSpaceAccess(db, space, userId) {
   if (!space) return { allowed: false, isOwner: false, role: null };
   if (space.user_id === userId) return { allowed: true, isOwner: true, role: 'owner' };
+  if (await isUserBlockedBetween(db, space.user_id, userId)) {
+    return { allowed: false, isOwner: false, role: null };
+  }
   const username = await getMyUsername(db, userId);
   if (!username) return { allowed: false, isOwner: false, role: null };
   const membership = await db
@@ -652,6 +685,182 @@ async function getSpaceAccess(db, space, userId) {
 async function canAccessSpace(db, space, userId) {
   const access = await getSpaceAccess(db, space, userId);
   return access.allowed;
+}
+
+async function getPostCollaboratorFlags(db, post, space, userId, now = nowIso()) {
+  const isAuthor = post.user_id === userId;
+  const isTimeLocked = Boolean(post.unlock_at && post.unlock_at > now);
+  const access = space
+    ? await getSpaceAccess(db, space, userId)
+    : { allowed: false, isOwner: false, role: null };
+
+  let hasEditGrant = false;
+  if (!isAuthor && post.space_id && access.allowed) {
+    const grant = await db
+      .prepare('SELECT 1 FROM post_editors WHERE post_id = ? AND user_id = ? LIMIT 1')
+      .bind(post.id, userId)
+      .first();
+    hasEditGrant = Boolean(grant);
+  }
+
+  let blockedWithAuthor = false;
+  if (!isAuthor && post.user_id) {
+    blockedWithAuthor = await isUserBlockedBetween(db, post.user_id, userId);
+  }
+
+  const isPublishedShared = Boolean(
+    post.space_id &&
+      !post.deleted_at &&
+      !post.is_draft &&
+      (!post.scheduled_at || post.scheduled_at <= now) &&
+      access.allowed &&
+      !blockedWithAuthor
+  );
+
+  const canEdit = Boolean(
+    !post.deleted_at &&
+      (isAuthor ||
+        (isPublishedShared &&
+          !isTimeLocked &&
+          !post.passphrase_hash &&
+          (access.isOwner || access.role === 'contributor' || hasEditGrant)))
+  );
+
+  const canManageEditors = Boolean(post.space_id && !post.deleted_at && !post.is_draft && (isAuthor || access.isOwner));
+
+  return {
+    isAuthor,
+    isOwner: access.isOwner,
+    role: access.role,
+    allowed: isAuthor || isPublishedShared,
+    hasEditGrant,
+    canEdit,
+    canManageEditors,
+  };
+}
+
+async function getSharedPostDeleteApprovers(db, post, space) {
+  if (!post?.space_id || !space) return [];
+  const candidateIds = new Set();
+  if (space.user_id) candidateIds.add(space.user_id);
+  if (post.user_id) candidateIds.add(post.user_id);
+
+  const [{ results: memberProfiles }, { results: editorRows }] = await Promise.all([
+    db
+      .prepare(
+        `SELECT p.id, p.username, p.display_name, p.avatar_url
+         FROM space_members sm
+         JOIN profiles p ON LOWER(p.username) = LOWER(sm.member_username)
+         WHERE sm.space_id = ?`
+      )
+      .bind(space.id)
+      .all(),
+    db
+      .prepare(
+        `SELECT p.id, p.username, p.display_name, p.avatar_url
+         FROM post_editors pe
+         JOIN profiles p ON p.id = pe.user_id
+         WHERE pe.post_id = ?`
+      )
+      .bind(post.id)
+      .all(),
+  ]);
+
+  const ownerBlocks = await getBlockedUserIdsSet(db, space.user_id);
+  const authorBlocks = post.user_id && post.user_id !== space.user_id ? await getBlockedUserIdsSet(db, post.user_id) : new Set();
+
+  for (const row of [...(memberProfiles || []), ...(editorRows || [])]) {
+    if (!row?.id) continue;
+    if (ownerBlocks.has(row.id) || authorBlocks.has(row.id)) continue;
+    candidateIds.add(row.id);
+  }
+
+  const ids = [...candidateIds];
+  if (ids.length === 0) return [];
+  const ph = ids.map(() => '?').join(',');
+  const { results: profileRows } = await db
+    .prepare(`SELECT id, username, display_name, avatar_url FROM profiles WHERE id IN (${ph}) ORDER BY username ASC`)
+    .bind(...ids)
+    .all();
+
+  return (profileRows || []).map((p) => ({
+    id: p.id,
+    username: p.username,
+    display_name: p.display_name || p.username,
+    avatar_url: p.avatar_url || null,
+  }));
+}
+
+async function formatDeleteRequest(db, reqRow, approvers, viewerId) {
+  if (!reqRow) return null;
+  const approverIds = new Set(approvers.map((a) => a.id));
+  const { results: voteRows } = await db
+    .prepare('SELECT user_id, decision, created_at FROM post_delete_votes WHERE request_id = ? ORDER BY created_at ASC')
+    .bind(reqRow.id)
+    .all();
+
+  const voteMap = new Map();
+  for (const v of voteRows || []) {
+    if (approverIds.has(v.user_id)) {
+      voteMap.set(v.user_id, v.decision);
+    }
+  }
+  if (approverIds.has(reqRow.requested_by) && !voteMap.has(reqRow.requested_by)) {
+    voteMap.set(reqRow.requested_by, 'approve');
+  }
+
+  const requester = approvers.find((a) => a.id === reqRow.requested_by) || null;
+  const approvedUsers = approvers.filter((a) => voteMap.get(a.id) === 'approve');
+  const pendingUsers = approvers.filter((a) => voteMap.get(a.id) !== 'approve');
+  const myVote = voteMap.get(viewerId) || null;
+
+  return {
+    id: reqRow.id,
+    post_id: reqRow.post_id,
+    space_id: reqRow.space_id,
+    requested_by: reqRow.requested_by,
+    requester,
+    status: reqRow.status,
+    created_at: reqRow.created_at,
+    resolved_at: reqRow.resolved_at || null,
+    required_count: approvers.length,
+    approved_count: approvedUsers.length,
+    approved_users: approvedUsers,
+    pending_users: pendingUsers,
+    my_vote: myVote,
+    can_vote: reqRow.status === 'pending' && approverIds.has(viewerId),
+    can_cancel: reqRow.status === 'pending' && reqRow.requested_by === viewerId,
+  };
+}
+
+async function getActiveDeleteRequestForPost(db, post, space, viewerId) {
+  if (!post?.id || !space?.id) return null;
+  const reqRow = await db
+    .prepare("SELECT * FROM post_delete_requests WHERE post_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1")
+    .bind(post.id)
+    .first();
+  if (!reqRow) return null;
+  const approvers = await getSharedPostDeleteApprovers(db, post, space);
+  return formatDeleteRequest(db, reqRow, approvers, viewerId);
+}
+
+const CANONICAL_REACTION_MAP = {
+  '\u2764\uFE0F': 'heart',
+  '\u2764': 'heart',
+  '\uD83D\uDC4F': 'clap',
+  '\uD83D\uDE0A': 'smile',
+  '\uD83D\uDCA1': 'insight',
+  '\uD83D\uDD16': 'bookmark',
+  '\uD83C\uDF1F': 'star',
+  spark: 'star',
+  leaf: 'smile',
+  light: 'insight',
+};
+
+function canonicalizeReactionKey(raw) {
+  const cleaned = typeof raw === 'string' ? raw.trim() : '';
+  if (!cleaned) return '';
+  return CANONICAL_REACTION_MAP[cleaned] || cleaned.toLowerCase();
 }
 
 async function logActivity(db, userId, action, detail = '') {
@@ -1905,7 +2114,7 @@ app.get('/profile/momentum', requireAuth, async (c) => {
 
   const { results } = await db
     .prepare(
-      `SELECT COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) AS entry_date, COUNT(*) AS cnt
+      `SELECT COALESCE(NULLIF(date_tag, ''), substr(${PUBLISHED_AT_SQL}, 1, 10)) AS entry_date, COUNT(*) AS cnt
        FROM posts
        WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0
          AND (scheduled_at IS NULL OR scheduled_at <= ?)
@@ -1959,6 +2168,13 @@ app.get('/profile/momentum', requireAuth, async (c) => {
     date,
     count: countsMap.get(date) || 0,
   }));
+  const weekEntries = last7.reduce((sum, d) => sum + (Number(d.count) || 0), 0);
+  const achievements = computeAchievements({
+    totalEntries,
+    longestStreak,
+    currentStreak,
+  });
+  const nextMilestone = achievements.find((a) => !a.unlocked) || null;
 
   return c.json({
     today,
@@ -1967,7 +2183,11 @@ app.get('/profile/momentum', requireAuth, async (c) => {
     currentStreak,
     longestStreak,
     monthEntries,
+    weekEntries,
     totalEntries,
+    activeDaysTotal: countsMap.size,
+    achievements,
+    nextMilestone,
     last7,
   });
 });
@@ -1984,7 +2204,8 @@ app.get('/activity', requireAuth, async (c) => {
 
 // ── Posts Routes ──
 
-async function getSpaceSummaryForReactionsComments(db, post, userId) {
+async function getSpaceSummaryForReactionsComments(db, post, userId, blockedSet = null) {
+  const blocked = blockedSet || (await getBlockedUserIdsSet(db, userId));
   const [{ results: reactionRows }, { results: commentRows }] = await Promise.all([
     db
       .prepare('SELECT user_id, emoji FROM post_reactions WHERE post_id = ? ORDER BY created_at ASC')
@@ -2004,28 +2225,36 @@ async function getSpaceSummaryForReactionsComments(db, post, userId) {
   ]);
 
   const grouped = new Map();
+  const seenUserReaction = new Set();
   for (const r of reactionRows || []) {
-    if (!grouped.has(r.emoji)) {
-      grouped.set(r.emoji, { emoji: r.emoji, count: 0, mine: false });
+    if (blocked.has(r.user_id)) continue;
+    if (seenUserReaction.has(r.user_id)) continue;
+    seenUserReaction.add(r.user_id);
+    const key = canonicalizeReactionKey(r.emoji);
+    if (!key) continue;
+    if (!grouped.has(key)) {
+      grouped.set(key, { emoji: key, count: 0, mine: false });
     }
-    const entry = grouped.get(r.emoji);
+    const entry = grouped.get(key);
     entry.count += 1;
     if (r.user_id === userId) entry.mine = true;
   }
 
-  const comments = (commentRows || []).map((c) => ({
-    id: c.id,
-    post_id: c.post_id,
-    user_id: c.user_id,
-    body: c.body,
-    created_at: c.created_at,
-    author: {
-      id: c.user_id,
-      username: c.username || 'user',
-      display_name: c.display_name || c.username || 'User',
-      avatar_url: c.avatar_url || null,
-    },
-  }));
+  const comments = (commentRows || [])
+    .filter((c) => !blocked.has(c.user_id))
+    .map((c) => ({
+      id: c.id,
+      post_id: c.post_id,
+      user_id: c.user_id,
+      body: c.body,
+      created_at: c.created_at,
+      author: {
+        id: c.user_id,
+        username: c.username || 'user',
+        display_name: c.display_name || c.username || 'User',
+        avatar_url: c.avatar_url || null,
+      },
+    }));
 
   return {
     reactions: [...grouped.values()],
@@ -2133,7 +2362,7 @@ app.get('/posts/ids', requireAuth, async (c) => {
   const userId = c.get('userId');
   const now = nowIso();
   const { results } = await c.env.DB.prepare(
-    'SELECT id FROM posts WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?) ORDER BY created_at DESC'
+    `SELECT id FROM posts WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?) ORDER BY ${PUBLISHED_AT_SQL} DESC`
   )
     .bind(userId, now)
     .all();
@@ -2155,9 +2384,9 @@ app.get('/posts/on-this-day', requireAuth, async (c) => {
       `SELECT * FROM posts
        WHERE user_id = ? AND deleted_at IS NULL AND is_draft = 0
          AND (scheduled_at IS NULL OR scheduled_at <= ?)
-         AND substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 6, 5) = ?
-         AND substr(COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)), 1, 4) < ?
-       ORDER BY COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10)) DESC
+         AND substr(COALESCE(NULLIF(date_tag, ''), substr(${PUBLISHED_AT_SQL}, 1, 10)), 6, 5) = ?
+         AND substr(COALESCE(NULLIF(date_tag, ''), substr(${PUBLISHED_AT_SQL}, 1, 10)), 1, 4) < ?
+       ORDER BY COALESCE(NULLIF(date_tag, ''), substr(${PUBLISHED_AT_SQL}, 1, 10)) DESC
        LIMIT 10`
     )
     .bind(userId, now, monthDay, currentYear)
@@ -2173,13 +2402,13 @@ app.get('/posts/link-candidates', requireAuth, async (c) => {
   const db = c.env.DB;
 
   let sql =
-    'SELECT id, title, date_tag, created_at, space_id FROM posts WHERE user_id = ? AND deleted_at IS NULL';
+    `SELECT id, title, date_tag, ${PUBLISHED_AT_SQL} AS created_at, space_id FROM posts WHERE user_id = ? AND deleted_at IS NULL`;
   const params = [userId];
   if (q) {
     sql += ' AND instr(LOWER(title), LOWER(?)) > 0';
     params.push(q);
   }
-  sql += ' ORDER BY created_at DESC LIMIT 15';
+  sql += ` ORDER BY ${PUBLISHED_AT_SQL} DESC LIMIT 15`;
 
   const { results } = await db.prepare(sql).bind(...params).all();
   return c.json({ posts: results || [] });
@@ -2247,7 +2476,7 @@ app.post('/posts/bulk', requireAuth, async (c) => {
     const chunk = postIds.slice(i, i + 50);
     const ph = chunk.map(() => '?').join(',');
     const { results } = await db
-      .prepare(`SELECT id, body FROM posts WHERE user_id = ? AND id IN (${ph})`)
+      .prepare(`SELECT id, user_id, body, space_id, is_draft, deleted_at FROM posts WHERE user_id = ? AND id IN (${ph})`)
       .bind(userId, ...chunk)
       .all();
     ownedRows.push(...(results || []));
@@ -2284,17 +2513,50 @@ app.post('/posts/bulk', requireAuth, async (c) => {
 
   const now = nowIso();
   const stmts = [];
-  for (const id of ownedIds) {
+  const deletedPostRows = [];
+  let pendingApprovalCount = 0;
+
+  for (const row of ownedRows) {
+    const id = row.id;
     if (action === 'pin') {
       stmts.push(db.prepare('UPDATE posts SET is_pinned = 1, updated_at = ? WHERE id = ? AND user_id = ?').bind(now, id, userId));
     } else if (action === 'unpin') {
       stmts.push(db.prepare('UPDATE posts SET is_pinned = 0, updated_at = ? WHERE id = ? AND user_id = ?').bind(now, id, userId));
-    } else if (action === 'trash') {
-      stmts.push(db.prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND user_id = ?').bind(now, id, userId));
+    } else if (action === 'trash' || action === 'delete') {
+      if (!row.deleted_at && !row.is_draft && row.space_id) {
+        const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(row.space_id).first();
+        const approvers = await getSharedPostDeleteApprovers(db, row, space);
+        const others = approvers.filter((a) => a.id !== userId);
+        if (others.length > 0) {
+          const existingReq = await db
+            .prepare("SELECT id FROM post_delete_requests WHERE post_id = ? AND status = 'pending' LIMIT 1")
+            .bind(id)
+            .first();
+          if (!existingReq) {
+            const reqId = crypto.randomUUID();
+            stmts.push(
+              db
+                .prepare(
+                  'INSERT INTO post_delete_requests (id, post_id, space_id, requested_by, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+                )
+                .bind(reqId, id, row.space_id, userId, 'pending', now),
+              db
+                .prepare('INSERT OR REPLACE INTO post_delete_votes (request_id, user_id, decision, created_at) VALUES (?, ?, ?, ?)')
+                .bind(reqId, userId, 'approve', now)
+            );
+          }
+          pendingApprovalCount += 1;
+          continue;
+        }
+      }
+      if (action === 'trash') {
+        stmts.push(db.prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND user_id = ?').bind(now, id, userId));
+      } else {
+        stmts.push(db.prepare('DELETE FROM posts WHERE id = ? AND user_id = ?').bind(id, userId));
+        deletedPostRows.push(row);
+      }
     } else if (action === 'restore') {
       stmts.push(db.prepare('UPDATE posts SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ?').bind(now, id, userId));
-    } else if (action === 'delete') {
-      stmts.push(db.prepare('DELETE FROM posts WHERE id = ? AND user_id = ?').bind(id, userId));
     } else if (action === 'move_space') {
       stmts.push(db.prepare('UPDATE posts SET space_id = ?, updated_at = ? WHERE id = ? AND user_id = ?').bind(targetSpaceId, now, id, userId));
     } else if (action === 'add_tag') {
@@ -2308,9 +2570,9 @@ app.post('/posts/bulk', requireAuth, async (c) => {
     await db.batch(stmts.slice(i, i + 50));
   }
 
-  if (action === 'delete') {
+  if (deletedPostRows.length > 0) {
     const keysToCheck = new Set();
-    for (const row of ownedRows) {
+    for (const row of deletedPostRows) {
       for (const k of extractOwnedMediaKeys(row.body, userId)) {
         keysToCheck.add(k);
       }
@@ -2320,16 +2582,16 @@ app.post('/posts/bulk', requireAuth, async (c) => {
     }
   }
 
-  return c.json({ ok: true, count: ownedIds.length });
+  return c.json({ ok: true, count: ownedIds.length, pending_approval_count: pendingApprovalCount });
 });
 
 async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, includeAll, viewerId }) {
   const effectiveExpr = includeAll
-    ? "COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))"
+    ? `COALESCE(NULLIF(date_tag, ''), substr(${PUBLISHED_AT_SQL}, 1, 10))`
     : 'date_tag';
   const now = nowIso();
 
-  const sql = `SELECT id, user_id, title, subtitle, body, passphrase_hash, space_id, date_tag, created_at, mood, unlock_at,
+  const sql = `SELECT id, user_id, title, subtitle, body, passphrase_hash, space_id, date_tag, ${PUBLISHED_AT_SQL} AS created_at, mood, unlock_at,
                       ${effectiveExpr} AS effective_date
                FROM posts
                WHERE ${scopeWhere}
@@ -2339,7 +2601,7 @@ async function buildCalendarPayload(db, { scopeWhere, scopeParams, year, include
                  AND ${effectiveExpr} IS NOT NULL
                  AND ${effectiveExpr} >= ?
                  AND ${effectiveExpr} <= ?
-               ORDER BY effective_date ASC, created_at ASC`;
+               ORDER BY effective_date ASC, ${PUBLISHED_AT_SQL} ASC`;
   const params = [...scopeParams, now, `${year}-01-01`, `${year}-12-31`];
 
   const [{ results: yearRows }, { results: allYearMeta }] = await Promise.all([
@@ -2440,31 +2702,25 @@ app.get('/posts/:id', requireAuth, async (c) => {
   }
 
   const now = nowIso();
-  let spaceRole = null;
-  if (post.user_id !== userId) {
-    if (!post.space_id || post.is_draft || (post.scheduled_at && post.scheduled_at > now)) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-    const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
-    const access = await getSpaceAccess(db, space, userId);
-    if (!access.allowed) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-    spaceRole = access.role;
-  } else if (post.space_id) {
-    const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
-    const access = await getSpaceAccess(db, space, userId);
-    spaceRole = access.role || 'owner';
+  const space = post.space_id
+    ? await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first()
+    : null;
+  const collab = await getPostCollaboratorFlags(db, post, space, userId, now);
+
+  if (!collab.allowed) {
+    return c.json({ error: 'Post not found' }, 404);
   }
+  const spaceRole = collab.role;
 
   const [enriched] = await enrichPosts(db, [post]);
+  const blockedSet = await getBlockedUserIdsSet(db, userId);
 
   let backlinks = [];
   if (!enriched.is_time_locked) {
     const urlMarker = `/post/${postId}`;
     const wikiMarker = post.title ? `[[${post.title}]]` : '';
     let blSql =
-      `SELECT id, title, date_tag, created_at, space_id
+      `SELECT id, user_id, title, date_tag, ${PUBLISHED_AT_SQL} AS created_at, space_id
        FROM posts
        WHERE id != ? AND deleted_at IS NULL AND passphrase_hash IS NULL
          AND is_draft = 0
@@ -2489,15 +2745,35 @@ app.get('/posts/:id', requireAuth, async (c) => {
       blSql += ' AND instr(body, ?) > 0';
       blParams.push(urlMarker);
     }
-    blSql += ' ORDER BY created_at DESC LIMIT 20';
+    blSql += ` ORDER BY ${PUBLISHED_AT_SQL} DESC LIMIT 20`;
 
     const { results: blRows } = await db.prepare(blSql).bind(...blParams).all();
-    backlinks = blRows || [];
+    backlinks = (blRows || []).filter((r) => !blockedSet.has(r.user_id));
   }
 
   const interaction = post.space_id
-    ? await getSpaceSummaryForReactionsComments(db, post, userId)
+    ? await getSpaceSummaryForReactionsComments(db, post, userId, blockedSet)
     : { reactions: [], comments: [] };
+
+  let editors = [];
+  let deleteRequest = null;
+  if (post.space_id && !post.is_draft) {
+    const [{ results: editorRows }, activeDelete] = await Promise.all([
+      db
+        .prepare(
+          `SELECT p.id, p.username, p.display_name, p.avatar_url
+           FROM post_editors pe
+           JOIN profiles p ON p.id = pe.user_id
+           WHERE pe.post_id = ?
+           ORDER BY p.username ASC`
+        )
+        .bind(postId)
+        .all(),
+      getActiveDeleteRequestForPost(db, post, space, userId),
+    ]);
+    editors = (editorRows || []).filter((e) => !blockedSet.has(e.id));
+    deleteRequest = activeDelete;
+  }
 
   return c.json({
     post: {
@@ -2506,6 +2782,10 @@ app.get('/posts/:id', requireAuth, async (c) => {
       reactions: interaction.reactions,
       comments: interaction.comments,
       can_interact: Boolean(post.space_id),
+      can_edit: collab.canEdit,
+      can_manage_editors: collab.canManageEditors,
+      editors,
+      delete_request: deleteRequest,
       space_role: spaceRole,
     },
   });
@@ -2515,39 +2795,39 @@ app.post('/posts/:id/reactions', requireAuth, async (c) => {
   const userId = c.get('userId');
   const postId = c.req.param('id');
   const db = c.env.DB;
-  const ip = getClientIp(c);
-  const rate = await checkAuthRateLimit(db, `recover:${userId}`, ip);
-  if (!rate.allowed) {
-    return c.json({ error: 'Too many recovery attempts. Try again in a few minutes.' }, 429);
-  }
   const body = await c.req.json().catch(() => ({}));
-  const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
+  const canonicalEmoji = canonicalizeReactionKey(body.emoji);
 
-  if (!emoji || emoji.length > 16) {
-    return c.json({ error: 'Emoji reaction is required' }, 400);
+  if (!canonicalEmoji || canonicalEmoji.length > 16) {
+    return c.json({ error: 'Reaction is required' }, 400);
   }
 
-  const post = await db.prepare('SELECT id, user_id, space_id, is_draft, deleted_at FROM posts WHERE id = ?').bind(postId).first();
-  if (!post || post.deleted_at || !post.space_id || post.is_draft) {
+  const post = await db.prepare('SELECT id, user_id, space_id, is_draft, deleted_at, scheduled_at FROM posts WHERE id = ?').bind(postId).first();
+  const now = nowIso();
+  if (!post || post.deleted_at || !post.space_id || post.is_draft || (post.scheduled_at && post.scheduled_at > now)) {
     return c.json({ error: 'Reactions are only available on published space entries' }, 404);
   }
   const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
-  if (!(await canAccessSpace(db, space, userId))) {
+  if (!(await canAccessSpace(db, space, userId)) || (await isUserBlockedBetween(db, post.user_id, userId))) {
     return c.json({ error: 'Post not found' }, 404);
   }
 
-  const existing = await db
-    .prepare('SELECT id FROM post_reactions WHERE post_id = ? AND user_id = ? AND emoji = ?')
-    .bind(postId, userId, emoji)
-    .first();
+  const { results: existingRows } = await db
+    .prepare('SELECT id, emoji FROM post_reactions WHERE post_id = ? AND user_id = ?')
+    .bind(postId, userId)
+    .all();
 
-  if (existing) {
-    await db.prepare('DELETE FROM post_reactions WHERE id = ?').bind(existing.id).run();
+  const alreadySame = (existingRows || []).some((r) => canonicalizeReactionKey(r.emoji) === canonicalEmoji);
+
+  if (alreadySame) {
+    await db.prepare('DELETE FROM post_reactions WHERE post_id = ? AND user_id = ?').bind(postId, userId).run();
   } else {
-    await db
-      .prepare('INSERT INTO post_reactions (id, post_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), postId, userId, emoji, nowIso())
-      .run();
+    await db.batch([
+      db.prepare('DELETE FROM post_reactions WHERE post_id = ? AND user_id = ?').bind(postId, userId),
+      db
+        .prepare('INSERT INTO post_reactions (id, post_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), postId, userId, canonicalEmoji, nowIso()),
+    ]);
   }
 
   const { reactions } = await getSpaceSummaryForReactionsComments(db, post, userId);
@@ -2559,9 +2839,9 @@ app.post('/posts/:id/comments', requireAuth, async (c) => {
   const postId = c.req.param('id');
   const db = c.env.DB;
   const ip = getClientIp(c);
-  const rate = await checkAuthRateLimit(db, `recover:${userId}`, ip);
+  const rate = await checkAuthRateLimit(db, `comment:${userId}`, ip);
   if (!rate.allowed) {
-    return c.json({ error: 'Too many recovery attempts. Try again in a few minutes.' }, 429);
+    return c.json({ error: 'Too many replies too quickly. Please wait a moment.' }, 429);
   }
   const body = await c.req.json().catch(() => ({}));
   const text = typeof body.body === 'string' ? body.body.trim() : '';
@@ -2570,12 +2850,13 @@ app.post('/posts/:id/comments', requireAuth, async (c) => {
     return c.json({ error: 'Comment must be between 1 and 1000 characters' }, 400);
   }
 
-  const post = await db.prepare('SELECT id, user_id, space_id, is_draft, deleted_at FROM posts WHERE id = ?').bind(postId).first();
-  if (!post || post.deleted_at || !post.space_id || post.is_draft) {
+  const post = await db.prepare('SELECT id, user_id, space_id, is_draft, deleted_at, scheduled_at FROM posts WHERE id = ?').bind(postId).first();
+  const now = nowIso();
+  if (!post || post.deleted_at || !post.space_id || post.is_draft || (post.scheduled_at && post.scheduled_at > now)) {
     return c.json({ error: 'Comments are only available on published space entries' }, 404);
   }
   const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
-  if (!(await canAccessSpace(db, space, userId))) {
+  if (!(await canAccessSpace(db, space, userId)) || (await isUserBlockedBetween(db, post.user_id, userId))) {
     return c.json({ error: 'Post not found' }, 404);
   }
 
@@ -2617,6 +2898,215 @@ app.delete('/posts/:id/comments/:commentId', requireAuth, async (c) => {
   await db.prepare('DELETE FROM post_comments WHERE id = ?').bind(commentId).run();
   const { comments } = await getSpaceSummaryForReactionsComments(db, post || { id: postId }, userId);
   return c.json({ comments });
+});
+
+app.get('/posts/:id/editors', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const db = c.env.DB;
+
+  const post = await db
+    .prepare('SELECT id, user_id, space_id, is_draft, deleted_at FROM posts WHERE id = ? AND deleted_at IS NULL')
+    .bind(postId)
+    .first();
+  if (!post || !post.space_id) {
+    return c.json({ error: 'Shared post not found' }, 404);
+  }
+
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
+  const collab = await getPostCollaboratorFlags(db, post, space, userId);
+  if (!collab.allowed) {
+    return c.json({ error: 'Post not found' }, 404);
+  }
+
+  const blockedSet = await getBlockedUserIdsSet(db, userId);
+  const [{ results: members }, { results: editorRows }, ownerProfile] = await Promise.all([
+    db
+      .prepare(
+        `SELECT sm.role, p.id, p.username, p.display_name, p.avatar_url
+         FROM space_members sm
+         JOIN profiles p ON LOWER(p.username) = LOWER(sm.member_username)
+         WHERE sm.space_id = ?
+         ORDER BY p.username ASC`
+      )
+      .bind(post.space_id)
+      .all(),
+    db.prepare('SELECT user_id FROM post_editors WHERE post_id = ?').bind(postId).all(),
+    db
+      .prepare('SELECT id, username, display_name, avatar_url FROM profiles WHERE id = ?')
+      .bind(space.user_id)
+      .first(),
+  ]);
+
+  const grantedSet = new Set((editorRows || []).map((r) => r.user_id));
+  const candidates = [];
+  if (ownerProfile && ownerProfile.id !== post.user_id && !blockedSet.has(ownerProfile.id)) {
+    candidates.push({
+      id: ownerProfile.id,
+      username: ownerProfile.username,
+      display_name: ownerProfile.display_name || ownerProfile.username,
+      avatar_url: ownerProfile.avatar_url || null,
+      space_role: 'owner',
+      can_edit: true,
+      inherited: true,
+    });
+  }
+  for (const m of members || []) {
+    if (!m.id || m.id === post.user_id || blockedSet.has(m.id)) continue;
+    const isContrib = m.role === 'contributor';
+    candidates.push({
+      id: m.id,
+      username: m.username,
+      display_name: m.display_name || m.username,
+      avatar_url: m.avatar_url || null,
+      space_role: isContrib ? 'contributor' : 'reader',
+      can_edit: isContrib || grantedSet.has(m.id),
+      inherited: isContrib,
+    });
+  }
+
+  return c.json({
+    can_manage: collab.canManageEditors,
+    members: candidates,
+    editor_ids: [...grantedSet],
+  });
+});
+
+app.put('/posts/:id/editors', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+
+  const post = await db
+    .prepare('SELECT id, user_id, space_id, title, is_draft, deleted_at FROM posts WHERE id = ? AND deleted_at IS NULL')
+    .bind(postId)
+    .first();
+  if (!post || !post.space_id || post.is_draft) {
+    return c.json({ error: 'Shared published post not found' }, 404);
+  }
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
+  const collab = await getPostCollaboratorFlags(db, post, space, userId);
+  if (!collab.canManageEditors) {
+    return c.json({ error: 'Only the post author or space owner can manage edit access' }, 403);
+  }
+
+  const rawIds = Array.isArray(body.editor_ids) ? [...new Set(body.editor_ids.filter(Boolean))] : [];
+  const { results: validMembers } = await db
+    .prepare(
+      `SELECT p.id
+       FROM space_members sm
+       JOIN profiles p ON LOWER(p.username) = LOWER(sm.member_username)
+       WHERE sm.space_id = ?`
+    )
+    .bind(post.space_id)
+    .all();
+
+  const eligibleSet = new Set((validMembers || []).map((m) => m.id));
+  if (space?.user_id) eligibleSet.add(space.user_id);
+  eligibleSet.delete(post.user_id);
+
+  const blockedOwner = await getBlockedUserIdsSet(db, post.user_id);
+  const filteredIds = rawIds.filter((uid) => eligibleSet.has(uid) && !blockedOwner.has(uid));
+
+  const now = nowIso();
+  const stmts = [db.prepare('DELETE FROM post_editors WHERE post_id = ?').bind(postId)];
+  for (const uid of filteredIds) {
+    stmts.push(
+      db
+        .prepare('INSERT INTO post_editors (post_id, user_id, granted_by, created_at) VALUES (?, ?, ?, ?)')
+        .bind(postId, uid, userId, now)
+    );
+  }
+  await db.batch(stmts);
+  await logActivity(db, userId, 'post_edit_access_updated', `Updated editors for "${post.title}"`);
+
+  return c.json({ ok: true, editor_ids: filteredIds });
+});
+
+app.post('/posts/:id/delete-request/respond', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const postId = c.req.param('id');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+  const decision = typeof body.decision === 'string' ? body.decision.trim().toLowerCase() : '';
+
+  if (!['approve', 'reject', 'cancel'].includes(decision)) {
+    return c.json({ error: 'Decision must be approve, reject, or cancel' }, 400);
+  }
+
+  const post = await db
+    .prepare('SELECT id, user_id, space_id, title, is_draft, deleted_at FROM posts WHERE id = ? AND deleted_at IS NULL')
+    .bind(postId)
+    .first();
+  if (!post || !post.space_id) {
+    return c.json({ error: 'Shared post not found' }, 404);
+  }
+
+  const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(post.space_id).first();
+  const reqRow = await db
+    .prepare("SELECT * FROM post_delete_requests WHERE post_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1")
+    .bind(postId)
+    .first();
+  if (!reqRow) {
+    return c.json({ error: 'No pending delete request found for this post' }, 404);
+  }
+
+  const approvers = await getSharedPostDeleteApprovers(db, post, space);
+  const approverIds = new Set(approvers.map((a) => a.id));
+
+  if (decision === 'cancel') {
+    if (reqRow.requested_by !== userId && post.user_id !== userId && space?.user_id !== userId) {
+      return c.json({ error: 'Only the requester or owner can cancel this request' }, 403);
+    }
+    const resolvedAt = nowIso();
+    await db
+      .prepare("UPDATE post_delete_requests SET status = 'cancelled', resolved_at = ? WHERE id = ?")
+      .bind(resolvedAt, reqRow.id)
+      .run();
+    return c.json({ ok: true, deleted: false, status: 'cancelled', delete_request: null });
+  }
+
+  if (!approverIds.has(userId)) {
+    return c.json({ error: 'You are not part of this shared space' }, 403);
+  }
+
+  const now = nowIso();
+  if (decision === 'reject') {
+    await db.batch([
+      db
+        .prepare('INSERT OR REPLACE INTO post_delete_votes (request_id, user_id, decision, created_at) VALUES (?, ?, ?, ?)')
+        .bind(reqRow.id, userId, 'reject', now),
+      db
+        .prepare("UPDATE post_delete_requests SET status = 'rejected', resolved_at = ? WHERE id = ?")
+        .bind(now, reqRow.id),
+    ]);
+    await logActivity(db, userId, 'shared_delete_rejected', `Declined deletion of "${post.title}"`);
+    return c.json({ ok: true, deleted: false, status: 'rejected', delete_request: null });
+  }
+
+  await db
+    .prepare('INSERT OR REPLACE INTO post_delete_votes (request_id, user_id, decision, created_at) VALUES (?, ?, ?, ?)')
+    .bind(reqRow.id, userId, 'approve', now)
+    .run();
+
+  const updatedReq = await formatDeleteRequest(db, reqRow, approvers, userId);
+  const allApproved = Boolean(updatedReq && updatedReq.pending_users.length === 0);
+
+  if (allApproved) {
+    await db.batch([
+      db
+        .prepare("UPDATE post_delete_requests SET status = 'approved', resolved_at = ? WHERE id = ?")
+        .bind(now, reqRow.id),
+      db
+        .prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ?')
+        .bind(now, post.id),
+    ]);
+    await logActivity(db, userId, 'shared_delete_approved', `Approved deletion of shared post "${post.title}"`);
+    return c.json({ ok: true, deleted: true, status: 'approved', delete_request: null });
+  }
+
+  return c.json({ ok: true, deleted: false, status: 'pending', delete_request: updatedReq });
 });
 
 function parseVanishAtInput(raw) {
@@ -2770,14 +3260,23 @@ app.put('/posts/:id', requireAuth, async (c) => {
   const body = await c.req.json().catch(() => ({}));
 
   const existing = await db
-    .prepare('SELECT * FROM posts WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
-    .bind(postId, userId)
+    .prepare('SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL')
+    .bind(postId)
     .first();
   if (!existing) {
     return c.json({ error: 'Post not found' }, 404);
   }
 
   const now = nowIso();
+  const existingSpace = existing.space_id
+    ? await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(existing.space_id).first()
+    : null;
+  const collab = await getPostCollaboratorFlags(db, existing, existingSpace, userId, now);
+  if (!collab.canEdit) {
+    return c.json({ error: existing.passphrase_hash && !collab.isAuthor ? 'Passphrase-locked entries can only be edited by the author.' : 'Post not found' }, 404);
+  }
+  const isAuthor = collab.isAuthor;
+
   const isTimeSealed = Boolean(existing.unlock_at && existing.unlock_at > now);
   if (
     isTimeSealed &&
@@ -2791,7 +3290,7 @@ app.put('/posts/:id', requireAuth, async (c) => {
   }
 
   let nextSpaceId = existing.space_id;
-  if (body.space_id !== undefined) {
+  if (isAuthor && body.space_id !== undefined) {
     nextSpaceId = body.space_id || null;
     if (nextSpaceId) {
       const targetSpace = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(nextSpaceId).first();
@@ -2803,7 +3302,7 @@ app.put('/posts/:id', requireAuth, async (c) => {
   }
 
   let nextTagIds = null;
-  if (Array.isArray(body.tag_ids)) {
+  if (isAuthor && Array.isArray(body.tag_ids)) {
     nextTagIds = [...new Set(body.tag_ids.filter(Boolean))];
     if (nextTagIds.length > 0) {
       const placeholders = nextTagIds.map(() => '?').join(',');
@@ -2831,8 +3330,8 @@ app.put('/posts/:id', requireAuth, async (c) => {
 
   const nextSubtitle = body.subtitle !== undefined ? String(body.subtitle).trim() : existing.subtitle;
   const nextIsMarkdown = body.is_markdown !== undefined ? (body.is_markdown ? 1 : 0) : existing.is_markdown;
-  const nextIsDraft = body.is_draft !== undefined ? (body.is_draft ? 1 : 0) : existing.is_draft;
-  const nextIsPinned = body.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : existing.is_pinned;
+  const nextIsDraft = isAuthor && body.is_draft !== undefined ? (body.is_draft ? 1 : 0) : existing.is_draft;
+  const nextIsPinned = isAuthor && body.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : existing.is_pinned;
 
   let nextDateTag = existing.date_tag || null;
   if (body.date_tag !== undefined && (body.date_tag || null) !== (existing.date_tag || null)) {
@@ -2844,24 +3343,29 @@ app.put('/posts/:id', requireAuth, async (c) => {
   let nextScheduledAt = existing.scheduled_at || null;
   if (nextIsDraft) {
     nextScheduledAt = null;
-  } else if (body.scheduled_at !== undefined) {
+  } else if (isAuthor && body.scheduled_at !== undefined) {
     const parsedScheduled = parseIsoTimestampInput(body.scheduled_at, 'scheduled publish date/time');
     if (parsedScheduled.error) return c.json({ error: parsedScheduled.error }, 400);
-    if (parsedScheduled.value && parsedScheduled.value !== existing.scheduled_at && parsedScheduled.value <= now) {
-      return c.json({ error: 'Scheduled publish date/time must be in the future' }, 400);
+    if (parsedScheduled.value === null) {
+      // Preserve historical scheduled_at once already live so post timestamp never regresses to draft creation time
+      nextScheduledAt = existing.scheduled_at && existing.scheduled_at <= now ? existing.scheduled_at : null;
+    } else {
+      if (parsedScheduled.value !== existing.scheduled_at && parsedScheduled.value <= now) {
+        return c.json({ error: 'Scheduled publish date/time must be in the future' }, 400);
+      }
+      nextScheduledAt = parsedScheduled.value;
     }
-    nextScheduledAt = parsedScheduled.value;
   }
 
   let nextVanishAt = existing.vanish_at || null;
-  if (body.vanish_at !== undefined) {
+  if (isAuthor && body.vanish_at !== undefined) {
     const parsedVanish = parseVanishAtInput(body.vanish_at);
     if (parsedVanish.error) return c.json({ error: parsedVanish.error }, 400);
     nextVanishAt = parsedVanish.value;
   }
 
   let nextUnlockAt = existing.unlock_at || null;
-  if (body.unlock_at !== undefined) {
+  if (isAuthor && body.unlock_at !== undefined) {
     const parsedUnlock = parseIsoTimestampInput(body.unlock_at, 'time-lock unlock date');
     if (parsedUnlock.error) return c.json({ error: parsedUnlock.error }, 400);
     if (parsedUnlock.value && parsedUnlock.value !== existing.unlock_at && parsedUnlock.value <= now) {
@@ -2870,13 +3374,15 @@ app.put('/posts/:id', requireAuth, async (c) => {
     nextUnlockAt = parsedUnlock.value;
   }
 
-  const nextPassphraseHash =
-    body.passphrase_hash !== undefined ? body.passphrase_hash || null : existing.passphrase_hash;
-  const nextEncryptedBody =
-    body.encrypted_body !== undefined ? body.encrypted_body || null : existing.encrypted_body;
+  const nextPassphraseHash = isAuthor && body.passphrase_hash !== undefined
+    ? body.passphrase_hash || null
+    : existing.passphrase_hash;
+  const nextEncryptedBody = isAuthor && body.encrypted_body !== undefined
+    ? body.encrypted_body || null
+    : existing.encrypted_body;
   const nextRecoveryKeyWrap = !nextPassphraseHash
     ? null
-    : body.recovery_key_wrap !== undefined
+    : isAuthor && body.recovery_key_wrap !== undefined
       ? body.recovery_key_wrap || null
       : existing.recovery_key_wrap || null;
   const nextBody = nextPassphraseHash
@@ -2885,13 +3391,14 @@ app.put('/posts/:id', requireAuth, async (c) => {
       ? String(body.body)
       : existing.body;
 
+  const editTs = nowIso();
   const stmts = [
     db
       .prepare(
         `UPDATE posts SET
           title = ?, subtitle = ?, body = ?, is_markdown = ?, is_draft = ?, is_pinned = ?,
-          passphrase_hash = ?, encrypted_body = ?, recovery_key_wrap = ?, date_tag = ?, vanish_at = ?, unlock_at = ?, scheduled_at = ?, mood = ?, space_id = ?, updated_at = ?
-         WHERE id = ? AND user_id = ?`
+          passphrase_hash = ?, encrypted_body = ?, recovery_key_wrap = ?, date_tag = ?, vanish_at = ?, unlock_at = ?, scheduled_at = ?, mood = ?, space_id = ?, last_edited_by = ?, last_edited_at = ?, updated_at = ?
+         WHERE id = ?`
       )
       .bind(
         nextTitle,
@@ -2909,9 +3416,10 @@ app.put('/posts/:id', requireAuth, async (c) => {
         nextScheduledAt,
         nextMood,
         nextSpaceId,
-        nowIso(),
-        postId,
-        userId
+        userId,
+        editTs,
+        editTs,
+        postId
       ),
   ];
 
@@ -2924,8 +3432,7 @@ app.put('/posts/:id', requireAuth, async (c) => {
 
   await db.batch(stmts);
 
-  // Clean up orphaned /api/images/serve/... assets removed during an unlocked body edit
-  if (!existing.passphrase_hash && !nextPassphraseHash && !isTimeSealed && body.body !== undefined) {
+  if (isAuthor && !existing.passphrase_hash && !nextPassphraseHash && !isTimeSealed && body.body !== undefined) {
     const oldKeys = extractOwnedMediaKeys(existing.body, userId);
     const newKeySet = new Set(extractOwnedMediaKeys(nextBody, userId));
     for (const oldKey of oldKeys) {
@@ -2937,7 +3444,13 @@ app.put('/posts/:id', requireAuth, async (c) => {
 
   const updated = await db.prepare('SELECT * FROM posts WHERE id = ?').bind(postId).first();
   const [enriched] = await enrichPosts(db, [updated]);
-  return c.json({ post: enriched });
+  return c.json({
+    post: {
+      ...enriched,
+      can_edit: true,
+      can_manage_editors: collab.canManageEditors,
+    },
+  });
 });
 
 app.post('/posts/:id/restore', requireAuth, async (c) => {
@@ -3048,20 +3561,68 @@ app.delete('/posts/:id', requireAuth, async (c) => {
   const db = c.env.DB;
   const permanent = c.req.query('permanent') === '1';
 
-  const existing = await db.prepare('SELECT id, user_id, body, space_id, deleted_at FROM posts WHERE id = ?')
+  const existing = await db.prepare('SELECT id, user_id, title, body, space_id, is_draft, deleted_at, scheduled_at, unlock_at, passphrase_hash FROM posts WHERE id = ?')
     .bind(postId)
     .first();
   if (!existing) {
     return c.json({ error: 'Post not found' }, 404);
   }
 
-  // Space owners removing a contributor's post detach it from their space without deleting the author's entry
+  const now = nowIso();
+  const space = existing.space_id
+    ? await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(existing.space_id).first()
+    : null;
+  const collab = await getPostCollaboratorFlags(db, existing, space, userId, now);
+
+  if (existing.user_id !== userId && !(existing.space_id && (collab.isOwner || collab.canEdit))) {
+    return c.json({ error: 'Post not found' }, 404);
+  }
+
+  // Published posts in multi-user shared spaces require consensus from other users in the space
+  if (!existing.deleted_at && !existing.is_draft && existing.space_id && space) {
+    const approvers = await getSharedPostDeleteApprovers(db, existing, space);
+    const otherApprovers = approvers.filter((a) => a.id !== userId);
+    if (otherApprovers.length > 0) {
+      let reqRow = await db
+        .prepare("SELECT * FROM post_delete_requests WHERE post_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1")
+        .bind(postId)
+        .first();
+      if (!reqRow) {
+        const reqId = crypto.randomUUID();
+        await db.batch([
+          db
+            .prepare(
+              'INSERT INTO post_delete_requests (id, post_id, space_id, requested_by, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+            )
+            .bind(reqId, postId, existing.space_id, userId, 'pending', now),
+          db
+            .prepare('INSERT OR REPLACE INTO post_delete_votes (request_id, user_id, decision, created_at) VALUES (?, ?, ?, ?)')
+            .bind(reqId, userId, 'approve', now),
+        ]);
+        reqRow = await db.prepare('SELECT * FROM post_delete_requests WHERE id = ?').bind(reqId).first();
+        await logActivity(db, userId, 'shared_delete_requested', `Requested deletion of shared post "${existing.title}"`);
+      } else {
+        await db
+          .prepare('INSERT OR REPLACE INTO post_delete_votes (request_id, user_id, decision, created_at) VALUES (?, ?, ?, ?)')
+          .bind(reqRow.id, userId, 'approve', now)
+          .run();
+      }
+      const deleteRequest = await formatDeleteRequest(db, reqRow, approvers, userId);
+      if (deleteRequest && deleteRequest.pending_users.length === 0) {
+        await db.batch([
+          db.prepare("UPDATE post_delete_requests SET status = 'approved', resolved_at = ? WHERE id = ?").bind(now, reqRow.id),
+          db.prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ?').bind(now, postId),
+        ]);
+        return c.json({ ok: true, trashed: true });
+      }
+      return c.json({ ok: true, pending_approval: true, delete_request: deleteRequest });
+    }
+  }
+
+  // Space owners removing another user's post when no other users remain detach it cleanly
   if (existing.user_id !== userId) {
-    const space = existing.space_id
-      ? await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(existing.space_id).first()
-      : null;
     if (!space || space.user_id !== userId) {
-      return c.json({ error: 'Post not found' }, 404);
+      return c.json({ error: 'Only the post author can permanently delete this entry' }, 403);
     }
     await db.prepare('UPDATE posts SET space_id = NULL, is_pinned = 0 WHERE id = ?').bind(postId).run();
     return c.json({ ok: true, removed_from_space: true });
@@ -3070,7 +3631,7 @@ app.delete('/posts/:id', requireAuth, async (c) => {
   if (!permanent && !existing.deleted_at) {
     await db
       .prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND user_id = ?')
-      .bind(nowIso(), postId, userId)
+      .bind(now, postId, userId)
       .run();
     return c.json({ ok: true, trashed: true });
   }
@@ -3245,16 +3806,29 @@ app.delete('/templates/:id', requireAuth, async (c) => {
 app.get('/spaces', requireAuth, async (c) => {
   const userId = c.get('userId');
   const db = c.env.DB;
+  const blockedSet = await getBlockedUserIdsSet(db, userId);
 
   const { results: ownedRows } = await db
     .prepare(
-      `SELECT s.*, t.name AS tag_name, 'owner' AS my_role, 0 AS hidden, 0 AS muted
+      `SELECT s.*, t.name AS tag_name, 'owner' AS my_role, 0 AS hidden, 0 AS muted,
+         (
+           SELECT COUNT(*)
+           FROM post_delete_requests dr
+           JOIN posts dp ON dp.id = dr.post_id
+           WHERE dr.space_id = s.id
+             AND dr.status = 'pending'
+             AND dp.deleted_at IS NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM post_delete_votes dv
+               WHERE dv.request_id = dr.id AND dv.user_id = ? AND dv.decision = 'approve'
+             )
+         ) AS pending_delete_count
        FROM spaces s
        LEFT JOIN tags t ON t.id = s.tag_id
        WHERE s.user_id = ?
        ORDER BY s.created_at ASC`
     )
-    .bind(userId)
+    .bind(userId, userId)
     .all();
 
   const username = await getMyUsername(db, userId);
@@ -3277,9 +3851,21 @@ app.get('/spaces', requireAuth, async (c) => {
                  AND p.is_draft = 0
                  AND (p.scheduled_at IS NULL OR p.scheduled_at <= ?)
                  AND p.user_id != ?
-                 AND COALESCE(p.updated_at, p.created_at) > COALESCE(sr.last_read_at, sm.created_at)
+                 AND MAX(COALESCE(p.updated_at, p.created_at), COALESCE(p.scheduled_at, '')) > COALESCE(sr.last_read_at, sm.created_at)
              )
-           END AS unread_count
+           END AS unread_count,
+           (
+             SELECT COUNT(*)
+             FROM post_delete_requests dr
+             JOIN posts dp ON dp.id = dr.post_id
+             WHERE dr.space_id = s.id
+               AND dr.status = 'pending'
+               AND dp.deleted_at IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM post_delete_votes dv
+                 WHERE dv.request_id = dr.id AND dv.user_id = ? AND dv.decision = 'approve'
+               )
+           ) AS pending_delete_count
          FROM spaces s
          LEFT JOIN tags t ON t.id = s.tag_id
          JOIN space_members sm ON sm.space_id = s.id
@@ -3287,9 +3873,9 @@ app.get('/spaces', requireAuth, async (c) => {
          WHERE LOWER(sm.member_username) = LOWER(?) AND s.user_id != ?
          ORDER BY s.created_at ASC`
       )
-      .bind(now, userId, userId, username, userId)
+      .bind(now, userId, userId, userId, username, userId)
       .all();
-    sharedRows = results || [];
+    sharedRows = (results || []).filter((r) => !blockedSet.has(r.user_id));
   }
 
   return c.json({
@@ -3575,6 +4161,7 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
     return c.json({ error: 'Space not available' }, 404);
   }
 
+  const blockedSet = await getBlockedUserIdsSet(db, userId);
   let baseWhere = 'deleted_at IS NULL AND space_id = ? AND is_draft = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?)';
   const baseParams = [spaceId, now];
   if (tagId) {
@@ -3594,13 +4181,40 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
 
   const totalCount = Number(searchResult.totalCount || 0);
   const hasMore = searchResult.hasMore;
-  const posts = await enrichPosts(db, searchResult.rows);
+  const posts = (await enrichPosts(db, searchResult.rows)).filter((p) => !blockedSet.has(p.user_id));
 
   let pinnedPosts = [];
   let unreadCount = 0;
   let lastReadAt = null;
+  let pendingDeleteRequests = [];
   if (page === 0) {
-    pinnedPosts = await enrichPosts(db, searchResult.pinnedRows || []);
+    pinnedPosts = (await enrichPosts(db, searchResult.pinnedRows || [])).filter((p) => !blockedSet.has(p.user_id));
+
+    const { results: pendingReqs } = await db
+      .prepare(
+        `SELECT dr.*, p.title AS post_title, p.user_id AS post_user_id
+         FROM post_delete_requests dr
+         JOIN posts p ON p.id = dr.post_id
+         WHERE dr.space_id = ? AND dr.status = 'pending' AND p.deleted_at IS NULL
+         ORDER BY dr.created_at DESC
+         LIMIT 20`
+      )
+      .bind(spaceId)
+      .all();
+
+    if ((pendingReqs || []).length > 0) {
+      for (const reqRow of pendingReqs) {
+        const postStub = { id: reqRow.post_id, user_id: reqRow.post_user_id, space_id: spaceId };
+        const approvers = await getSharedPostDeleteApprovers(db, postStub, space);
+        const formatted = await formatDeleteRequest(db, reqRow, approvers, userId);
+        if (formatted) {
+          pendingDeleteRequests.push({
+            ...formatted,
+            post_title: reqRow.post_title || 'Untitled',
+          });
+        }
+      }
+    }
 
     if (space.user_id !== userId) {
       const username = await getMyUsername(db, userId);
@@ -3624,7 +4238,7 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
                AND is_draft = 0
                AND (scheduled_at IS NULL OR scheduled_at <= ?)
                AND user_id != ?
-               AND COALESCE(updated_at, created_at) > ?`
+               AND MAX(COALESCE(updated_at, created_at), COALESCE(scheduled_at, '')) > ?`
           )
           .bind(spaceId, now, userId, lastReadAt)
           .first();
@@ -3642,7 +4256,7 @@ app.get('/spaces/:id/posts', requireAuth, async (c) => {
     }
   }
 
-  return c.json({ posts, pinnedPosts, hasMore, totalCount, unreadCount, lastReadAt, myRole: access.role });
+  return c.json({ posts, pinnedPosts, hasMore, totalCount, unreadCount, lastReadAt, myRole: access.role, pendingDeleteRequests });
 });
 
 app.get('/spaces/:id/gallery', requireAuth, async (c) => {
@@ -3662,7 +4276,7 @@ app.get('/spaces/:id/gallery', requireAuth, async (c) => {
   const now = nowIso();
   const { results } = await db
     .prepare(
-      `SELECT id, title, body, date_tag, created_at
+      `SELECT id, title, body, date_tag, ${PUBLISHED_AT_SQL} AS created_at
        FROM posts
        WHERE deleted_at IS NULL
          AND space_id = ?
@@ -3671,7 +4285,7 @@ app.get('/spaces/:id/gallery', requireAuth, async (c) => {
          AND (passphrase_hash IS NULL OR passphrase_hash = '')
          AND (unlock_at IS NULL OR unlock_at <= ?)
          AND instr(LOWER(body), '<img') > 0
-       ORDER BY is_pinned DESC, created_at DESC
+       ORDER BY is_pinned DESC, ${PUBLISHED_AT_SQL} DESC
        LIMIT ? OFFSET ?`
     )
     .bind(spaceId, now, now, limit + 1, offset)
@@ -3806,6 +4420,9 @@ app.post('/spaces/:id/members', requireAuth, async (c) => {
   if (targetProfile.id === userId) {
     return c.json({ error: 'You already own this space' }, 400);
   }
+  if (await isUserBlockedBetween(db, userId, targetProfile.id)) {
+    return c.json({ error: 'Cannot add this person because one of you has blocked the other' }, 403);
+  }
 
   const existing = await db
     .prepare('SELECT id FROM space_members WHERE space_id = ? AND LOWER(member_username) = LOWER(?)')
@@ -3928,6 +4545,7 @@ app.get('/shared/:shareLink/post/:postId', requireAuth, async (c) => {
 // ── People Routes ──
 
 async function buildPeopleList(db, userId, targetUsername = null) {
+  const blockedSet = await getBlockedUserIdsSet(db, userId);
   const { results: ownedSpaces } = await db
     .prepare('SELECT id, name, icon FROM spaces WHERE user_id = ? ORDER BY name ASC')
     .bind(userId)
@@ -3973,6 +4591,8 @@ async function buildPeopleList(db, userId, targetUsername = null) {
   const peopleMap = new Map();
   for (const m of members) {
     const key = m.member_username.toLowerCase();
+    const prof = profilesByUsername.get(key);
+    if (prof?.id && blockedSet.has(prof.id)) continue;
     const space = spacesById.get(m.space_id);
     if (!space) continue;
     if (!peopleMap.has(key)) {
@@ -4002,6 +4622,129 @@ app.get('/people', requireAuth, async (c) => {
   const userId = c.get('userId');
   const people = await buildPeopleList(c.env.DB, userId);
   return c.json({ people });
+});
+
+app.get('/people/blocked', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const { results } = await db
+    .prepare(
+      `SELECT ub.blocked_id AS id, COALESCE(p.username, ub.blocked_username) AS username,
+              COALESCE(p.display_name, p.username, ub.blocked_username) AS display_name,
+              p.avatar_url, ub.created_at
+       FROM user_blocks ub
+       LEFT JOIN profiles p ON p.id = ub.blocked_id
+       WHERE ub.blocker_id = ?
+       ORDER BY ub.created_at DESC`
+    )
+    .bind(userId)
+    .all();
+
+  return c.json({ blocked: results || [] });
+});
+
+app.post('/people/block', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const db = c.env.DB;
+  const body = await c.req.json().catch(() => ({}));
+  const usernameInput = typeof body.username === 'string' ? body.username.trim() : '';
+  const userIdInput = typeof body.user_id === 'string' ? body.user_id.trim() : '';
+
+  if (!usernameInput && !userIdInput) {
+    return c.json({ error: 'Username is required' }, 400);
+  }
+
+  const targetProfile = userIdInput
+    ? await db.prepare('SELECT id, username, display_name, avatar_url FROM profiles WHERE id = ?').bind(userIdInput).first()
+    : await db.prepare('SELECT id, username, display_name, avatar_url FROM profiles WHERE LOWER(username) = LOWER(?)').bind(usernameInput).first();
+
+  if (!targetProfile) {
+    return c.json({ error: 'User not found' }, 404);
+  }
+  if (targetProfile.id === userId) {
+    return c.json({ error: 'You cannot block yourself' }, 400);
+  }
+
+  const myUsername = await getMyUsername(db, userId);
+  const now = nowIso();
+  const stmts = [
+    db
+      .prepare('INSERT OR REPLACE INTO user_blocks (blocker_id, blocked_id, blocked_username, created_at) VALUES (?, ?, ?, ?)')
+      .bind(userId, targetProfile.id, targetProfile.username, now),
+    db
+      .prepare(
+        `DELETE FROM space_members
+         WHERE LOWER(member_username) = LOWER(?)
+           AND space_id IN (SELECT id FROM spaces WHERE user_id = ?)`
+      )
+      .bind(targetProfile.username, userId),
+    db
+      .prepare(
+        `DELETE FROM space_reads
+         WHERE user_id = ? AND space_id IN (SELECT id FROM spaces WHERE user_id = ?)`
+      )
+      .bind(targetProfile.id, userId),
+    db
+      .prepare(
+        `DELETE FROM post_editors
+         WHERE user_id = ? AND post_id IN (SELECT id FROM posts WHERE user_id = ?)`
+      )
+      .bind(targetProfile.id, userId),
+  ];
+
+  if (myUsername) {
+    stmts.push(
+      db
+        .prepare(
+          `DELETE FROM space_members
+           WHERE LOWER(member_username) = LOWER(?)
+             AND space_id IN (SELECT id FROM spaces WHERE user_id = ?)`
+        )
+        .bind(myUsername, targetProfile.id),
+      db
+        .prepare(
+          `DELETE FROM space_reads
+           WHERE user_id = ? AND space_id IN (SELECT id FROM spaces WHERE user_id = ?)`
+        )
+        .bind(userId, targetProfile.id),
+      db
+        .prepare(
+          `DELETE FROM post_editors
+           WHERE user_id = ? AND post_id IN (SELECT id FROM posts WHERE user_id = ?)`
+        )
+        .bind(userId, targetProfile.id)
+    );
+  }
+
+  await db.batch(stmts);
+  await logActivity(db, userId, 'user_blocked', `Blocked @${targetProfile.username}`);
+
+  return c.json({
+    ok: true,
+    blocked: {
+      id: targetProfile.id,
+      username: targetProfile.username,
+      display_name: targetProfile.display_name || targetProfile.username,
+      avatar_url: targetProfile.avatar_url || null,
+      created_at: now,
+    },
+  });
+});
+
+app.delete('/people/block/:username', requireAuth, async (c) => {
+  const userId = c.get('userId');
+  const targetUsername = decodeURIComponent(c.req.param('username'));
+  const db = c.env.DB;
+
+  const res = await db
+    .prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND LOWER(blocked_username) = LOWER(?)')
+    .bind(userId, targetUsername)
+    .run();
+
+  if (res.meta?.changes) {
+    await logActivity(db, userId, 'user_unblocked', `Unblocked @${targetUsername}`);
+  }
+  return c.json({ ok: true });
 });
 
 app.get('/people/:username', requireAuth, async (c) => {

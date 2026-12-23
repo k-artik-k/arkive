@@ -455,7 +455,8 @@ export function astHasRegex(node) {
 // Wrap SQL boolean expression so NULLs evaluate strictly to 0, preventing 3-valued NOT/AND bugs
 function compileLeafToSql(leaf, params, nowTimestamp) {
   const v = leaf.value;
-  const effectiveDateExpr = "COALESCE(NULLIF(date_tag, ''), substr(created_at, 1, 10))";
+  const effectiveDateExpr =
+    "COALESCE(NULLIF(date_tag, ''), substr(CASE WHEN is_draft = 0 AND scheduled_at IS NOT NULL THEN scheduled_at ELSE created_at END, 1, 10))";
 
   if (leaf.field === 'title') {
     params.push(v);
@@ -589,7 +590,9 @@ export function evalSearchAst(node, ctx, nowTimestamp) {
   const subtitle = isTimeLocked ? '' : ctx.subtitle || '';
   const bodyPlain = isTimeLocked || ctx.passphrase_hash ? '' : stripBasicHtml(ctx.body || '');
   const bodyRaw = isTimeLocked || ctx.passphrase_hash ? '' : ctx.body || '';
-  const effectiveDate = ctx.date_tag || String(ctx.created_at || '').slice(0, 10);
+  const effectiveDate =
+    ctx.date_tag ||
+    String(!ctx.is_draft && ctx.scheduled_at ? ctx.scheduled_at : ctx.created_at || '').slice(0, 10);
   const mood = ctx.mood || '';
   const tagNames = ctx.tagNames || [];
   const spaceName = ctx.spaceName || '';

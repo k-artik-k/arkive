@@ -483,7 +483,7 @@ export default function SpaceSettings() {
                 ariaLabel="Member permission role"
                 options={[
                   { value: 'reader', label: 'Reader (view only)' },
-                  { value: 'contributor', label: 'Contributor (can post)' },
+                  { value: 'contributor', label: 'Contributor (can post & edit)' },
                 ]}
               />
               <button

@@ -218,9 +218,23 @@ export function extractOwnedMediaKeys(bodyText, userId) {
   return [...keys];
 }
 
+export const PUBLISHED_AT_SQL =
+  "(CASE WHEN is_draft = 0 AND scheduled_at IS NOT NULL THEN scheduled_at ELSE created_at END)";
+
+export function getEffectivePublishTimestamp(row) {
+  if (!row) return null;
+  if (!row.is_draft && row.scheduled_at) return row.scheduled_at;
+  return row.created_at;
+}
+
 export function normalizePostRow(row, spaceMap, tagsByPost, authorMap, nowTimestamp) {
   const isTimeLocked = Boolean(row.unlock_at && nowTimestamp && row.unlock_at > nowTimestamp);
   const isScheduled = Boolean(!row.is_draft && row.scheduled_at && nowTimestamp && row.scheduled_at > nowTimestamp);
+  const publishedAt = getEffectivePublishTimestamp(row);
+  const effectiveCreatedAt =
+    !row.is_draft && row.scheduled_at && (!nowTimestamp || row.scheduled_at <= nowTimestamp)
+      ? row.scheduled_at
+      : row.created_at;
   return {
     id: row.id,
     user_id: row.user_id,
@@ -238,17 +252,52 @@ export function normalizePostRow(row, spaceMap, tagsByPost, authorMap, nowTimest
     vanish_at: row.vanish_at || null,
     unlock_at: row.unlock_at || null,
     scheduled_at: row.scheduled_at || null,
+    published_at: publishedAt,
     is_time_locked: isTimeLocked,
     is_scheduled: isScheduled,
     mood: row.mood || null,
     deleted_at: row.deleted_at || null,
     space_id: row.space_id || null,
-    created_at: row.created_at,
+    last_edited_by: row.last_edited_by || null,
+    last_edited_at: row.last_edited_at || null,
+    created_at: effectiveCreatedAt,
     updated_at: row.updated_at,
     spaces: row.space_id ? spaceMap.get(row.space_id) || null : null,
     post_tags: tagsByPost.get(row.id) || [],
     author: authorMap?.get(row.user_id) || null,
+    editor: row.last_edited_by ? authorMap?.get(row.last_edited_by) || null : null,
   };
+}
+
+export const ACHIEVEMENT_SPECS = [
+  { id: 'first_entry', title: 'First Ink', description: 'Publish your first entry', metric: 'totalEntries', target: 1, icon: 'feather' },
+  { id: 'streak_3', title: '3-Day Rhythm', description: 'Write 3 consecutive days', metric: 'longestStreak', target: 3, icon: 'flame' },
+  { id: 'streak_7', title: '7-Day Week', description: 'Complete a full 7-day streak', metric: 'longestStreak', target: 7, icon: 'flame' },
+  { id: 'entries_10', title: '10 Entries', description: 'Preserve 10 moments in your archive', metric: 'totalEntries', target: 10, icon: 'book' },
+  { id: 'streak_21', title: '21-Day Habit', description: 'Maintain a 21-day writing streak', metric: 'longestStreak', target: 21, icon: 'compass' },
+  { id: 'streak_30', title: '30-Day Chapter', description: 'Write every day for 30 days', metric: 'longestStreak', target: 30, icon: 'crown' },
+  { id: 'entries_50', title: '50 Entries', description: 'Build a 50-entry collection', metric: 'totalEntries', target: 50, icon: 'archive' },
+  { id: 'entries_100', title: 'Century Archive', description: 'Reach 100 diary entries', metric: 'totalEntries', target: 100, icon: 'star' },
+];
+
+export function computeAchievements({ totalEntries = 0, longestStreak = 0, currentStreak = 0 } = {}) {
+  const effectiveStreak = Math.max(Number(longestStreak) || 0, Number(currentStreak) || 0);
+  const total = Number(totalEntries) || 0;
+  return ACHIEVEMENT_SPECS.map((spec) => {
+    const target = Number(spec.targetNum ?? spec.target);
+    const rawProgress = spec.metric === 'longestStreak' ? effectiveStreak : total;
+    const progress = Math.min(rawProgress, target);
+    return {
+      id: spec.id,
+      title: spec.title,
+      description: spec.description,
+      metric: spec.metric,
+      target,
+      progress,
+      unlocked: rawProgress >= target,
+      icon: spec.icon,
+    };
+  });
 }
 
 export function computeCalendarStats(posts) {
@@ -257,7 +306,10 @@ export function computeCalendarStats(posts) {
   const moodCounts = {};
 
   for (const post of list) {
-    const effectiveDay = post.effective_date || post.date_tag || (post.created_at || '').slice(0, 10);
+    const effectiveDay =
+      post.effective_date ||
+      post.date_tag ||
+      String(!post.is_draft && post.scheduled_at ? post.scheduled_at : post.created_at || '').slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(effectiveDay)) {
       daySet.add(effectiveDay);
     }

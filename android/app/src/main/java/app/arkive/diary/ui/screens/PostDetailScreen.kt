@@ -78,10 +78,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 private val REACTION_ITEMS = listOf(
-    "heart" to "Heart",
-    "spark" to "Inspire",
-    "leaf" to "Calm",
-    "light" to "Reflect",
+    "heart" to "Love",
+    "clap" to "Appreciate",
+    "smile" to "Smile",
+    "insight" to "Insightful",
+    "bookmark" to "Save",
+    "star" to "Notable",
+    "dislike" to "Dislike",
 )
 
 @Composable
@@ -155,6 +158,10 @@ private fun SinglePostDetailPage(
     var unlockBusy by remember(postId) { mutableStateOf(false) }
     var showMenu by remember(postId) { mutableStateOf(false) }
     var confirmDelete by remember(postId) { mutableStateOf(false) }
+    var showEditorsDialog by remember(postId) { mutableStateOf(false) }
+    var editorMembers by remember(postId) { mutableStateOf(listOf<app.arkive.diary.data.model.EditorCandidate>()) }
+    var selectedEditors by remember(postId) { mutableStateOf(setOf<String>()) }
+    var deleteVoteBusy by remember(postId) { mutableStateOf(false) }
     var lightboxUrl by remember(postId) { mutableStateOf("") }
     var commentText by remember(postId) { mutableStateOf("") }
     var commentBusy by remember(postId) { mutableStateOf(false) }
@@ -191,7 +198,8 @@ private fun SinglePostDetailPage(
 
             val p = post
             val isOwner = p != null && p.userId == state.user?.id
-            if (isOwner && !p!!.isTimeLocked) {
+            val canEdit = p != null && (isOwner || p.canEdit) && !p.isTimeLocked
+            if (canEdit) {
                 TextButton(onClick = onEdit) {
                     ArkiveIcon(ArkiveIconKind.EDIT, size = 16.dp, tint = c.accent)
                     Spacer(modifier = Modifier.width(4.dp))
@@ -222,6 +230,21 @@ private fun SinglePostDetailPage(
                                 vm.showToast("Link copied.")
                             },
                         )
+                        if (p.canManageEditors) {
+                            DropdownMenuItem(
+                                text = { Text("Manage Edit Access", color = c.text) },
+                                onClick = {
+                                    showMenu = false
+                                    scope.launch {
+                                        runCatching { vm.api.getPostEditors(p.id) }.onSuccess { res ->
+                                            editorMembers = res.members
+                                            selectedEditors = res.editorIds.toSet()
+                                            showEditorsDialog = true
+                                        }.onFailure { vm.showToast(it.message ?: "Unable to load access.", true) }
+                                    }
+                                },
+                            )
+                        }
                         if (isOwner) {
                             DropdownMenuItem(
                                 text = { Text(if (p.isPinned) "Unpin" else "Pin", color = c.text) },
@@ -245,8 +268,10 @@ private fun SinglePostDetailPage(
                                     }
                                 },
                             )
+                        }
+                        if (isOwner || canEdit) {
                             DropdownMenuItem(
-                                text = { Text("Move to Trash", color = c.danger) },
+                                text = { Text(if (p.spaceId != null && !p.isDraft) "Delete Post" else "Move to Trash", color = c.danger) },
                                 onClick = {
                                     showMenu = false
                                     confirmDelete = true
@@ -329,6 +354,84 @@ private fun SinglePostDetailPage(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 8.dp),
             ) {
+                current.deleteRequest?.takeIf { it.status == "pending" }?.let { delReq ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = c.danger.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, c.danger.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "Delete requested by @${delReq.requester?.username ?: "member"}",
+                                color = c.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "${delReq.approvedCount}/${delReq.requiredCount} accepted" +
+                                    if (delReq.pendingUsers.isNotEmpty()) " · Waiting for ${delReq.pendingUsers.joinToString(", ") { "@${it.username}" }}" else "",
+                                color = c.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (delReq.canVote && delReq.myVote != "approve") {
+                                    Button(
+                                        enabled = !deleteVoteBusy,
+                                        onClick = {
+                                            scope.launch {
+                                                deleteVoteBusy = true
+                                                runCatching { vm.api.respondDeleteRequest(current.id, "approve") }.onSuccess { res ->
+                                                    if (res.deleted) {
+                                                        vm.showToast("Shared post moved to Trash.")
+                                                        vm.refreshHomeAll()
+                                                        onBack()
+                                                    } else {
+                                                        post = current.copy(deleteRequest = res.deleteRequest)
+                                                        vm.showToast("Accepted delete request.")
+                                                    }
+                                                }
+                                                deleteVoteBusy = false
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                                    ) { Text("Accept Delete", fontSize = 12.sp) }
+                                }
+                                if (delReq.canVote) {
+                                    OutlinedButton(
+                                        enabled = !deleteVoteBusy,
+                                        onClick = {
+                                            scope.launch {
+                                                deleteVoteBusy = true
+                                                runCatching { vm.api.respondDeleteRequest(current.id, "reject") }.onSuccess {
+                                                    post = current.copy(deleteRequest = null)
+                                                    vm.showToast("Deletion declined.")
+                                                }
+                                                deleteVoteBusy = false
+                                            }
+                                        },
+                                    ) { Text("Decline", color = c.text, fontSize = 12.sp) }
+                                }
+                                if (delReq.canCancel) {
+                                    TextButton(
+                                        enabled = !deleteVoteBusy,
+                                        onClick = {
+                                            scope.launch {
+                                                deleteVoteBusy = true
+                                                runCatching { vm.api.respondDeleteRequest(current.id, "cancel") }.onSuccess {
+                                                    post = current.copy(deleteRequest = null)
+                                                    vm.showToast("Request cancelled.")
+                                                }
+                                                deleteVoteBusy = false
+                                            }
+                                        },
+                                    ) { Text("Cancel Request", color = c.textMuted, fontSize = 12.sp) }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Text(current.title, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp)
                 if (current.subtitle.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -342,11 +445,17 @@ private fun SinglePostDetailPage(
                 ) {
                     current.postTags.mapNotNull { it.tags }.forEach { tag -> TagPillView(tag = tag) }
                     current.spaces?.let { BadgePill(it.name, c.bgElevated, c.textSecondary) }
+                    if (current.userId != state.user?.id && current.author != null) {
+                        BadgePill("by @${current.author.username}", c.bgElevated, c.textMuted)
+                    }
+                    if (current.editor != null && current.lastEditedBy != null && current.lastEditedBy != current.userId) {
+                        BadgePill("edited by @${current.editor.username}", c.bgElevated, c.textMuted)
+                    }
                     if (current.isDraft) BadgePill("Draft", c.bgElevated, c.textMuted)
                     if (current.isScheduled) BadgePill("Scheduled · ${formatDateTimeLocalFriendly(current.scheduledAt)}", c.accentDim, c.accent)
                     if (!current.vanishAt.isNullOrBlank()) BadgePill("Vanishes ${formatDisplayDate(current.vanishAt)}", c.bgElevated, c.danger)
                     Text(
-                        formatDisplayDate(current.dateTag ?: current.createdAt),
+                        formatDisplayDate(current.dateTag ?: current.publishedAt ?: current.createdAt),
                         color = c.textMuted,
                         fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.CenterVertically),
@@ -387,7 +496,10 @@ private fun SinglePostDetailPage(
 
                 if (current.canInteract && !current.isDraft) {
                     Spacer(modifier = Modifier.height(24.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         val map = current.reactions.associateBy { it.emoji }
                         REACTION_ITEMS.forEach { (key, label) ->
                             val item = map[key]
@@ -522,22 +634,112 @@ private fun SinglePostDetailPage(
     }
 
     if (confirmDelete && post != null) {
+        val isSharedPublished = post!!.spaceId != null && !post!!.isDraft
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             containerColor = c.bgSurface,
-            title = { Text("Move to Trash", color = c.text) },
-            text = { Text("Move \"${post!!.title}\" to Trash? You can restore it within 30 days.", color = c.textMuted) },
+            title = { Text(if (isSharedPublished) "Delete Shared Post" else "Move to Trash", color = c.text) },
+            text = {
+                Text(
+                    if (isSharedPublished) {
+                        "If other members belong to this space, a delete request will be sent and everyone must accept before deletion."
+                    } else {
+                        "Move \"${post!!.title}\" to Trash? You can restore it within 30 days."
+                    },
+                    color = c.textMuted,
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
                         confirmDelete = false
-                        vm.movePostToTrash(post!!)
-                        onBack()
+                        scope.launch {
+                            runCatching { vm.api.deletePost(post!!.id, permanent = false) }.onSuccess { res ->
+                                if (res.pendingApproval) {
+                                    post = post!!.copy(deleteRequest = res.deleteRequest)
+                                    vm.showToast("Delete request sent. Other members must accept.")
+                                } else {
+                                    vm.showToast("Moved to Trash.")
+                                    vm.refreshHomeAll()
+                                    onBack()
+                                }
+                            }.onFailure { vm.showToast(it.message ?: "Unable to delete.", true) }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
-                ) { Text("Move to Trash") }
+                ) { Text(if (isSharedPublished) "Confirm Delete" else "Move to Trash") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = c.textMuted) } },
+        )
+    }
+
+    if (showEditorsDialog && post != null) {
+        AlertDialog(
+            onDismissRequest = { showEditorsDialog = false },
+            containerColor = c.bgSurface,
+            title = { Text("Manage Edit Access", color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Contributors already have edit permission. Tap members to grant or revoke edit access on this post.",
+                        color = c.textMuted,
+                        fontSize = 12.sp,
+                    )
+                    if (editorMembers.isEmpty()) {
+                        Text("No other members in this space.", color = c.textMuted, fontSize = 12.5.sp)
+                    } else {
+                        editorMembers.forEach { m ->
+                            val active = m.inherited || (m.id in selectedEditors)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) c.accentDim else c.bgElevated,
+                                border = BorderStroke(1.dp, if (active) c.accent else c.border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !m.inherited) {
+                                        selectedEditors = if (m.id in selectedEditors) {
+                                            selectedEditors - m.id
+                                        } else {
+                                            selectedEditors + m.id
+                                        }
+                                    },
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Text("@${m.username}", color = c.text, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        when {
+                                            m.inherited -> "${m.spaceRole} (auto)"
+                                            active -> "Can edit"
+                                            else -> m.spaceRole
+                                        },
+                                        color = if (active) c.accent else c.textMuted,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            runCatching { vm.api.updatePostEditors(post!!.id, selectedEditors.toList()) }.onSuccess {
+                                showEditorsDialog = false
+                                reload()
+                                vm.showToast("Edit access saved.")
+                            }.onFailure { vm.showToast(it.message ?: "Failed to save.", true) }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.accentContrast),
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showEditorsDialog = false }) { Text("Close", color = c.textMuted) } },
         )
     }
 

@@ -56,9 +56,14 @@
 
 .sidebar-item.active {
   color: var(--text);
-  background: rgba(185, 77, 63, 0.14);
+  background: var(--accent-dim);
+  box-shadow: inset 3px 0 0 var(--accent);
   opacity: 1;
   font-weight: 600;
+}
+
+.sidebar-item.active .sidebar-item-icon {
+  color: var(--accent);
 }
 
 .sidebar-item-icon {
@@ -217,8 +222,8 @@
 }
 
 .sidebar-add-btn:hover {
-  color: var(--text);
-  border-color: var(--text-muted);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .sidebar-add-icon {
@@ -268,8 +273,8 @@
 }
 
 .sidebar-toggle-btn:hover {
-  color: var(--text);
-  border-color: var(--text-muted);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .hamburger-icon {

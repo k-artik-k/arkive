@@ -22,9 +22,13 @@ export default function PostActionsMenu({
   postId,
   shareUrl,
   canManage = false,
+  canEdit = false,
+  canDelete = false,
+  canManageEditors = false,
   isDraft = false,
   isPinned = false,
   onEdit,
+  onManageEditors,
   onOrganize,
   onDuplicate,
   onTogglePin,
@@ -88,30 +92,41 @@ export default function PostActionsMenu({
 
       {open && (
         <div className="post-actions-dropdown">
-          {canManage && (
+          {(canManage || canEdit || canManageEditors) && (
             <>
-              <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onEdit)}>
-                Edit Post
-              </button>
-              <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onOrganize)}>
-                Move / Tags
-              </button>
-              <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onDuplicate)}>
-                Duplicate as Draft
-              </button>
-              <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onTogglePin)}>
-                {isPinned ? 'Unpin Post' : 'Pin Post'}
-              </button>
-              <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onToggleDraft)}>
-                {isDraft ? 'Publish Post' : 'Mark as Draft'}
-              </button>
+              {(canManage || canEdit) && onEdit && (
+                <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onEdit)}>
+                  Edit Post
+                </button>
+              )}
+              {canManageEditors && onManageEditors && (
+                <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onManageEditors)}>
+                  Edit Access
+                </button>
+              )}
+              {canManage && (
+                <>
+                  <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onOrganize)}>
+                    Move / Tags
+                  </button>
+                  <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onDuplicate)}>
+                    Duplicate as Draft
+                  </button>
+                  <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onTogglePin)}>
+                    {isPinned ? 'Unpin Post' : 'Pin Post'}
+                  </button>
+                  <button className="post-actions-item" onClick={(event) => handleMenuAction(event, onToggleDraft)}>
+                    {isDraft ? 'Publish Post' : 'Mark as Draft'}
+                  </button>
+                </>
+              )}
               <div className="post-actions-divider" />
             </>
           )}
           <button className="post-actions-item" onClick={handleCopy}>
             {copied ? 'Copied' : 'Copy link'}
           </button>
-          {canManage && (
+          {(canManage || canDelete) && (
             <button className="post-actions-item danger" onClick={handleDeleteClick}>
               Delete Post
             </button>

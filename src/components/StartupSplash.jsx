@@ -106,7 +106,7 @@ export default function StartupSplash({ onDone }) {
             <path
               className="startup-ribbon"
               d="M67.5 74 L67.5 88 L70 85.4 L72.5 88 L72.5 74 Z"
-              fill="#b94d3f"
+              fill="var(--accent, #b94d3f)"
             />
           </svg>
         </div>

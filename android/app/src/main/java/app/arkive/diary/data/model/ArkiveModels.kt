@@ -84,6 +84,7 @@ data class Space(
     val hidden: Boolean = false,
     val muted: Boolean = false,
     @SerialName("unread_count") val unreadCount: Int = 0,
+    @SerialName("pending_delete_count") val pendingDeleteCount: Int = 0,
     @SerialName("member_count") val memberCount: Int = 0,
     @SerialName("is_shared") val isShared: Boolean = false,
     @SerialName("has_dated_posts") val hasDatedPosts: Boolean = false,
@@ -140,6 +141,66 @@ data class PostComment(
 )
 
 @Serializable
+data class DeleteRequestSummary(
+    val id: String = "",
+    @SerialName("post_id") val postId: String = "",
+    @SerialName("space_id") val spaceId: String = "",
+    @SerialName("post_title") val postTitle: String = "",
+    @SerialName("requested_by") val requestedBy: String = "",
+    val requester: AuthorInfo? = null,
+    val status: String = "pending",
+    @SerialName("required_count") val requiredCount: Int = 0,
+    @SerialName("approved_count") val approvedCount: Int = 0,
+    @SerialName("approved_users") val approvedUsers: List<AuthorInfo> = emptyList(),
+    @SerialName("pending_users") val pendingUsers: List<AuthorInfo> = emptyList(),
+    @SerialName("my_vote") val myVote: String? = null,
+    @SerialName("can_vote") val canVote: Boolean = false,
+    @SerialName("can_cancel") val canCancel: Boolean = false,
+)
+
+@Serializable
+data class EditorCandidate(
+    val id: String = "",
+    val username: String = "",
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("space_role") val spaceRole: String = "reader",
+    @SerialName("can_edit") val canEdit: Boolean = false,
+    val inherited: Boolean = false,
+)
+
+@Serializable
+data class PostEditorsResponse(
+    @SerialName("can_manage") val canManage: Boolean = false,
+    val members: List<EditorCandidate> = emptyList(),
+    @SerialName("editor_ids") val editorIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class BlockedUser(
+    val id: String = "",
+    val username: String = "",
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class BlockedUsersResponse(val blocked: List<BlockedUser> = emptyList())
+
+@Serializable
+data class AchievementItem(
+    val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val metric: String = "",
+    val target: Int = 1,
+    val progress: Int = 0,
+    val unlocked: Boolean = false,
+    val icon: String = "star",
+)
+
+@Serializable
 data class Post(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
@@ -157,19 +218,27 @@ data class Post(
     @SerialName("vanish_at") val vanishAt: String? = null,
     @SerialName("unlock_at") val unlockAt: String? = null,
     @SerialName("scheduled_at") val scheduledAt: String? = null,
+    @SerialName("published_at") val publishedAt: String? = null,
     @SerialName("is_time_locked") val isTimeLocked: Boolean = false,
     @SerialName("is_scheduled") val isScheduled: Boolean = false,
     @SerialName("deleted_at") val deletedAt: String? = null,
     @SerialName("space_id") val spaceId: String? = null,
+    @SerialName("last_edited_by") val lastEditedBy: String? = null,
+    @SerialName("last_edited_at") val lastEditedAt: String? = null,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
     val spaces: SpaceRef? = null,
     @SerialName("post_tags") val postTags: List<PostTagJoin> = emptyList(),
     val author: AuthorInfo? = null,
+    val editor: AuthorInfo? = null,
     val backlinks: List<BacklinkItem> = emptyList(),
     val reactions: List<PostReaction> = emptyList(),
     val comments: List<PostComment> = emptyList(),
     @SerialName("can_interact") val canInteract: Boolean = false,
+    @SerialName("can_edit") val canEdit: Boolean = false,
+    @SerialName("can_manage_editors") val canManageEditors: Boolean = false,
+    val editors: List<AuthorInfo> = emptyList(),
+    @SerialName("delete_request") val deleteRequest: DeleteRequestSummary? = null,
     @SerialName("space_role") val spaceRole: String? = null,
 )
 
@@ -182,6 +251,7 @@ data class PostsFeedResponse(
     val unreadCount: Int = 0,
     @SerialName("lastReadAt") val lastReadAt: String? = null,
     @SerialName("myRole") val myRole: String = "owner",
+    val pendingDeleteRequests: List<DeleteRequestSummary> = emptyList(),
 )
 
 @Serializable
@@ -264,7 +334,11 @@ data class MomentumResponse(
     val currentStreak: Int = 0,
     val longestStreak: Int = 0,
     val monthEntries: Int = 0,
+    val weekEntries: Int = 0,
     val totalEntries: Int = 0,
+    val activeDaysTotal: Int = 0,
+    val achievements: List<AchievementItem> = emptyList(),
+    val nextMilestone: AchievementItem? = null,
     val last7: List<MomentumDay> = emptyList(),
 )
 
@@ -393,7 +467,25 @@ data class ImportResponse(
 )
 
 @Serializable
+data class DeletePostResponse(
+    val ok: Boolean = true,
+    @SerialName("pending_approval") val pendingApproval: Boolean = false,
+    @SerialName("delete_request") val deleteRequest: DeleteRequestSummary? = null,
+    val trashed: Boolean = false,
+    val permanent: Boolean = false,
+)
+
+@Serializable
+data class DeleteRespondResponse(
+    val ok: Boolean = true,
+    val deleted: Boolean = false,
+    val status: String = "",
+    @SerialName("delete_request") val deleteRequest: DeleteRequestSummary? = null,
+)
+
+@Serializable
 data class OkResponse(
     val ok: Boolean = true,
     val message: String? = null,
+    @SerialName("pending_approval_count") val pendingApprovalCount: Int = 0,
 )

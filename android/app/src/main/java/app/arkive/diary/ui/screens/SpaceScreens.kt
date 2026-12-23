@@ -217,8 +217,9 @@ private fun SpaceRowCard(space: Space, onClick: () -> Unit) {
                     fontSize = 12.sp,
                 )
             }
-            if (space.unreadCount > 0) {
-                BadgePill("(${space.unreadCount})", c.accent, c.accentContrast)
+            val badge = space.unreadCount + space.pendingDeleteCount
+            if (badge > 0) {
+                BadgePill("($badge)", c.accent, c.accentContrast)
             }
             Spacer(modifier = Modifier.width(6.dp))
             ArkiveIcon(ArkiveIconKind.CHEVRON_RIGHT, size = 16.dp, tint = c.textMuted)
@@ -330,10 +331,55 @@ fun SpaceDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
+                            items(state.spacePendingDeleteRequests, key = { "del-${it.id}" }) { delReq ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = c.danger.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, c.danger.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Delete requested: ${delReq.postTitle}", color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                        Text(
+                                            "By @${delReq.requester?.username ?: "member"} · ${delReq.approvedCount}/${delReq.requiredCount} accepted",
+                                            color = c.textSecondary,
+                                            fontSize = 12.sp,
+                                        )
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(onClick = { onOpenPost(delReq.postId, orderedIds) }) {
+                                                Text("Open", color = c.text, fontSize = 12.sp)
+                                            }
+                                            if (delReq.canVote && delReq.myVote != "approve") {
+                                                Button(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            runCatching { vm.api.respondDeleteRequest(delReq.postId, "approve") }.onSuccess {
+                                                                vm.openSpace(spaceId)
+                                                                vm.showToast(if (it.deleted) "Shared post deleted." else "Accepted delete request.")
+                                                            }
+                                                        }
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                                                ) { Text("Accept", fontSize = 12.sp) }
+                                            }
+                                            if (delReq.canVote) {
+                                                OutlinedButton(onClick = {
+                                                    scope.launch {
+                                                        runCatching { vm.api.respondDeleteRequest(delReq.postId, "reject") }.onSuccess {
+                                                            vm.openSpace(spaceId)
+                                                            vm.showToast("Deletion declined.")
+                                                        }
+                                                    }
+                                                }) { Text("Decline", color = c.text, fontSize = 12.sp) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             items(state.spacePinned + state.spacePosts, key = { it.id }) { post ->
                                 PostCardItem(
                                     post = post,
-                                    canManage = post.userId == state.user?.id,
+                                    canManage = post.userId == state.user?.id || (canWrite && post.passphraseHash == null && !post.isTimeLocked),
                                     showAuthor = post.userId != state.user?.id,
                                     onOpen = { onOpenPost(post.id, orderedIds) },
                                     onTogglePin = { vm.togglePin(post) },
@@ -606,6 +652,9 @@ fun SpaceSettingsScreen(
                                         .onSuccess { vm.openSpace(sp.id) }
                                 }
                             }) { Text("Remove", color = c.danger, fontSize = 12.sp) }
+                            TextButton(onClick = {
+                                vm.blockUser(m.memberUsername)
+                            }) { Text("Block", color = c.danger, fontSize = 12.sp) }
                         }
                     }
                 }

@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
+import StreakModal, { AchievementGlyph } from '../components/StreakModal';
 import TagPill from '../components/TagPill';
 import ConfirmDialog from '../components/ConfirmDialog';
 import LoadingSkeleton from '../components/LoadingSkeleton';
@@ -98,8 +99,12 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const [quickText, setQuickText] = useState('');
   const [quickSaving, setQuickSaving] = useState(false);
   const [momentum, setMomentum] = useState(null);
+  const [showStreakModal, setShowStreakModal] = useState(false);
+  const [streakCelebrate, setStreakCelebrate] = useState(false);
+  const [newlyUnlocked, setNewlyUnlocked] = useState([]);
   const [promptIndex, setPromptIndex] = useState(() => new Date().getDate() % DAILY_PROMPTS.length);
   const quickInputRef = useRef(null);
+  const celebrateTimerRef = useRef(null);
 
   // Bulk select state
   const [selectMode, setSelectMode] = useState(false);
@@ -147,16 +152,59 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  const processMomentumUpdate = useCallback((momRes) => {
+    if (!momRes) return;
+    setMomentum(momRes);
+    if (!user?.id) return;
+    const key = `arkive_momentum_seen:${user.id}`;
+    const unlockedIds = (momRes.achievements || []).filter((a) => a.unlocked).map((a) => a.id);
+    try {
+      const raw = localStorage.getItem(key);
+      const nextBaseline = {
+        date: momRes.today || '',
+        todayCount: Number(momRes.todayCount || 0),
+        currentStreak: Number(momRes.currentStreak || 0),
+        unlockedIds,
+      };
+      if (!raw) {
+        localStorage.setItem(key, JSON.stringify(nextBaseline));
+        return;
+      }
+      const prev = JSON.parse(raw);
+      const prevUnlocked = new Set(Array.isArray(prev.unlockedIds) ? prev.unlockedIds : []);
+      const unlockedNow = (momRes.achievements || []).filter((a) => a.unlocked && !prevUnlocked.has(a.id));
+      const extendedStreak = Boolean(
+        momRes.postedToday &&
+          ((Number(momRes.currentStreak || 0) > Number(prev.currentStreak || 0)) ||
+            (prev.date !== momRes.today && Number(momRes.todayCount || 0) > 0) ||
+            (prev.date === momRes.today && Number(prev.todayCount || 0) === 0 && Number(momRes.todayCount || 0) > 0))
+      );
+      localStorage.setItem(key, JSON.stringify(nextBaseline));
+      if (extendedStreak || unlockedNow.length > 0) {
+        setStreakCelebrate(true);
+        clearTimeout(celebrateTimerRef.current);
+        celebrateTimerRef.current = setTimeout(() => setStreakCelebrate(false), 2600);
+      }
+      if (unlockedNow.length > 0) {
+        setNewlyUnlocked(unlockedNow);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [user?.id]);
+
+  useEffect(() => () => clearTimeout(celebrateTimerRef.current), []);
+
   const loadMomentum = useCallback(async () => {
     if (!user?.id) return;
     try {
       const days = getLast7LocalDays();
       const res = await apiGetMomentum(days.map((d) => d.date));
-      setMomentum(res);
+      processMomentumUpdate(res);
     } catch {
       // non-fatal momentum fetch
     }
-  }, [user?.id]);
+  }, [user?.id, processMomentumUpdate]);
 
   // Load tags, writable spaces, momentum, and On This Day memories
   useEffect(() => {
@@ -179,13 +227,13 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
       const writable = [...(spaceRes.owned || []), ...(spaceRes.shared || []).filter((s) => s.my_role === 'contributor')];
       setAllSpaces(writable);
       setOnThisDayPosts(otdRes.posts || []);
-      if (momRes) setMomentum(momRes);
+      if (momRes) processMomentumUpdate(momRes);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [user?.id]);
+  }, [user?.id, processMomentumUpdate]);
 
   // Sync URL ?tag=... parameter to selectedTag chip
   useEffect(() => {
@@ -455,11 +503,18 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
     if (ids.length === 0) return;
     setBulkBusy(true);
     try {
-      await apiBulkPosts({ post_ids: ids, action, ...extra });
+      const res = await apiBulkPosts({ post_ids: ids, action, ...extra });
       setSelectedIds(new Set());
       setSelectMode(false);
       setConfirmBulkTrash(false);
       invalidateFeedCache();
+      if (res?.pending_approval_count > 0) {
+        notifyToast(
+          `${res.pending_approval_count} shared post(s) require approval from space members before deletion.`,
+          'info'
+        );
+        window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+      }
       await loadInitial(true);
     } catch (err) {
       notifyError(err);
@@ -540,6 +595,8 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const last7Days = getLast7LocalDays();
   const momentumCountMap = new Map((momentum?.last7 || []).map((item) => [item.date, item.count]));
   const currentPrompt = DAILY_PROMPTS[promptIndex % DAILY_PROMPTS.length];
+  const achievementsList = Array.isArray(momentum?.achievements) ? momentum.achievements : [];
+  const unlockedAchievementCount = achievementsList.filter((a) => a.unlocked).length;
 
   function handleUsePrompt() {
     setQuickText((prev) => (prev.trim() ? prev : `${currentPrompt} — `));
@@ -547,62 +604,114 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   }
 
   const momentumStrip = momentum && !isFiltering && (
-    <div className="home-momentum-bar">
-      <div className="home-momentum-left">
-        <div className="home-streak-dots" aria-label="Last 7 days writing cadence">
-          {last7Days.map((day) => {
-            const cnt = momentumCountMap.get(day.date) || 0;
-            return (
-              <span
-                key={day.date}
-                className={`home-streak-day ${cnt > 0 ? 'done' : ''} ${day.isToday ? 'today' : ''}`}
-                title={`${day.date}: ${cnt} ${cnt === 1 ? 'entry' : 'entries'}`}
-              >
-                {day.label}
+    <>
+      <div className={`home-momentum-bar ${streakCelebrate ? 'celebrating' : ''}`}>
+        <div className="home-momentum-left">
+          <button
+            type="button"
+            className="home-streak-trigger"
+            onClick={() => setShowStreakModal(true)}
+            title="View streaks and achievements"
+          >
+            <div className="home-streak-dots" aria-label="Last 7 days writing cadence">
+              {last7Days.map((day) => {
+                const cnt = momentumCountMap.get(day.date) || 0;
+                return (
+                  <span
+                    key={day.date}
+                    className={`home-streak-day ${cnt > 0 ? 'done' : ''} ${day.isToday ? 'today' : ''} ${day.isToday && cnt > 0 && streakCelebrate ? 'pulse' : ''}`}
+                    title={`${day.date}: ${cnt} ${cnt === 1 ? 'entry' : 'entries'}`}
+                  >
+                    {day.label}
+                  </span>
+                );
+              })}
+            </div>
+            <div className="home-momentum-stats">
+              <span className="home-momentum-streak">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 2c.5 4-2 6-2 9a4 4 0 0 0 8 0c0-2-1-4-2-5 0 2-1.5 3-2.5 3 .5-2.5.5-5-1.5-7z" />
+                  <path d="M8.5 14.5A4.5 4.5 0 0 0 13 21a4.5 4.5 0 0 0 4.5-4.5" />
+                </svg>
+                <span>
+                  {momentum.currentStreak > 0
+                    ? `${momentum.currentStreak}d streak`
+                    : 'Start your streak'}
+                </span>
               </span>
-            );
-          })}
+              <span className="home-momentum-sep">·</span>
+              <span>{momentum.monthEntries} this month</span>
+              {achievementsList.length > 0 && (
+                <>
+                  <span className="home-momentum-sep">·</span>
+                  <span className="home-achievement-pill">
+                    {unlockedAchievementCount}/{achievementsList.length} badges
+                  </span>
+                </>
+              )}
+            </div>
+          </button>
         </div>
-        <div className="home-momentum-stats">
-          <span className="home-momentum-streak">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 2c.5 4-2 6-2 9a4 4 0 0 0 8 0c0-2-1-4-2-5 0 2-1.5 3-2.5 3 .5-2.5.5-5-1.5-7z" />
-              <path d="M8.5 14.5A4.5 4.5 0 0 0 13 21a4.5 4.5 0 0 0 4.5-4.5" />
+
+        <div className="home-momentum-prompt">
+          <button
+            type="button"
+            className="home-prompt-use"
+            onClick={handleUsePrompt}
+            title="Use this reflection prompt"
+          >
+            {currentPrompt}
+          </button>
+          <button
+            type="button"
+            className="home-prompt-next"
+            onClick={() => setPromptIndex((prev) => (prev + 1) % DAILY_PROMPTS.length)}
+            title="Next prompt"
+            aria-label="Next reflection prompt"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="23 4 23 10 17 10" />
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
             </svg>
-            <span>
-              {momentum.currentStreak > 0
-                ? `${momentum.currentStreak}d streak`
-                : 'Start your streak'}
-            </span>
-          </span>
-          <span className="home-momentum-sep">·</span>
-          <span>{momentum.monthEntries} this month</span>
+          </button>
         </div>
       </div>
 
-      <div className="home-momentum-prompt">
-        <button
-          type="button"
-          className="home-prompt-use"
-          onClick={handleUsePrompt}
-          title="Use this reflection prompt"
-        >
-          {currentPrompt}
-        </button>
-        <button
-          type="button"
-          className="home-prompt-next"
-          onClick={() => setPromptIndex((prev) => (prev + 1) % DAILY_PROMPTS.length)}
-          title="Next prompt"
-          aria-label="Next reflection prompt"
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="23 4 23 10 17 10" />
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-          </svg>
-        </button>
-      </div>
-    </div>
+      {newlyUnlocked.length > 0 && (
+        <div className="home-achievement-banner" role="status">
+          <div className="home-achievement-banner-left">
+            <span className="home-achievement-banner-icon">
+              <AchievementGlyph icon={newlyUnlocked[0].icon} size={15} />
+            </span>
+            <div className="home-achievement-banner-copy">
+              <strong>
+                {newlyUnlocked.length === 1
+                  ? `Milestone unlocked: ${newlyUnlocked[0].title}`
+                  : `${newlyUnlocked.length} milestones unlocked`}
+              </strong>
+              <span>{newlyUnlocked[0].description}</span>
+            </div>
+          </div>
+          <div className="home-achievement-banner-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowStreakModal(true)}
+            >
+              View badges
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setNewlyUnlocked([])}
+              aria-label="Dismiss milestone notification"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 
   const quickThoughtBar = (
@@ -806,6 +915,17 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
           danger
           onConfirm={() => runBulkAction('trash')}
           onCancel={() => setConfirmBulkTrash(false)}
+        />
+      )}
+
+      {showStreakModal && momentum && (
+        <StreakModal
+          momentum={momentum}
+          newlyUnlockedIds={newlyUnlocked.map((a) => a.id)}
+          onClose={() => {
+            setShowStreakModal(false);
+            setNewlyUnlocked([]);
+          }}
         />
       )}
     </div>

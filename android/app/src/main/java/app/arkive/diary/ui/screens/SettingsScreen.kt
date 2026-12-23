@@ -568,6 +568,7 @@ private fun WorkspaceAndDataTab(state: MainUiState, vm: ArkiveViewModel) {
 
     var newTagName by remember { mutableStateOf("") }
     var selectedPalette by remember { mutableStateOf(TAG_PALETTES[1]) } // Defaults cleanly to warm brown / any chosen
+    var blockUsernameInput by remember { mutableStateOf("") }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -685,6 +686,42 @@ private fun WorkspaceAndDataTab(state: MainUiState, vm: ArkiveViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Text("@${person.username}", color = c.text, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         Text("${person.spaceCount} space(s)", color = c.textMuted, fontSize = 12.sp)
+                        TextButton(onClick = { vm.blockUser(person.username) }) {
+                            Text("Block", color = c.danger, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Blocked Users
+        SectionCard(title = "Blocked Users (${state.blockedUsers.size})") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = blockUsernameInput,
+                    onValueChange = { blockUsernameInput = it },
+                    label = { Text("Exact @username") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    enabled = blockUsernameInput.isNotBlank(),
+                    onClick = {
+                        vm.blockUser(blockUsernameInput)
+                        blockUsernameInput = ""
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                ) { Text("Block") }
+            }
+            if (state.blockedUsers.isEmpty()) {
+                Text("No blocked users.", color = c.textMuted, fontSize = 12.5.sp)
+            } else {
+                state.blockedUsers.forEach { bu ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text("@${bu.username}", color = c.text, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.unblockUser(bu.username) }) {
+                            Text("Unblock", color = c.accent, fontSize = 12.sp)
+                        }
                     }
                 }
             }

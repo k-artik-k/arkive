@@ -2,11 +2,14 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   apiAddSpaceMember,
+  apiBlockUser,
   apiGetSpaceMembers,
   apiGetSpaces,
   apiRemoveSpaceMember,
   apiUpdateSpaceMemberRole,
 } from '../api';
+import { invalidateFeedCache } from '../utils/scrollAndCache';
+import { notifyToast } from '../utils/toast';
 import { useAuth } from '../contexts/AuthContext';
 import { getSharedSpaceUrl } from '../utils/appLinks';
 import Avatar from './Avatar';
@@ -28,6 +31,7 @@ export default function PeopleManager() {
   const [error, setError] = useState('');
   const [previewMember, setPreviewMember] = useState(null);
   const [confirmRemoveUsername, setConfirmRemoveUsername] = useState('');
+  const [confirmBlockUsername, setConfirmBlockUsername] = useState('');
 
   const selectedSpaceItem = useMemo(
     () => spaces.find((space) => space.id === selectedSpace) || null,
@@ -120,6 +124,22 @@ export default function PeopleManager() {
     }
   }
 
+  async function handleBlockMember(memberUsername) {
+    setError('');
+    setMessage('');
+    try {
+      await apiBlockUser(memberUsername);
+      invalidateFeedCache();
+      setMessage(`Blocked @${memberUsername}.`);
+      notifyToast(`Blocked @${memberUsername}.`, 'info');
+      await fetchMembers();
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+      window.dispatchEvent(new Event('arkive:blocked-updated'));
+    } catch (err) {
+      setError(err.message || 'Could not block user.');
+    }
+  }
+
   async function handleCopyLink() {
     if (!selectedSpaceItem?.share_link) return;
 
@@ -184,7 +204,7 @@ export default function PeopleManager() {
               ariaLabel="Member permission role"
               options={[
                 { value: 'reader', label: 'Reader (view only)' },
-                { value: 'contributor', label: 'Contributor (can post)' },
+                { value: 'contributor', label: 'Contributor (can post & edit)' },
               ]}
             />
             <button className="btn btn-primary" onClick={handleAdd}>Add</button>
@@ -255,6 +275,13 @@ export default function PeopleManager() {
                 >
                   Remove
                 </button>
+                <button
+                  type="button"
+                  className="settings-tool-link danger"
+                  onClick={() => setConfirmBlockUsername(member.member_username)}
+                >
+                  Block
+                </button>
               </div>
             </div>
           );
@@ -289,6 +316,20 @@ export default function PeopleManager() {
             handleRemove(target);
           }}
           onCancel={() => setConfirmRemoveUsername('')}
+        />
+      )}
+      {confirmBlockUsername && (
+        <ConfirmDialog
+          title={`Block @${confirmBlockUsername}?`}
+          message={`Blocking @${confirmBlockUsername} removes them from all of your shared spaces, removes you from theirs, and stops future invites or interactions between you.`}
+          confirmText="Block user"
+          danger
+          onConfirm={() => {
+            const target = confirmBlockUsername;
+            setConfirmBlockUsername('');
+            handleBlockMember(target);
+          }}
+          onCancel={() => setConfirmBlockUsername('')}
         />
       )}
     </div>

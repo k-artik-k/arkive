@@ -13,6 +13,7 @@ import {
 import {
   ACCENT_PRESETS,
   DEFAULT_PREFERENCES,
+  applyPreferencesToDocument,
   mergePreferences,
   THEME_OPTIONS,
 } from '../utils/preferences';
@@ -50,6 +51,8 @@ export default function SettingsProfile() {
   const avatarFileInputRef = useRef(null);
 
   const [appearanceState, setAppearanceState] = useState({ error: '', success: '', saving: false });
+  const [customAccentPreview, setCustomAccentPreview] = useState('');
+  const accentTimerRef = useRef(null);
 
   // Customizable reminder state
   const [remEnabled, setRemEnabled] = useState(false);
@@ -113,6 +116,12 @@ export default function SettingsProfile() {
     setRemSkipPosted(r.skipIfPostedToday);
     setRemBrowserNotif(r.browserNotifications);
   }, [profile?.preferences]);
+
+  useEffect(() => {
+    setCustomAccentPreview(prefs.accentColor || DEFAULT_PREFERENCES.accentColor);
+  }, [prefs.accentColor]);
+
+  useEffect(() => () => clearTimeout(accentTimerRef.current), []);
 
   const deleteMatches = deleteInput.trim() === currentUsername;
 
@@ -718,9 +727,16 @@ export default function SettingsProfile() {
               <input
                 type="color"
                 aria-label="Custom accent color"
-                value={prefs.accentColor || DEFAULT_PREFERENCES.accentColor}
-                disabled={appearanceState.saving}
-                onChange={(e) => handlePreferencePatch({ accentColor: e.target.value }, setAppearanceState, 'Custom accent applied.')}
+                value={customAccentPreview || prefs.accentColor || DEFAULT_PREFERENCES.accentColor}
+                onChange={(e) => {
+                  const nextHex = e.target.value;
+                  setCustomAccentPreview(nextHex);
+                  applyPreferencesToDocument({ ...prefs, accentColor: nextHex });
+                  clearTimeout(accentTimerRef.current);
+                  accentTimerRef.current = setTimeout(() => {
+                    handlePreferencePatch({ accentColor: nextHex }, setAppearanceState, 'Custom accent applied.');
+                  }, 240);
+                }}
               />
               <span>Custom</span>
             </label>

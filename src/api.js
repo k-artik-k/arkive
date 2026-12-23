@@ -325,6 +325,24 @@ export async function apiDeleteComment(postId, commentId) {
   );
 }
 
+export async function apiGetPostEditors(postId) {
+  return request(`/posts/${encodeURIComponent(postId)}/editors`);
+}
+
+export async function apiUpdatePostEditors(postId, editorIds) {
+  return request(`/posts/${encodeURIComponent(postId)}/editors`, {
+    method: 'PUT',
+    body: { editor_ids: editorIds },
+  });
+}
+
+export async function apiRespondDeleteRequest(postId, decision) {
+  return request(`/posts/${encodeURIComponent(postId)}/delete-request/respond`, {
+    method: 'POST',
+    body: { decision },
+  });
+}
+
 // ── Templates ──
 
 export async function apiGetTemplates() {
@@ -472,6 +490,23 @@ export async function apiGetPeople() {
 
 export async function apiGetPerson(username) {
   return request(`/people/${encodeURIComponent(username)}`);
+}
+
+export async function apiGetBlockedUsers() {
+  return request('/people/blocked');
+}
+
+export async function apiBlockUser(username) {
+  return request('/people/block', {
+    method: 'POST',
+    body: { username },
+  });
+}
+
+export async function apiUnblockUser(username) {
+  return request(`/people/block/${encodeURIComponent(username)}`, {
+    method: 'DELETE',
+  });
 }
 
 // ── Media (Images & Voice Memos) ──

@@ -65,7 +65,7 @@
 
 .header-search-input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(185, 77, 63, 0.16);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .header-search-icon {
@@ -106,8 +106,8 @@
 }
 
 .header-menu-btn:hover {
-  color: var(--text);
-  border-color: var(--text-muted);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .header-menu-icon {
@@ -197,7 +197,7 @@
 }
 
 .header-avatar:hover {
-  border-color: var(--text-muted);
+  border-color: var(--accent);
 }
 
 .header-avatar .arkive-avatar {

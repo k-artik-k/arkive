@@ -128,7 +128,7 @@
 }
 
 .post-card.selected {
-  background: rgba(185, 77, 63, 0.12);
+  background: var(--accent-dim);
   border-color: var(--accent);
 }
 

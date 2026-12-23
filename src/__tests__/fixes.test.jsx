@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { buildYearOptions } from '../utils/dateHelpers';
-import { normalizePostRow, validateDiaryDateTag } from '../../api-lib/helpers';
+import { computeAchievements, normalizePostRow, validateDiaryDateTag } from '../../api-lib/helpers';
+import { REACTION_OPTIONS } from '../utils/preferences';
+import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import ThemedDatePicker from '../components/ThemedDatePicker';
 import Login from '../pages/Login';
 import ForgotPassword from '../pages/ForgotPassword';
@@ -207,5 +209,45 @@ describe('year ordering, future-date blocking, scheduled posts, and auth UX', ()
         })
       );
     });
+  });
+
+  it('uses scheduled_at as effective publish timestamp once live and orders by published_at', () => {
+    const liveScheduled = normalizePostRow(
+      {
+        id: 'p-live-sched',
+        user_id: 'u1',
+        title: 'Scheduled morning note',
+        is_draft: 0,
+        scheduled_at: '2026-12-23T09:00:00.000Z',
+        created_at: '2026-12-20T05:00:00.000Z',
+        updated_at: '2026-12-20T05:00:00.000Z',
+      },
+      new Map(),
+      new Map(),
+      new Map(),
+      '2026-12-23T10:00:00.000Z'
+    );
+    expect(liveScheduled.is_scheduled).toBe(false);
+    expect(liveScheduled.published_at).toBe('2026-12-23T09:00:00.000Z');
+    expect(liveScheduled.created_at).toBe('2026-12-23T09:00:00.000Z');
+
+    const sorted = sortPostsByCreatedAt([
+      { id: 'older', created_at: '2026-12-22T12:00:00.000Z' },
+      liveScheduled,
+    ]);
+    expect(sorted[0].id).toBe('p-live-sched');
+  });
+
+  it('includes dislike reaction option and computes streak achievements cleanly', () => {
+    expect(REACTION_OPTIONS.some((r) => r.key === 'dislike')).toBe(true);
+
+    const achievements = computeAchievements({
+      totalEntries: 12,
+      longestStreak: 7,
+      currentStreak: 3,
+    });
+    const unlockedIds = achievements.filter((a) => a.unlocked).map((a) => a.id);
+    expect(unlockedIds).toEqual(expect.arrayContaining(['first_entry', 'streak_3', 'streak_7', 'entries_10']));
+    expect(unlockedIds).not.toContain('streak_21');
   });
 });

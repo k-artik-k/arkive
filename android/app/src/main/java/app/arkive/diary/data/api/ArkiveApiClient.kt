@@ -4,34 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import app.arkive.diary.BuildConfig
-import app.arkive.diary.data.model.ActivityResponse
-import app.arkive.diary.data.model.AuthSessionResponse
-import app.arkive.diary.data.model.CalendarResponse
-import app.arkive.diary.data.model.CommentEnvelope
-import app.arkive.diary.data.model.ExportPayload
-import app.arkive.diary.data.model.GalleryResponse
-import app.arkive.diary.data.model.ImportResponse
-import app.arkive.diary.data.model.LinkCandidatesResponse
-import app.arkive.diary.data.model.MediaUploadResponse
-import app.arkive.diary.data.model.MomentumResponse
-import app.arkive.diary.data.model.OkResponse
-import app.arkive.diary.data.model.OnThisDayResponse
-import app.arkive.diary.data.model.PeopleResponse
-import app.arkive.diary.data.model.PostEnvelope
-import app.arkive.diary.data.model.PostIdsResponse
-import app.arkive.diary.data.model.PostsFeedResponse
-import app.arkive.diary.data.model.ProfileEnvelope
-import app.arkive.diary.data.model.ReactionToggleResponse
-import app.arkive.diary.data.model.RecoverCekResponse
-import app.arkive.diary.data.model.SpaceEnvelope
-import app.arkive.diary.data.model.SpaceMemberEnvelope
-import app.arkive.diary.data.model.SpaceMembersResponse
-import app.arkive.diary.data.model.SpacesResponse
-import app.arkive.diary.data.model.TagEnvelope
-import app.arkive.diary.data.model.TagsResponse
-import app.arkive.diary.data.model.TemplateEnvelope
-import app.arkive.diary.data.model.TemplatesResponse
-import app.arkive.diary.data.model.VanishDueResponse
+import app.arkive.diary.data.model.*
 import app.arkive.diary.security.SecureStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -396,8 +369,31 @@ class ArkiveApiClient(private val storage: SecureStorage) {
     suspend fun updatePost(id: String, updates: JsonObject): PostEnvelope =
         json.decodeFromString(requestRaw("/posts/${enc(id)}", method = "PUT", bodyJson = updates))
 
-    suspend fun deletePost(id: String, permanent: Boolean = false): OkResponse =
+    suspend fun deletePost(id: String, permanent: Boolean = false): DeletePostResponse =
         json.decodeFromString(requestRaw("/posts/${enc(id)}${if (permanent) "?permanent=1" else ""}", method = "DELETE"))
+
+    suspend fun getPostEditors(postId: String): PostEditorsResponse =
+        json.decodeFromString(requestRaw("/posts/${enc(postId)}/editors"))
+
+    suspend fun updatePostEditors(postId: String, editorIds: List<String>): OkResponse =
+        json.decodeFromString(
+            requestRaw(
+                "/posts/${enc(postId)}/editors",
+                method = "PUT",
+                bodyJson = buildJsonObject {
+                    put("editor_ids", buildJsonArray { editorIds.forEach { add(JsonPrimitive(it)) } })
+                }
+            )
+        )
+
+    suspend fun respondDeleteRequest(postId: String, decision: String): DeleteRespondResponse =
+        json.decodeFromString(
+            requestRaw(
+                "/posts/${enc(postId)}/delete-request/respond",
+                method = "POST",
+                bodyJson = buildJsonObject { put("decision", decision) }
+            )
+        )
 
     suspend fun restorePost(id: String): PostEnvelope =
         json.decodeFromString(requestRaw("/posts/${enc(id)}/restore", method = "POST"))
@@ -591,6 +587,20 @@ class ArkiveApiClient(private val storage: SecureStorage) {
         json.decodeFromString(requestRaw("/templates/${enc(id)}", method = "DELETE"))
 
     suspend fun getPeople(): PeopleResponse = json.decodeFromString(requestRaw("/people"))
+
+    suspend fun getBlockedUsers(): BlockedUsersResponse = json.decodeFromString(requestRaw("/people/blocked"))
+
+    suspend fun blockUser(username: String): OkResponse =
+        json.decodeFromString(
+            requestRaw(
+                "/people/block",
+                method = "POST",
+                bodyJson = buildJsonObject { put("username", username.trim().removePrefix("@")) }
+            )
+        )
+
+    suspend fun unblockUser(username: String): OkResponse =
+        json.decodeFromString(requestRaw("/people/block/${enc(username.trim().removePrefix("@"))}", method = "DELETE"))
 
     // ── Media & Data Export/Import ──
 

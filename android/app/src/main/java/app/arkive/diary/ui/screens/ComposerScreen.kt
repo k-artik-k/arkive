@@ -105,6 +105,8 @@ fun ComposerScreen(
     var unlockAtIso by remember { mutableStateOf("") }
     var vanishAtIso by remember { mutableStateOf("") }
     var passphrase by remember { mutableStateOf<String?>(unlockedExistingPassphrase) }
+    var loadedAuthorId by remember { mutableStateOf<String?>(null) }
+    var initialWasPublishedSchedule by remember { mutableStateOf(false) }
     var loadedExisting by remember { mutableStateOf(editingPostId == null) }
 
     var showOptions by remember { mutableStateOf(false) }
@@ -137,7 +139,11 @@ fun ComposerScreen(
                     selectedSpaceId = p.spaceId ?: ""
                     selectedTags = p.postTags.mapNotNull { it.tags }
                     dateTag = p.dateTag ?: ""
-                    scheduledAtIso = p.scheduledAt ?: ""
+                    loadedAuthorId = p.userId
+                    val isLiveScheduled = !p.isDraft && !p.scheduledAt.isNullOrBlank() &&
+                        runCatching { !Instant.parse(p.scheduledAt).isAfter(Instant.now()) }.getOrDefault(false)
+                    initialWasPublishedSchedule = isLiveScheduled
+                    scheduledAtIso = if (p.isScheduled) p.scheduledAt ?: "" else ""
                     unlockAtIso = p.unlockAt ?: ""
                     vanishAtIso = p.vanishAt ?: ""
                 }
@@ -233,27 +239,38 @@ fun ComposerScreen(
                         tagIds = selectedTags.map { it.id },
                     )
                 } else {
+                    val isAuthor = loadedAuthorId == null || loadedAuthorId == state.user?.id
                     val updates = buildJsonObject {
                         put("title", cleanTitle)
                         put("subtitle", subtitle.trim())
-                        put("is_draft", isDraft)
                         put("is_markdown", false)
                         put("client_today", today)
                         if (dateTag.isBlank()) put("date_tag", JsonNull) else put("date_tag", dateTag)
-                        if (isDraft || scheduledAtIso.isBlank()) put("scheduled_at", JsonNull) else put("scheduled_at", scheduledAtIso)
-                        if (vanishAtIso.isBlank()) put("vanish_at", JsonNull) else put("vanish_at", vanishAtIso)
-                        if (unlockAtIso.isBlank()) put("unlock_at", JsonNull) else put("unlock_at", unlockAtIso)
-                        if (selectedSpaceId.isBlank()) put("space_id", JsonNull) else put("space_id", selectedSpaceId)
-                        put("tag_ids", buildJsonArray { selectedTags.forEach { add(JsonPrimitive(it.id)) } })
-                        if (passHash != null) {
-                            put("passphrase_hash", passHash)
-                            put("encrypted_body", encBody)
-                            if (recWrap != null) put("recovery_key_wrap", recWrap) else put("recovery_key_wrap", JsonNull)
-                            put("body", "")
+                        if (isAuthor) {
+                            put("is_draft", isDraft)
+                            if (isDraft) {
+                                put("scheduled_at", JsonNull)
+                            } else if (scheduledAtIso.isNotBlank()) {
+                                put("scheduled_at", scheduledAtIso)
+                            } else if (!initialWasPublishedSchedule) {
+                                put("scheduled_at", JsonNull)
+                            }
+                            if (vanishAtIso.isBlank()) put("vanish_at", JsonNull) else put("vanish_at", vanishAtIso)
+                            if (unlockAtIso.isBlank()) put("unlock_at", JsonNull) else put("unlock_at", unlockAtIso)
+                            if (selectedSpaceId.isBlank()) put("space_id", JsonNull) else put("space_id", selectedSpaceId)
+                            put("tag_ids", buildJsonArray { selectedTags.forEach { add(JsonPrimitive(it.id)) } })
+                            if (passHash != null) {
+                                put("passphrase_hash", passHash)
+                                put("encrypted_body", encBody)
+                                if (recWrap != null) put("recovery_key_wrap", recWrap) else put("recovery_key_wrap", JsonNull)
+                                put("body", "")
+                            } else {
+                                put("passphrase_hash", JsonNull)
+                                put("encrypted_body", JsonNull)
+                                put("recovery_key_wrap", JsonNull)
+                                put("body", htmlBody)
+                            }
                         } else {
-                            put("passphrase_hash", JsonNull)
-                            put("encrypted_body", JsonNull)
-                            put("recovery_key_wrap", JsonNull)
                             put("body", htmlBody)
                         }
                     }

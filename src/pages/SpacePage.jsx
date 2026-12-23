@@ -5,8 +5,10 @@ import {
   apiGetSpaceCalendar,
   apiGetSpaceGallery,
   apiGetSpacePosts,
+  apiRespondDeleteRequest,
 } from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { notifyError, notifyToast } from '../utils/toast';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import PostCard from '../components/PostCard';
 import PinnedPostsRail from '../components/PinnedPostsRail';
@@ -49,6 +51,8 @@ export default function SpacePage() {
   const [totalCount, setTotalCount] = useState(0);
   const [newSinceVisit, setNewSinceVisit] = useState(0);
   const [lastReadAt, setLastReadAt] = useState(null);
+  const [pendingDeleteRequests, setPendingDeleteRequests] = useState([]);
+  const [deleteVoteBusyId, setDeleteVoteBusyId] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -133,6 +137,7 @@ export default function SpacePage() {
         setTotalCount(cached.totalCount || 0);
         setNewSinceVisit(cached.newSinceVisit || 0);
         setLastReadAt(cached.lastReadAt || null);
+        setPendingDeleteRequests(cached.pendingDeleteRequests || []);
         setHasMore(Boolean(cached.hasMore));
         setErrorInfo(null);
         setSearchSyntaxError('');
@@ -167,6 +172,7 @@ export default function SpacePage() {
           unreadCount = 0,
           lastReadAt: prevLastReadAt = null,
           myRole: role = 'owner',
+          pendingDeleteRequests: pendingReqs = [],
         },
       ] = await Promise.all([
         apiGetSpace(id),
@@ -186,6 +192,7 @@ export default function SpacePage() {
       setTotalCount(typeof count === 'number' ? count : postData.length);
       setNewSinceVisit(Number(unreadCount || 0));
       setLastReadAt(prevLastReadAt);
+      setPendingDeleteRequests(pendingReqs || []);
       hasMoreRef.current = more;
       setHasMore(more);
       if (spaceData && spaceData.user_id !== user.id) {
@@ -222,10 +229,11 @@ export default function SpacePage() {
       totalCount,
       newSinceVisit,
       lastReadAt,
+      pendingDeleteRequests,
       page: pageRef.current,
       hasMore,
     });
-  }, [loading, user, space, myRole, posts, pinnedPosts, totalCount, newSinceVisit, lastReadAt, hasMore]);
+  }, [loading, user, space, myRole, posts, pinnedPosts, totalCount, newSinceVisit, lastReadAt, pendingDeleteRequests, hasMore]);
 
   useEffect(() => {
     function handleVanishRefresh() {
@@ -450,7 +458,7 @@ export default function SpacePage() {
     let unreadSeen = 0;
     for (let i = 0; i < posts.length; i++) {
       const p = posts[i];
-      const ts = p.updated_at || p.created_at;
+      const ts = p.published_at || p.updated_at || p.created_at;
       const isUnread = p.user_id !== user?.id && ts > lastReadAt;
       if (isUnread) {
         unreadSeen += 1;
@@ -460,6 +468,31 @@ export default function SpacePage() {
     }
     return -1;
   }, [posts, isOwner, newSinceVisit, lastReadAt, user?.id]);
+
+  async function handleRespondSpaceDelete(postId, decision) {
+    setDeleteVoteBusyId(postId);
+    try {
+      const res = await apiRespondDeleteRequest(postId, decision);
+      if (res?.deleted) {
+        handlePostDeleted(postId);
+        setPendingDeleteRequests((prev) => prev.filter((r) => r.post_id !== postId));
+        notifyToast('Shared post moved to Trash after acceptance.', 'success');
+      } else if (res?.delete_request) {
+        setPendingDeleteRequests((prev) =>
+          prev.map((r) => (r.post_id === postId ? { ...r, ...res.delete_request } : r))
+        );
+        notifyToast('Accepted delete request. Waiting for remaining members.', 'info');
+      } else {
+        setPendingDeleteRequests((prev) => prev.filter((r) => r.post_id !== postId));
+        notifyToast(decision === 'reject' ? 'Deletion declined.' : 'Delete request cancelled.', 'info');
+      }
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setDeleteVoteBusyId('');
+    }
+  }
 
   if (errorInfo) {
     return (
@@ -590,6 +623,63 @@ export default function SpacePage() {
         {searchSyntaxError && (
           <div className="space-page-search-error" role="alert">
             <strong>Search syntax:</strong> {searchSyntaxError}
+          </div>
+        )}
+
+        {activeTab === 'posts' && pendingDeleteRequests.length > 0 && (
+          <div className="space-delete-approvals" role="region" aria-label="Pending delete approvals">
+            {pendingDeleteRequests.map((req) => (
+              <div key={req.id} className="space-delete-approval-card">
+                <div className="space-delete-approval-copy">
+                  <strong>Delete requested: {req.post_title}</strong>
+                  <span>
+                    By @{req.requester?.username || 'member'} · {req.approved_count}/{req.required_count} accepted
+                    {req.pending_users?.length > 0
+                      ? ` · Waiting for ${req.pending_users.map((u) => `@${u.username}`).join(', ')}`
+                      : ''}
+                  </span>
+                </div>
+                <div className="space-delete-approval-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => navigate(`/post/${req.post_id}`)}
+                  >
+                    Open
+                  </button>
+                  {req.can_vote && req.my_vote !== 'approve' && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={deleteVoteBusyId === req.post_id}
+                      onClick={() => handleRespondSpaceDelete(req.post_id, 'approve')}
+                    >
+                      Accept
+                    </button>
+                  )}
+                  {req.can_vote && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={deleteVoteBusyId === req.post_id}
+                      onClick={() => handleRespondSpaceDelete(req.post_id, 'reject')}
+                    >
+                      Decline
+                    </button>
+                  )}
+                  {req.can_cancel && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={deleteVoteBusyId === req.post_id}
+                      onClick={() => handleRespondSpaceDelete(req.post_id, 'cancel')}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
 
@@ -731,9 +821,21 @@ export default function SpacePage() {
                   post={post}
                   tags={getPostTags(post)}
                   onDeleted={handlePostDeleted}
-                  onUpdated={handlePostUpdated}
+                  onUpdated={(updatedPost, updatedTags) => {
+                    handlePostUpdated(updatedPost, updatedTags);
+                    if (updatedPost?.delete_request) {
+                      setPendingDeleteRequests((prev) => {
+                        const filtered = prev.filter((r) => r.post_id !== updatedPost.id);
+                        return [
+                          { ...updatedPost.delete_request, post_title: updatedPost.title || 'Untitled' },
+                          ...filtered,
+                        ];
+                      });
+                    }
+                  }}
                   onTagClick={(tag) => setSelectedTag((prev) => (prev?.id === tag.id ? null : tag))}
                   showAuthor={!isOwner || post.user_id !== user?.id}
+                  canEdit={canWrite && !post.passphrase_hash && !post.is_time_locked}
                 />
                 {index < posts.length - 1 && index + 1 !== firstReadIdx && <hr className="post-separator" />}
               </div>

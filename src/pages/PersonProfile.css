@@ -56,11 +56,29 @@
   background: var(--bg-elevated);
 }
 
-.person-profile-view-btn {
+.person-profile-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-top: 12px;
+}
+
+.person-profile-view-btn,
+.person-profile-block-btn {
   min-height: 32px;
   padding: 6px 12px;
   font-size: 12px;
+}
+
+.person-profile-block-btn {
+  color: var(--danger);
+  border-color: var(--border);
+}
+
+.person-profile-block-btn:hover {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .person-profile-avatar img {

@@ -257,7 +257,7 @@ fun PostCardItem(
                     if (!post.vanishAt.isNullOrBlank()) {
                         BadgePill("Vanishes ${formatDisplayDate(post.vanishAt)}", c.bgElevated, c.danger)
                     }
-                    val shownDate = formatDisplayDate(post.dateTag ?: post.createdAt)
+                    val shownDate = formatDisplayDate(post.dateTag ?: post.publishedAt ?: post.createdAt)
                     if (shownDate.isNotBlank()) {
                         Text(
                             text = shownDate,

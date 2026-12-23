@@ -71,6 +71,17 @@
   opacity: 1;
 }
 
+.profile-menu-item.active {
+  color: var(--text);
+  background: var(--accent-dim);
+  opacity: 1;
+  font-weight: 600;
+}
+
+.profile-menu-item.active svg {
+  color: var(--accent);
+}
+
 .profile-menu-item svg {
   flex-shrink: 0;
 }

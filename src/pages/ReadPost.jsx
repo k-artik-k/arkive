@@ -5,10 +5,13 @@ import {
   apiDeleteComment,
   apiDeletePost,
   apiGetPost,
+  apiGetPostEditors,
   apiGetPostIds,
   apiRecoverPost,
+  apiRespondDeleteRequest,
   apiToggleReaction,
   apiUpdatePost,
+  apiUpdatePostEditors,
 } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import Avatar from '../components/Avatar';
@@ -32,7 +35,7 @@ import { sanitizeHTML } from '../utils/sanitize';
 import { formatDate, formatLocalDateTag, getRelativeTime, parseDateTag } from '../utils/dateHelpers';
 import { REACTION_OPTIONS } from '../utils/preferences';
 import { duplicatePostWithTags } from '../utils/postActions';
-import { notifyError } from '../utils/toast';
+import { notifyError, notifyToast } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
 import { removePostFromFeedCache, updatePostInFeedCache } from '../utils/scrollAndCache';
 import { lockPostBody, unlockPostBody, unlockPostBodyWithCek } from '../utils/postCrypto';
@@ -84,6 +87,14 @@ export default function ReadPost() {
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState(null);
   const [interactionError, setInteractionError] = useState('');
 
+  // Shared collaboration: per-post edit access & delete consensus
+  const [showEditorsModal, setShowEditorsModal] = useState(false);
+  const [editorCandidates, setEditorCandidates] = useState([]);
+  const [selectedEditorIds, setSelectedEditorIds] = useState(new Set());
+  const [editorsLoading, setEditorsLoading] = useState(false);
+  const [editorsSaving, setEditorsSaving] = useState(false);
+  const [deleteVoteBusy, setDeleteVoteBusy] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -134,11 +145,15 @@ export default function ReadPost() {
     };
   }, [id, user?.id, recoverErrorParam]);
 
+  const canEdit = Boolean(isOwner || post?.can_edit);
+  const canManageEditors = Boolean(post?.can_manage_editors);
+  const canInitiateDelete = Boolean(isOwner || (post?.space_id && (canEdit || post?.space_role === 'owner')));
+
   useEffect(() => {
-    if (isOwner && shouldStartEditing && post && !post.is_time_locked) {
+    if (canEdit && shouldStartEditing && post && !post.is_time_locked && (!post.passphrase_hash || decryptedBody !== null)) {
       setEditing(true);
     }
-  }, [isOwner, shouldStartEditing, post]);
+  }, [canEdit, shouldStartEditing, post, decryptedBody]);
 
   useEffect(() => {
     if (!lightboxSrc) return undefined;
@@ -320,49 +335,67 @@ export default function ReadPost() {
         subtitle: editSubtitle.trim(),
         date_tag: editDateTag || null,
         client_today: todayStr,
-        scheduled_at: post?.is_draft ? null : nextScheduledIso,
-        vanish_at: nextVanishAt,
+        vanish_at: isOwner ? nextVanishAt : undefined,
         is_markdown: false,
       };
-
-      const activePassphrase =
-        nextPassphrase !== undefined
-          ? nextPassphrase
-          : post.passphrase_hash
-            ? unlockedPassphrase
-            : null;
-
-      if (activePassphrase) {
-        const locked = await lockPostBody(sanitized, activePassphrase, profile?.recovery_public_key);
-        payload.passphrase_hash = locked.passphraseHash;
-        payload.encrypted_body = locked.encryptedBody;
-        payload.recovery_key_wrap = locked.recoveryKeyWrap;
-        payload.body = '';
-      } else if (!post.passphrase_hash || nextPassphrase === null) {
-        payload.passphrase_hash = null;
-        payload.encrypted_body = null;
-        payload.recovery_key_wrap = null;
-        payload.body = sanitized;
+      if (isOwner) {
+        if (post?.is_draft) {
+          payload.scheduled_at = null;
+        } else if (nextScheduledIso) {
+          payload.scheduled_at = nextScheduledIso;
+        } else if (post?.scheduled_at && post.scheduled_at > new Date().toISOString()) {
+          payload.scheduled_at = null;
+        }
       }
 
-      const { post: data } = await apiUpdatePost(id, payload);
-      if (data) {
-        setPost((prev) => ({ ...prev, ...data }));
-        setTags(data.post_tags?.map((item) => item.tags).filter(Boolean) || []);
-        updatePostInFeedCache(data);
-        setEditDateTag(data.date_tag || '');
-        setEditScheduledAt(data.scheduled_at && data.scheduled_at > new Date().toISOString() ? toLocalDateTimeInput(data.scheduled_at) : '');
-        setEditVanishMode(data.vanish_at ? 'keep' : 'off');
-        setEditVanishCustom(toLocalDateTimeInput(data.vanish_at));
+      if (isOwner) {
+        const activePassphrase =
+          nextPassphrase !== undefined
+            ? nextPassphrase
+            : post.passphrase_hash
+              ? unlockedPassphrase
+              : null;
+
         if (activePassphrase) {
-          setDecryptedBody(sanitized);
-          setUnlockedPassphrase(activePassphrase);
-        } else {
-          setDecryptedBody(null);
-          setUnlockedPassphrase(null);
+          const locked = await lockPostBody(sanitized, activePassphrase, profile?.recovery_public_key);
+          payload.passphrase_hash = locked.passphraseHash;
+          payload.encrypted_body = locked.encryptedBody;
+          payload.recovery_key_wrap = locked.recoveryKeyWrap;
+          payload.body = '';
+        } else if (!post.passphrase_hash || nextPassphrase === null) {
+          payload.passphrase_hash = null;
+          payload.encrypted_body = null;
+          payload.recovery_key_wrap = null;
+          payload.body = sanitized;
         }
-        setRecoveredViaAccount(false);
-        setNextPassphrase(undefined);
+
+        const { post: data } = await apiUpdatePost(id, payload);
+        if (data) {
+          setPost((prev) => ({ ...prev, ...data }));
+          setTags(data.post_tags?.map((item) => item.tags).filter(Boolean) || []);
+          updatePostInFeedCache(data);
+          setEditDateTag(data.date_tag || '');
+          setEditScheduledAt(data.scheduled_at && data.scheduled_at > new Date().toISOString() ? toLocalDateTimeInput(data.scheduled_at) : '');
+          setEditVanishMode(data.vanish_at ? 'keep' : 'off');
+          setEditVanishCustom(toLocalDateTimeInput(data.vanish_at));
+          if (activePassphrase) {
+            setDecryptedBody(sanitized);
+            setUnlockedPassphrase(activePassphrase);
+          } else {
+            setDecryptedBody(null);
+            setUnlockedPassphrase(null);
+          }
+          setRecoveredViaAccount(false);
+          setNextPassphrase(undefined);
+        }
+      } else {
+        payload.body = sanitized;
+        const { post: data } = await apiUpdatePost(id, payload);
+        if (data) {
+          setPost((prev) => ({ ...prev, ...data }));
+          updatePostInFeedCache(data);
+          setEditDateTag(data.date_tag || '');
+        }
       }
 
       navigate(`/post/${id}`, { replace: true });
@@ -376,12 +409,80 @@ export default function ReadPost() {
 
   async function handleDelete() {
     try {
-      await apiDeletePost(id);
+      const res = await apiDeletePost(id);
+      setShowDelete(false);
+      if (res?.pending_approval) {
+        setPost((prev) => (prev ? { ...prev, delete_request: res.delete_request || null } : prev));
+        notifyToast('Delete request sent. Other members must accept before deletion.', 'info');
+        window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+        return;
+      }
       removePostFromFeedCache(id);
       navigate(post?.space_id ? `/space/${post.space_id}` : '/');
     } catch (err) {
       setShowDelete(false);
       setSaveError(err?.message || 'Could not delete post.');
+    }
+  }
+
+  async function handleOpenEditorsModal() {
+    if (!post?.id) return;
+    setShowEditorsModal(true);
+    setEditorsLoading(true);
+    try {
+      const res = await apiGetPostEditors(post.id);
+      setEditorCandidates(res.members || []);
+      setSelectedEditorIds(new Set(res.editor_ids || []));
+    } catch (err) {
+      notifyError(err);
+      setShowEditorsModal(false);
+    } finally {
+      setEditorsLoading(false);
+    }
+  }
+
+  async function handleSaveEditors() {
+    if (!post?.id) return;
+    setEditorsSaving(true);
+    try {
+      const ids = [...selectedEditorIds];
+      await apiUpdatePostEditors(post.id, ids);
+      const { post: fresh } = await apiGetPost(post.id);
+      if (fresh) setPost(fresh);
+      setShowEditorsModal(false);
+      notifyToast('Edit access updated.', 'success');
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setEditorsSaving(false);
+    }
+  }
+
+  async function handleRespondDeleteRequest(decision) {
+    if (!post?.id) return;
+    setDeleteVoteBusy(true);
+    try {
+      const res = await apiRespondDeleteRequest(post.id, decision);
+      if (res?.deleted) {
+        removePostFromFeedCache(post.id);
+        notifyToast('Shared post moved to Trash after acceptance.', 'success');
+        window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+        navigate(post.space_id ? `/space/${post.space_id}` : '/');
+        return;
+      }
+      setPost((prev) => (prev ? { ...prev, delete_request: res?.delete_request || null } : prev));
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+      if (decision === 'reject') {
+        notifyToast('Deletion declined. Entry kept.', 'info');
+      } else if (decision === 'cancel') {
+        notifyToast('Delete request cancelled.', 'info');
+      } else {
+        notifyToast('Accepted delete request. Waiting for remaining members.', 'info');
+      }
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setDeleteVoteBusy(false);
     }
   }
 
@@ -656,7 +757,7 @@ export default function ReadPost() {
   const parsedDateTag = parseDateTag(post.date_tag);
   const displayDateLabel = parsedDateTag
     ? formatDate(new Date(parsedDateTag.year, parsedDateTag.month, parsedDateTag.day))
-    : formatDate(post.created_at);
+    : formatDate(post.published_at || post.created_at);
 
   const LEGACY_REACTION_TO_KEY = {
     '\u2764\uFE0F': 'heart',
@@ -685,28 +786,35 @@ export default function ReadPost() {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
         </button>
         <div className="read-post-nav-actions">
-          {isOwner && !editing && (
+          {canEdit && !editing && (
             <button className="btn btn-ghost" style={{ fontSize: 13 }} onClick={() => navigate(`/post/${post.id}?edit=1`, { replace: true })}>
               Edit
             </button>
           )}
+          {canManageEditors && !editing && (
+            <button className="btn btn-ghost" style={{ fontSize: 13 }} onClick={handleOpenEditorsModal}>
+              Edit Access{post.editors?.length ? ` (${post.editors.length})` : ''}
+            </button>
+          )}
           {editing && (
             <>
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{ fontSize: 13 }}
-                onClick={() => {
-                  if (effectiveLocked) {
-                    setNextPassphrase(null);
-                  } else {
-                    setShowSetPassphrase(true);
-                  }
-                }}
-                title={effectiveLocked ? 'Click to remove passphrase lock' : 'Lock post with a passphrase'}
-              >
-                {effectiveLocked ? 'Locked' : 'Lock'}
-              </button>
+              {isOwner && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ fontSize: 13 }}
+                  onClick={() => {
+                    if (effectiveLocked) {
+                      setNextPassphrase(null);
+                    } else {
+                      setShowSetPassphrase(true);
+                    }
+                  }}
+                  title={effectiveLocked ? 'Click to remove passphrase lock' : 'Lock post with a passphrase'}
+                >
+                  {effectiveLocked ? 'Locked' : 'Lock'}
+                </button>
+              )}
               <button className="btn btn-primary" style={{ fontSize: 13 }} onClick={handleSave} disabled={saving}>
                 {saving ? 'Saving...' : 'Save'}
               </button>
@@ -740,9 +848,13 @@ export default function ReadPost() {
               postId={post.id}
               shareUrl={getPostShareUrl(post)}
               canManage={isOwner}
+              canEdit={canEdit}
+              canDelete={canInitiateDelete}
+              canManageEditors={canManageEditors}
               isDraft={post.is_draft}
               isPinned={post.is_pinned}
               onEdit={() => navigate(`/post/${post.id}?edit=1`, { replace: true })}
+              onManageEditors={handleOpenEditorsModal}
               onOrganize={() => setShowOrganizer(true)}
               onDuplicate={handleDuplicate}
               onTogglePin={handleTogglePin}
@@ -752,6 +864,52 @@ export default function ReadPost() {
           )}
         </div>
       </div>
+
+      {post.delete_request && post.delete_request.status === 'pending' && !editing && (
+        <div className="read-post-delete-banner" role="region" aria-label="Pending delete approval">
+          <div className="read-post-delete-banner-copy">
+            <strong>Delete requested by @{post.delete_request.requester?.username || 'member'}</strong>
+            <span>
+              {post.delete_request.approved_count} of {post.delete_request.required_count} members accepted
+              {post.delete_request.pending_users?.length > 0
+                ? ` · Waiting for ${post.delete_request.pending_users.map((u) => `@${u.username}`).join(', ')}`
+                : ''}
+            </span>
+          </div>
+          <div className="read-post-delete-banner-actions">
+            {post.delete_request.can_vote && post.delete_request.my_vote !== 'approve' && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={deleteVoteBusy}
+                onClick={() => handleRespondDeleteRequest('approve')}
+              >
+                Accept Delete
+              </button>
+            )}
+            {post.delete_request.can_vote && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={deleteVoteBusy}
+                onClick={() => handleRespondDeleteRequest('reject')}
+              >
+                Decline
+              </button>
+            )}
+            {post.delete_request.can_cancel && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={deleteVoteBusy}
+                onClick={() => handleRespondDeleteRequest('cancel')}
+              >
+                Cancel Request
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {recoveredViaAccount && !editing && (
         <div className="read-post-recovery-banner">
@@ -797,7 +955,7 @@ export default function ReadPost() {
               />
             </div>
 
-            {!post.is_draft && (
+            {!post.is_draft && isOwner && (
               <div className="read-post-edit-field">
                 <label className="read-post-edit-label" htmlFor="edit-post-schedule">Schedule publish</label>
                 <ThemedDatePicker
@@ -817,27 +975,29 @@ export default function ReadPost() {
               </div>
             )}
 
-            <div className="read-post-edit-field">
-              <label className="read-post-edit-label" htmlFor="edit-post-vanish">Vanish mode</label>
-              <ThemedSelect
-                id="edit-post-vanish"
-                compact
-                value={editVanishMode}
-                onChange={(nextVal) => {
-                  setEditVanishMode(nextVal);
-                  setSaveError('');
-                }}
-                ariaLabel="Vanish mode"
-                options={[
-                  ...(post.vanish_at
-                    ? [{ value: 'keep', label: `Keep current (${formatVanishBadge(post.vanish_at)})` }]
-                    : []),
-                  ...VANISH_PRESETS.map((preset) => ({ value: preset.value, label: preset.label })),
-                ]}
-              />
-            </div>
+            {isOwner && (
+              <div className="read-post-edit-field">
+                <label className="read-post-edit-label" htmlFor="edit-post-vanish">Vanish mode</label>
+                <ThemedSelect
+                  id="edit-post-vanish"
+                  compact
+                  value={editVanishMode}
+                  onChange={(nextVal) => {
+                    setEditVanishMode(nextVal);
+                    setSaveError('');
+                  }}
+                  ariaLabel="Vanish mode"
+                  options={[
+                    ...(post.vanish_at
+                      ? [{ value: 'keep', label: `Keep current (${formatVanishBadge(post.vanish_at)})` }]
+                      : []),
+                    ...VANISH_PRESETS.map((preset) => ({ value: preset.value, label: preset.label })),
+                  ]}
+                />
+              </div>
+            )}
 
-            {editVanishMode === 'custom' && (
+            {isOwner && editVanishMode === 'custom' && (
               <div className="read-post-edit-field">
                 <label className="read-post-edit-label" htmlFor="edit-post-vanish-custom">Vanish at</label>
                 <ThemedDatePicker
@@ -887,6 +1047,9 @@ export default function ReadPost() {
             )}
             {!isOwner && post.author && (
               <span className="read-post-author-pill">by @{post.author.username}</span>
+            )}
+            {post.editor && post.last_edited_by && post.last_edited_by !== post.user_id && (
+              <span className="read-post-author-pill">edited by @{post.editor.username}</span>
             )}
             {post.is_pinned && (
               <span className="read-post-pin" title="Pinned" aria-label="Pinned">
@@ -957,6 +1120,7 @@ export default function ReadPost() {
                       onClick={() => handleToggleReaction(item.key)}
                       title={item.label}
                       aria-label={item.label}
+                      aria-pressed={Boolean(info?.mine)}
                     >
                       <ReactionIcon kind={item.key} size={14} />
                       {info?.count > 0 && <span className="read-post-reaction-count">{info.count}</span>}
@@ -1069,13 +1233,80 @@ export default function ReadPost() {
 
       {showDelete && (
         <ConfirmDialog
-          title="Move to Trash"
-          message="Move this post to Trash? You can restore it from Trash within 30 days."
+          title={post?.space_id && !post?.is_draft ? 'Delete Shared Post' : 'Move to Trash'}
+          message={
+            post?.space_id && !post?.is_draft
+              ? 'If this space has other members, a delete request will be sent and all members must accept before the post is deleted.'
+              : 'Move this post to Trash? You can restore it from Trash within 30 days.'
+          }
           onConfirm={handleDelete}
           onCancel={() => setShowDelete(false)}
-          confirmText="Move to Trash"
+          confirmText={post?.space_id && !post?.is_draft ? 'Confirm Delete' : 'Move to Trash'}
           danger
         />
+      )}
+
+      {showEditorsModal && (
+        <div
+          className="modal-overlay"
+          onClick={() => !editorsSaving && setShowEditorsModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Manage post edit access"
+        >
+          <div className="modal-content read-post-editors-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Edit Access</h3>
+            <p className="read-post-editors-copy">
+              Space contributors already have edit permission. Grant edit access to additional space members below.
+            </p>
+            {editorsLoading ? (
+              <p className="read-post-editors-empty">Loading members...</p>
+            ) : editorCandidates.length === 0 ? (
+              <p className="read-post-editors-empty">No other members in this space yet.</p>
+            ) : (
+              <div className="read-post-editors-list">
+                {editorCandidates.map((m) => {
+                  const checked = m.inherited || selectedEditorIds.has(m.id);
+                  return (
+                    <label key={m.id} className="read-post-editor-row">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={m.inherited || editorsSaving}
+                        onChange={() => {
+                          setSelectedEditorIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(m.id)) next.delete(m.id);
+                            else next.add(m.id);
+                            return next;
+                          });
+                        }}
+                      />
+                      <Avatar
+                        avatarUrl={m.avatar_url}
+                        identiconValue={m.id || m.username}
+                        size={26}
+                        alt={m.display_name || m.username}
+                      />
+                      <div className="read-post-editor-meta">
+                        <strong>@{m.username}</strong>
+                        <span>{m.inherited ? `${m.space_role} · automatic` : m.space_role}</span>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" disabled={editorsSaving} onClick={() => setShowEditorsModal(false)}>
+                Close
+              </button>
+              <button type="button" className="btn btn-primary" disabled={editorsLoading || editorsSaving} onClick={handleSaveEditors}>
+                {editorsSaving ? 'Saving...' : 'Save access'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {confirmDeleteCommentId && (

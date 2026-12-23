@@ -334,8 +334,9 @@ private fun ArkiveMainApp(
                                 ArkiveIcon(mapSpaceIconKind(sp.icon), size = 15.dp, tint = c.textSecondary)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(sp.name, color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                if (sp.unreadCount > 0) {
-                                    BadgePill("(${sp.unreadCount})", c.accent, c.accentContrast)
+                                val pendingBadge = sp.unreadCount + sp.pendingDeleteCount
+                                if (pendingBadge > 0) {
+                                    BadgePill("($pendingBadge)", c.accent, c.accentContrast)
                                 }
                             }
                         }

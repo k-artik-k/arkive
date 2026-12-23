@@ -55,14 +55,14 @@ export default function OpenBookIllustration({ variant = 'missing' }) {
             <path
               className="openbook-dashed-trace"
               d="M90 42 C102 39, 113 40, 123 43 M90 52 C99 50, 108 50, 116 52"
-              stroke="#b94d3f"
+              stroke="var(--accent, #b94d3f)"
               strokeWidth="1.3"
               strokeDasharray="3 3"
               strokeLinecap="round"
             />
           )}
           {variant === 'sealed' && (
-            <g transform="translate(99, 39)" stroke="#b94d3f" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+            <g transform="translate(99, 39)" stroke="var(--accent, #b94d3f)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
               <rect x="0" y="6" width="14" height="10" rx="2" fill="#181d23" />
               <path d="M3.5 6V3.5a3.5 3.5 0 0 1 7 0V6" />
             </g>
@@ -71,7 +71,7 @@ export default function OpenBookIllustration({ variant = 'missing' }) {
             <path
               className="openbook-crinkle"
               d="M92 40 L102 46 L112 39 L121 45"
-              stroke="#b94d3f"
+              stroke="var(--accent, #b94d3f)"
               strokeWidth="1.4"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -84,7 +84,7 @@ export default function OpenBookIllustration({ variant = 'missing' }) {
         <path
           className="openbook-ribbon"
           d="M75.5 80 L75.5 96 L78 93.2 L80.5 96 L80.5 80 Z"
-          fill="#b94d3f"
+          fill="var(--accent, #b94d3f)"
         />
       </svg>
     </div>

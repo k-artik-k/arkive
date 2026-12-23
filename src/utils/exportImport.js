@@ -154,7 +154,7 @@ export async function exportMarkdownData({ from = '', to = '', label = '' } = {}
   ];
 
   for (const p of posts) {
-    const dateStr = p.date_tag || (p.created_at || '').slice(0, 10);
+    const dateStr = p.date_tag || String(p.published_at || p.created_at || '').slice(0, 10);
     const space = p.space_id ? spaceMap.get(p.space_id) : null;
     const tags = (tagsByPost.get(p.id) || []).map((t) => `#${t.name}`).join(' ');
     lines.push(`## ${p.title || 'Untitled'}`);
@@ -194,7 +194,7 @@ export async function exportPrintableHtml({ from = '', to = '', label = '' } = {
 
   const articleHtml = posts
     .map((p) => {
-      const dateStr = p.date_tag || (p.created_at || '').slice(0, 10);
+      const dateStr = p.date_tag || String(p.published_at || p.created_at || '').slice(0, 10);
       const space = p.space_id ? spaceMap.get(p.space_id) : null;
       const tags = (tagsByPost.get(p.id) || []).map((t) => `#${sanitizeText(t.name)}`).join(' ');
       const meta = [dateStr, space ? `Space: ${space.name}` : '', tags]

@@ -11,8 +11,10 @@ import app.arkive.diary.data.api.ArkiveApiClient
 import app.arkive.diary.data.api.ArkiveApiException
 import app.arkive.diary.data.model.ActivityLog
 import app.arkive.diary.data.model.AuthUser
+import app.arkive.diary.data.model.BlockedUser
 import app.arkive.diary.data.model.CalendarPost
 import app.arkive.diary.data.model.CalendarStats
+import app.arkive.diary.data.model.DeleteRequestSummary
 import app.arkive.diary.data.model.GalleryPhoto
 import app.arkive.diary.data.model.MomentumResponse
 import app.arkive.diary.data.model.PersonSummary
@@ -74,6 +76,7 @@ data class MainUiState(
     val sharedSpaces: List<Space> = emptyList(),
     val templates: List<PostTemplate> = emptyList(),
     val people: List<PersonSummary> = emptyList(),
+    val blockedUsers: List<BlockedUser> = emptyList(),
     val trashPosts: List<Post> = emptyList(),
     val activityLogs: List<ActivityLog> = emptyList(),
 
@@ -92,6 +95,7 @@ data class MainUiState(
     val spacePinned: List<Post> = emptyList(),
     val spaceGallery: List<GalleryPhoto> = emptyList(),
     val spaceMembers: List<SpaceMember> = emptyList(),
+    val spacePendingDeleteRequests: List<DeleteRequestSummary> = emptyList(),
     val spaceHasMore: Boolean = false,
     val spacePage: Int = 0,
     val spaceLoading: Boolean = false,
@@ -463,8 +467,12 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
     fun movePostToTrash(post: Post) {
         viewModelScope.launch {
             try {
-                api.deletePost(post.id, permanent = false)
-                showToast("Moved to Trash.")
+                val res = api.deletePost(post.id, permanent = false)
+                if (res.pendingApproval) {
+                    showToast("Delete request sent. Other members must accept.")
+                } else {
+                    showToast("Moved to Trash.")
+                }
                 refreshHomeAll()
                 _state.value.activeSpace?.id?.let { openSpace(it) }
             } catch (e: Exception) {
@@ -542,6 +550,7 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
                         spacePinned = postsRes.pinnedPosts,
                         spaceGallery = galRes,
                         spaceMembers = members,
+                        spacePendingDeleteRequests = postsRes.pendingDeleteRequests,
                         spaceHasMore = postsRes.hasMore,
                         spacePage = 0,
                         spaceCalYear = calYear,
@@ -636,8 +645,37 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
     fun loadPeopleAndActivity() {
         viewModelScope.launch {
             val ppl = runCatching { api.getPeople().people }.getOrDefault(emptyList())
+            val blocked = runCatching { api.getBlockedUsers().blocked }.getOrDefault(emptyList())
             val logs = runCatching { api.getActivity().logs }.getOrDefault(emptyList())
-            _state.update { it.copy(people = ppl, activityLogs = logs) }
+            _state.update { it.copy(people = ppl, blockedUsers = blocked, activityLogs = logs) }
+        }
+    }
+
+    fun blockUser(username: String) {
+        viewModelScope.launch {
+            try {
+                val clean = username.trim().removePrefix("@")
+                api.blockUser(clean)
+                showToast("Blocked @$clean.")
+                loadPeopleAndActivity()
+                refreshMeta()
+                _state.value.activeSpace?.id?.let { openSpace(it) }
+            } catch (e: Exception) {
+                showToast(e.message ?: "Could not block user.", true)
+            }
+        }
+    }
+
+    fun unblockUser(username: String) {
+        viewModelScope.launch {
+            try {
+                val clean = username.trim().removePrefix("@")
+                api.unblockUser(clean)
+                showToast("Unblocked @$clean.")
+                loadPeopleAndActivity()
+            } catch (e: Exception) {
+                showToast(e.message ?: "Could not unblock user.", true)
+            }
         }
     }
 

@@ -1,10 +1,11 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import Avatar from './Avatar';
 import './ProfileMenu.css';
 
 export default function ProfileMenu({ onClose }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, profile, lockApp, signOut } = useAuth();
 
   const currentUsername =
@@ -17,6 +18,10 @@ export default function ProfileMenu({ onClose }) {
   function openPage(path) {
     navigate(path);
     onClose?.();
+  }
+
+  function isActiveRoute(path) {
+    return location.pathname === path;
   }
 
   async function handleSignOut() {
@@ -60,23 +65,23 @@ export default function ProfileMenu({ onClose }) {
 
       <div className="profile-menu-sep" />
 
-      <button type="button" className="profile-menu-item" onClick={() => openPage('/settings/profile')}>
+      <button type="button" className={`profile-menu-item ${isActiveRoute('/settings/profile') ? 'active' : ''}`} onClick={() => openPage('/settings/profile')}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg>
         Profile
       </button>
-      <button type="button" className="profile-menu-item" onClick={() => openPage('/settings/people')}>
+      <button type="button" className={`profile-menu-item ${isActiveRoute('/settings/people') ? 'active' : ''}`} onClick={() => openPage('/settings/people')}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         People
       </button>
-      <button type="button" className="profile-menu-item" onClick={() => openPage('/settings/spaces')}>
+      <button type="button" className={`profile-menu-item ${isActiveRoute('/settings/spaces') ? 'active' : ''}`} onClick={() => openPage('/settings/spaces')}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
         Spaces
       </button>
-      <button type="button" className="profile-menu-item" onClick={() => openPage('/settings/tags')}>
+      <button type="button" className={`profile-menu-item ${isActiveRoute('/settings/tags') ? 'active' : ''}`} onClick={() => openPage('/settings/tags')}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
         Tags
       </button>
-      <button type="button" className="profile-menu-item" onClick={() => openPage('/trash')}>
+      <button type="button" className={`profile-menu-item ${isActiveRoute('/trash') ? 'active' : ''}`} onClick={() => openPage('/trash')}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
         Trash
       </button>
