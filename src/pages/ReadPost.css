@@ -325,7 +325,6 @@
   cursor: zoom-in;
 }
 
-.read-post-mood-badge,
 .read-post-author-pill {
   display: inline-flex;
   align-items: center;
@@ -335,31 +334,6 @@
   border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-}
-
-.read-post-edit-mood-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  width: 100%;
-  max-width: var(--page-reading-max);
-  margin: 0 auto 14px;
-}
-
-.read-post-mood-btn {
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  font-size: 12px;
-  opacity: 0.78;
-}
-
-.read-post-mood-btn.active {
-  opacity: 1;
-  border-color: var(--accent);
-  background: var(--accent-dim);
 }
 
 .read-post-backlinks,

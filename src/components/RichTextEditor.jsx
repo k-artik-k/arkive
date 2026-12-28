@@ -7,11 +7,6 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Placeholder from '@tiptap/extension-placeholder';
 import { apiGetLinkCandidates, apiUploadMedia } from '../api';
-import {
-  dequalifyHtmlMediaUrls,
-  resolveMediaUrl,
-  rewriteHtmlMediaUrls,
-} from '../utils/nativeMobile';
 import './RichTextEditor.css';
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
@@ -95,11 +90,10 @@ export default function RichTextEditor({
     setUploading(true);
     try {
       const { url } = await apiUploadMedia(file);
-      const displayUrl = resolveMediaUrl(url);
       if (isImg) {
-        activeEditor.chain().focus().setImage({ src: displayUrl }).run();
+        activeEditor.chain().focus().setImage({ src: url }).run();
       } else {
-        activeEditor.chain().focus().insertContent({ type: 'audio', attrs: { src: displayUrl } }).run();
+        activeEditor.chain().focus().insertContent({ type: 'audio', attrs: { src: url } }).run();
       }
     } catch (err) {
       setUploadError(err.message || 'Media upload failed.');
@@ -124,9 +118,9 @@ export default function RichTextEditor({
       AudioNode,
       Placeholder.configure({ placeholder }),
     ],
-    content: rewriteHtmlMediaUrls(content || ''),
+    content: content || '',
     onUpdate: ({ editor: currentEditor }) => {
-      onChange(dequalifyHtmlMediaUrls(currentEditor.getHTML()));
+      onChange(currentEditor.getHTML());
     },
     editorProps: {
       handlePaste(_view, event) {
@@ -161,7 +155,7 @@ export default function RichTextEditor({
 
   useEffect(() => {
     if (!editor) return;
-    const nextContent = rewriteHtmlMediaUrls(content || '');
+    const nextContent = content || '';
     if (nextContent !== editor.getHTML()) {
       editor.commands.setContent(nextContent, false);
     }

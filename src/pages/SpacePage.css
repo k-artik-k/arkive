@@ -194,15 +194,6 @@
   font-size: 12.5px;
 }
 
-.space-page-mood-wrap {
-  width: 128px;
-  flex-shrink: 0;
-}
-
-.space-page-mood-wrap .themed-select-trigger {
-  border-radius: var(--radius-pill);
-}
-
 .space-calendar-panel {
   border-top: 1px solid var(--border);
   padding-top: 16px;
@@ -298,12 +289,6 @@
 
 html[data-theme="warm-paper"] .space-page-search-error {
   color: #8f2217;
-}
-
-.space-page-mood-select {
-  padding: 6px 10px;
-  font-size: 12px;
-  border-radius: var(--radius-pill);
 }
 
 .space-unread-divider {

@@ -208,32 +208,12 @@
   font-size: 13.5px;
 }
 
-.home-quick-mood {
-  width: 122px;
-  flex-shrink: 0;
-}
-
-.home-quick-mood .themed-select-trigger {
-  height: 36px;
-  min-height: 36px;
-  border-radius: var(--radius-pill);
-}
-
 .home-quick-submit {
   height: 36px !important;
   min-height: 36px !important;
   padding: 0 18px !important;
   border-radius: var(--radius-pill) !important;
   font-size: 12.5px;
-}
-
-.home-mood-select {
-  width: 132px;
-  flex-shrink: 0;
-}
-
-.home-mood-select .themed-select-trigger {
-  border-radius: var(--radius-pill);
 }
 
 .home-select-toggle {

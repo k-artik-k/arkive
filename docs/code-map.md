@@ -11,6 +11,7 @@ Where to look in the codebase when you want to change a screen, API route, secur
 | Search operators, regex rules, or natural date parsing | `api-lib/searchQuery.js` (`parseSearchQuery`, `compileAstToSql`, `evalSearchAst`) |
 | Home feed, Quick Thought input, bulk selection, or momentum bar | `src/pages/Home.jsx`, `src/components/PostCard.jsx`, `src/components/PinnedPostsRail.jsx` |
 | Rich text editor, checklists, audio recording, locks, or scheduling UI | `src/pages/CreatePost.jsx`, `src/components/RichTextEditor.jsx`, `src/utils/postCrypto.js` |
+| Local deterministic Title & Subtitle suggestion engine (English, Telugu, Tenglish) | `src/utils/suggestions/` (`index.js`, `text-extractor.js`, `keyword-extractor.js`, `title-generator.js`, `subtitle-generator.js`, `stopwords.js`), `src/components/EntrySuggestions.jsx` |
 | Reading view, inline editing, reactions/replies, or recovery banner | `src/pages/ReadPost.jsx`, `src/pages/Trash.jsx` |
 | Shared space feed, gallery, calendar, or space settings | `src/pages/SpacePage.jsx`, `src/pages/SpaceSettings.jsx`, `src/pages/Calendar.jsx`, `src/components/CalendarGrid.jsx` |
 | Profile settings, themes, custom `#hex` accent colors, exports, or imports | `src/pages/SettingsProfile.jsx`, `src/utils/preferences.js`, `src/utils/exportImport.js` |

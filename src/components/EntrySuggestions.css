@@ -1,0 +1,132 @@
+.entry-suggestions {
+  margin: 0 0 12px;
+}
+
+.entry-suggestions-trigger-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.entry-suggestions-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.entry-suggestions-trigger:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface-subtle);
+}
+
+.entry-suggestions-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.entry-suggestions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.entry-suggestions-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.entry-suggestions-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.entry-suggestions-action {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.entry-suggestions-action:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.entry-suggestions-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.entry-suggestions-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.entry-suggestions-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.entry-suggestion-chip {
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.entry-suggestion-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.entry-suggestion-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.entry-suggestion-chip.subtitle {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.entry-suggestions-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+}

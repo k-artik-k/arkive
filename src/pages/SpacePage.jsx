@@ -20,7 +20,6 @@ import { SpaceIcon } from '../components/MetaGlyphs';
 import ErrorPage from './ErrorPage';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import { getSharedSpaceUrl } from '../utils/appLinks';
-import { resolveMediaUrl } from '../utils/nativeMobile';
 import { buildYearOptions } from '../utils/dateHelpers';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import {
@@ -407,10 +406,7 @@ export default function SpacePage() {
       }
       try {
         const res = await apiGetSpaceGallery(id, { page: nextPage });
-        const items = (res.photos || []).map((item) => ({
-          ...item,
-          src: resolveMediaUrl(item.src),
-        }));
+        const items = (res.photos || []).map((item) => ({ ...item }));
         setGalleryPhotos((prev) => {
           if (!append) return items;
           const seen = new Set(prev.map((p) => `${p.postId}:${p.src}`));

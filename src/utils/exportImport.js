@@ -1,6 +1,7 @@
 import { apiExportData, apiImportData } from '../api';
 import { formatLocalDateTag } from './dateHelpers';
 import { sanitizeHTML, sanitizeText, stripHTML } from './sanitize';
+import { suggestEntryMeta } from './suggestions';
 
 function getMonthBounds(ym) {
   const match = String(ym || '').match(/^(\d{4})-(\d{2})$/);
@@ -275,13 +276,190 @@ export async function exportPrintableHtml({ from = '', to = '', label = '' } = {
   return { count: posts.length };
 }
 
-export async function importData(jsonFile) {
+const IMPORT_MONTHS = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4,
+  may: 5, june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8,
+  september: 9, sep: 9, sept: 9, october: 10, oct: 10, november: 11, nov: 11,
+  december: 12, dec: 12,
+};
+
+function isValidCalendarDate(y, m, d) {
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function parseImportDateToken(token) {
+  const cleaned = String(token || '').trim().replace(/^#{1,6}\s*/, '').replace(/[.,:-]+$/, '').trim();
+  if (!cleaned || cleaned.length > 42) return null;
+  const p2 = (n) => String(n).padStart(2, '0');
+
+  let m = cleaned.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (m && isValidCalendarDate(+m[1], +m[2], +m[3])) {
+    return { dateTag: `${m[1]}-${p2(m[2])}-${p2(m[3])}`, label: cleaned };
+  }
+  m = cleaned.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (m && isValidCalendarDate(+m[3], +m[2], +m[1])) {
+    return { dateTag: `${m[3]}-${p2(m[2])}-${p2(m[1])}`, label: cleaned };
+  }
+  m = cleaned.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+),?\s+(\d{4})$/i);
+  if (m && IMPORT_MONTHS[m[2].toLowerCase()] && isValidCalendarDate(+m[3], IMPORT_MONTHS[m[2].toLowerCase()], +m[1])) {
+    return { dateTag: `${m[3]}-${p2(IMPORT_MONTHS[m[2].toLowerCase()])}-${p2(m[1])}`, label: cleaned };
+  }
+  m = cleaned.match(/^([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/i);
+  if (m && IMPORT_MONTHS[m[1].toLowerCase()] && isValidCalendarDate(+m[3], IMPORT_MONTHS[m[1].toLowerCase()], +m[2])) {
+    return { dateTag: `${m[3]}-${p2(IMPORT_MONTHS[m[1].toLowerCase()])}-${p2(m[2])}`, label: cleaned };
+  }
+  return null;
+}
+
+function parseImportDateHeader(rawLine) {
+  const line = String(rawLine || '').trim().replace(/^#{1,6}\s*/, '').trim();
+  if (!line || line.length > 160) return null;
+  const direct = parseImportDateToken(line);
+  if (direct) return { ...direct, inlineTitle: '', inlineSubtitle: '' };
+  const split = line.match(/^([^|—–]+?)\s*(?:\||—|–|\s-\s)\s*(.+)$/);
+  if (split) {
+    const hit = parseImportDateToken(split[1]);
+    if (hit) {
+      const segs = split[2].split('|').map((s) => s.trim()).filter(Boolean);
+      return { ...hit, inlineTitle: segs[0] || '', inlineSubtitle: segs.slice(1).join(' · ') };
+    }
+  }
+  return null;
+}
+
+function markdownLinesToHtml(rawText) {
+  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
+  const html = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    html.push(`<p>${sanitizeText(trimmed)}</p>`);
+  }
+  return sanitizeHTML(html.join('\n') || '<p></p>');
+}
+
+function applyTargetSpaceOverride(data, { targetSpaceName = '', forcePrivate = false } = {}) {
+  const posts = Array.isArray(data?.posts) ? data.posts : [];
+  if (forcePrivate) {
+    return {
+      ...data,
+      spaces: [],
+      posts: posts.map((p) => ({ ...p, space_id: null })),
+    };
+  }
+  const cleanName = String(targetSpaceName || '').trim();
+  if (!cleanName) return data;
+  const targetId = 'import_target_space';
+  return {
+    ...data,
+    spaces: [
+      {
+        id: targetId,
+        name: cleanName,
+        icon: '',
+        show_in_menu: true,
+        created_at: new Date().toISOString(),
+      },
+    ],
+    posts: posts.map((p) => ({ ...p, space_id: targetId })),
+  };
+}
+
+export async function importData(jsonFile, options = {}) {
   const text = await jsonFile.text();
   const data = JSON.parse(text);
   if (!data || !data.version) {
     throw new Error('Invalid export file');
   }
-  return apiImportData(data);
+  return apiImportData(applyTargetSpaceOverride(data, options));
+}
+
+export function buildImportPayloadFromMarkdown(rawMarkdown, { targetSpaceName = '', forcePrivate = false } = {}) {
+  const lines = String(rawMarkdown || '').replace(/\r\n/g, '\n').split('\n');
+  const sections = [];
+  let current = null;
+
+  for (const line of lines) {
+    const hit = parseImportDateHeader(line);
+    if (hit) {
+      if (current) sections.push(current);
+      current = {
+        dateTag: hit.dateTag,
+        label: hit.label,
+        inlineTitle: hit.inlineTitle,
+        inlineSubtitle: hit.inlineSubtitle,
+        bodyLines: [],
+      };
+    } else if (current) {
+      current.bodyLines.push(line);
+    } else if (line.trim()) {
+      current = {
+        dateTag: formatLocalDateTag(new Date()),
+        label: formatLocalDateTag(new Date()),
+        inlineTitle: '',
+        inlineSubtitle: '',
+        bodyLines: [line],
+      };
+    }
+  }
+  if (current) sections.push(current);
+
+  const posts = sections.map((sec, idx) => {
+    const work = sec.bodyLines.slice();
+    let title = sec.inlineTitle || '';
+    let subtitle = sec.inlineSubtitle || '';
+    while (work.length && !work[0].trim()) work.shift();
+    if (!title && work.length && /^(?:#\s+|Title:\s*)/i.test(work[0].trim())) {
+      title = work.shift().trim().replace(/^(?:#\s+|Title:\s*)/i, '').trim();
+    }
+    while (work.length && !work[0].trim()) work.shift();
+    if (!subtitle && work.length && /^(?:##\s+|Subtitle:\s*)/i.test(work[0].trim())) {
+      subtitle = work.shift().trim().replace(/^(?:##\s+|Subtitle:\s*)/i, '').trim();
+    }
+    const bodyText = work.join('\n').trim();
+    if (!title || !subtitle) {
+      const suggested = suggestEntryMeta({ body: bodyText, title, subtitle });
+      if (!title) title = suggested.titles[0]?.text || sec.label;
+      if (!subtitle) subtitle = suggested.subtitles[0]?.text || '';
+    }
+    const localTs = new Date(`${sec.dateTag}T22:00:00`);
+    const createdAt = Number.isNaN(localTs.getTime()) ? new Date().toISOString() : localTs.toISOString();
+    return {
+      id: `md_import_${idx + 1}_${sec.dateTag}`,
+      title: title || sec.label,
+      subtitle: subtitle || '',
+      body: markdownLinesToHtml(bodyText),
+      is_markdown: false,
+      is_draft: false,
+      is_pinned: false,
+      date_tag: sec.dateTag,
+      space_id: null,
+      created_at: createdAt,
+      updated_at: createdAt,
+    };
+  });
+
+  const payload = {
+    version: 2,
+    exported_at: new Date().toISOString(),
+    tags: [],
+    spaces: [],
+    posts,
+    post_tags: [],
+  };
+
+  return applyTargetSpaceOverride(payload, { targetSpaceName, forcePrivate });
+}
+
+export async function importMarkdownDiary(mdFile, options = {}) {
+  const text = await mdFile.text();
+  const payload = buildImportPayloadFromMarkdown(text, options);
+  if (!payload.posts.length) {
+    throw new Error('No diary entries found in this Markdown file.');
+  }
+  return apiImportData(payload);
 }
 
 export { stripHTML };

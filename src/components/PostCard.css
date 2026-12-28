@@ -141,7 +141,6 @@
   cursor: pointer;
 }
 
-.post-card-mood,
 .post-card-timelock,
 .post-card-author {
   display: inline-flex;

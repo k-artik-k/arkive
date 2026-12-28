@@ -13,13 +13,6 @@ import {
   apiVerifyAppPin,
   getGoogleAuthUrl,
 } from '../api';
-import { checkBiometricAvailability, promptBiometricUnlock } from '../utils/biometrics';
-import {
-  clearNativeToken,
-  hydrateNativeToken,
-  isBiometricLockEnabledForUser,
-  setBiometricLockEnabledForUser,
-} from '../utils/nativeMobile';
 import { applyPreferencesToDocument, clearDocumentPreferences } from '../utils/preferences';
 import { clearNativeWidgets } from '../utils/widgetSync';
 
@@ -59,36 +52,20 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [appLocked, setAppLocked] = useState(false);
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
-  const [biometricEnabled, setBiometricEnabled] = useState(false);
 
   const loadSession = useCallback(async () => {
     try {
-      await hydrateNativeToken();
-      const [data, bioInfo] = await Promise.all([
-        apiGetProfile(),
-        checkBiometricAvailability(),
-      ]);
+      const data = await apiGetProfile();
       const nextUser = data.user || (data.profile ? { id: data.profile.id, email: '' } : null);
       const nextProfile = data.profile || null;
-      const canUseBiometric = Boolean(bioInfo?.isAvailable);
-      const bioOn =
-        canUseBiometric && nextProfile?.id
-          ? await isBiometricLockEnabledForUser(nextProfile.id)
-          : false;
-      setBiometricAvailable(canUseBiometric);
-      setBiometricEnabled(bioOn);
       setUser(nextUser);
       setProfile(nextProfile);
-      if ((nextProfile?.has_app_pin || bioOn) && nextProfile?.id) {
+      if (nextProfile?.has_app_pin && nextProfile?.id) {
         setAppLocked(!isPinUnlockedInSession(nextProfile.id));
       } else {
         setAppLocked(false);
       }
     } catch {
-      const bioInfo = await checkBiometricAvailability().catch(() => ({ isAvailable: false }));
-      setBiometricAvailable(Boolean(bioInfo?.isAvailable));
-      setBiometricEnabled(false);
       setUser(null);
       setProfile(null);
       setAppLocked(false);
@@ -110,11 +87,10 @@ export function AuthProvider({ children }) {
   }, [profile]);
 
   const lockApp = useCallback(() => {
-    const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
-    if (!hasAnyLock || !profile?.id) return;
+    if (!profile?.has_app_pin || !profile?.id) return;
     setPinSessionUnlocked(profile.id, false);
     setAppLocked(true);
-  }, [profile?.has_app_pin, profile?.id, biometricAvailable, biometricEnabled]);
+  }, [profile?.has_app_pin, profile?.id]);
 
   const unlockApp = useCallback(
     async (pin) => {
@@ -125,38 +101,10 @@ export function AuthProvider({ children }) {
     [profile?.id]
   );
 
-  const unlockWithBiometrics = useCallback(async () => {
-    await promptBiometricUnlock('Verify fingerprint or device biometric to unlock arKive');
-    if (profile?.id) setPinSessionUnlocked(profile.id, true);
-    setAppLocked(false);
-  }, [profile?.id]);
-
-  const toggleBiometricLock = useCallback(
-    async (enabled) => {
-      if (!profile?.id) return { error: { message: 'Sign in first.' } };
-      try {
-        if (enabled) {
-          await promptBiometricUnlock('Confirm your fingerprint or device biometric to enable lock');
-          await setBiometricLockEnabledForUser(profile.id, true);
-          setPinSessionUnlocked(profile.id, true);
-          setBiometricEnabled(true);
-        } else {
-          await setBiometricLockEnabledForUser(profile.id, false);
-          setBiometricEnabled(false);
-        }
-        return { error: null };
-      } catch (err) {
-        return { error: err };
-      }
-    },
-    [profile?.id]
-  );
-
   // Auto-lock after configured inactivity period when PIN lock is active
   useEffect(() => {
-    const hasAnyLock = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
     const minutes = Number(profile?.preferences?.autoLockMinutes || 0);
-    if (!hasAnyLock || minutes <= 0 || appLocked) return undefined;
+    if (!profile?.has_app_pin || minutes <= 0 || appLocked) return undefined;
 
     const timeoutMs = minutes * 60 * 1000;
     let timerId;
@@ -180,7 +128,7 @@ export function AuthProvider({ children }) {
         window.removeEventListener(ev, resetTimer);
       }
     };
-  }, [profile?.has_app_pin, biometricAvailable, biometricEnabled, profile?.preferences?.autoLockMinutes, appLocked, lockApp]);
+  }, [profile?.has_app_pin, profile?.preferences?.autoLockMinutes, appLocked, lockApp]);
 
   async function updateProfile(updates) {
     try {
@@ -210,7 +158,6 @@ export function AuthProvider({ children }) {
       const data = await apiRegister(email, password, nextUsername);
       setUser(data.user);
       setProfile(data.profile);
-      setBiometricEnabled(false);
       setAppLocked(false);
       return { data, error: null };
     } catch (error) {
@@ -221,14 +168,9 @@ export function AuthProvider({ children }) {
   async function signIn(email, password) {
     try {
       const data = await apiLogin(email, password);
-      const bioOn =
-        biometricAvailable && data.profile?.id
-          ? await isBiometricLockEnabledForUser(data.profile.id)
-          : false;
       setUser(data.user);
       setProfile(data.profile);
-      setBiometricEnabled(bioOn);
-      if ((data.profile?.has_app_pin || bioOn) && data.profile?.id) {
+      if (data.profile?.has_app_pin && data.profile?.id) {
         setPinSessionUnlocked(data.profile.id, true);
       }
       setAppLocked(false);
@@ -252,11 +194,10 @@ export function AuthProvider({ children }) {
     try {
       await apiLogout();
     } catch {
-      await clearNativeToken();
+      // ignore network error on sign out
     }
     if (prevId) setPinSessionUnlocked(prevId, false);
     clearNativeWidgets();
-    setBiometricEnabled(false);
     setUser(null);
     setProfile(null);
     setAppLocked(false);
@@ -268,7 +209,6 @@ export function AuthProvider({ children }) {
       if (includeCurrent) {
         if (profile?.id) setPinSessionUnlocked(profile.id, false);
         clearNativeWidgets();
-        setBiometricEnabled(false);
         setUser(null);
         setProfile(null);
         setAppLocked(false);
@@ -319,10 +259,8 @@ export function AuthProvider({ children }) {
       const data = await apiDeleteAccount();
       if (prevId) {
         setPinSessionUnlocked(prevId, false);
-        await setBiometricLockEnabledForUser(prevId, false);
       }
       clearNativeWidgets();
-      setBiometricEnabled(false);
       setUser(null);
       setProfile(null);
       setAppLocked(false);
@@ -337,12 +275,8 @@ export function AuthProvider({ children }) {
     profile,
     loading,
     appLocked,
-    biometricAvailable,
-    biometricEnabled,
     lockApp,
     unlockApp,
-    unlockWithBiometrics,
-    toggleBiometricLock,
     setAppPin,
     signUp,
     signIn,

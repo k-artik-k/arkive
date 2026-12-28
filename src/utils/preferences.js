@@ -81,17 +81,6 @@ export function computeAccentTokens(rawHex) {
   return { accent, accentHover, accentDim, accentRing, accentContrast };
 }
 
-export const MOOD_OPTIONS = [
-  { value: 'happy', label: 'Happy' },
-  { value: 'calm', label: 'Calm' },
-  { value: 'grateful', label: 'Grateful' },
-  { value: 'reflective', label: 'Reflective' },
-  { value: 'excited', label: 'Excited' },
-  { value: 'tired', label: 'Tired' },
-  { value: 'anxious', label: 'Anxious' },
-  { value: 'sad', label: 'Sad' },
-];
-
 export const REACTION_OPTIONS = [
   { key: 'heart', label: 'Love' },
   { key: 'clap', label: 'Appreciate' },
@@ -101,11 +90,6 @@ export const REACTION_OPTIONS = [
   { key: 'star', label: 'Notable' },
   { key: 'dislike', label: 'Dislike' },
 ];
-
-export function getMoodOption(value) {
-  if (!value) return null;
-  return MOOD_OPTIONS.find((m) => m.value === value) || null;
-}
 
 export function mergePreferences(prefs) {
   const src = prefs && typeof prefs === 'object' ? prefs : {};

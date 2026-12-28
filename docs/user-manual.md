@@ -34,6 +34,7 @@ Day-to-day guide for using arKive across the Web app and the native Android app.
 ### Quick Thoughts and Full Composer
 - **Quick Thought Bar (Home):** Save short notes quickly. They go into your **Quick Thoughts** space automatically (and queue offline on Android if there is no connection).
 - **Composer (`Ctrl + K` / `Cmd + K` on Web, `+` on Android):** Add a **Title**, optional **Subtitle**, **Space**, **Date** (today or past dates only; future entry dates are blocked), and **Tags**.
+- **Local Title & Subtitle Suggestions (Web):** Inside the editor, click **Suggest title & subtitle** to generate deterministic suggestions from your entry locally (supports English, Telugu script, and mixed Telugu + English). Nothing runs on every keystroke, nothing leaves your device, and clicking a suggestion never overwrites an existing title or subtitle. Use **Regenerate** for alternate combinations or **Dismiss** to hide.
 - **Formatting and Media:** Format with headings, bold, italic, strikethrough, underline, lists, checklists, blockquotes, inline links, `[[Title]]` entry links (with backlinks), inline photos (gallery or camera on Android), and recorded voice memos.
 - **Android Share Sheet:** Share text, links, or images from any Android app into **arKive** to open a pre-filled entry.
 
@@ -93,5 +94,5 @@ Search matches titles, subtitles, unlocked/unsealed text, tags, and dates (`2026
 ## 7. Export, Import, and Shortcuts
 
 - **Backups (`Profile -> Reminders & Data` on Web / `Settings -> Workspace & Data` on Android):** Export JSON, Markdown (`.md`), or printable HTML across preset date ranges (`All`, `7 Days`, `30 Days`, `This Year`, and month/custom ranges on Web).
-- **JSON Import (`Import JSON`):** Reuses existing spaces matching by exact case-insensitive name (without creating duplicate spaces) and skips duplicate active entries.
+- **JSON and Markdown Import (`Import target space`):** Choose **Keep space from JSON file**, **Private only (no space)**, or any owned space before clicking **Import JSON** or **Import Markdown (.md)**. Matching an existing space name (case-insensitive) attaches imported entries to that space without creating a duplicate, and dated `.md` sections without explicit `# Title` / `## Subtitle` lines automatically receive local suggested titles and subtitles.
 - **Web Keyboard Shortcuts:** `Ctrl + K` / `Cmd + K` (New post), `/` (Search), `g` then `h` (Home), `g` then `c` (Calendar), `ArrowLeft` / `ArrowRight` (Previous/Next post), `Escape` (Close dialog / clear search).

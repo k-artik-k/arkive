@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { apiGetActivityLogs } from '../api';
+import { apiGetActivityLogs, apiGetSpaces } from '../api';
 import { AVATAR_ACCEPT, uploadProfilePhoto } from '../utils/avatarUpload';
 import { buildYearOptions } from '../utils/dateHelpers';
 import {
@@ -8,6 +8,7 @@ import {
   exportMarkdownData,
   exportPrintableHtml,
   importData,
+  importMarkdownDiary,
   resolveExportRange,
 } from '../utils/exportImport';
 import {
@@ -28,9 +29,6 @@ export default function SettingsProfile() {
   const {
     user,
     profile,
-    biometricAvailable,
-    biometricEnabled,
-    toggleBiometricLock,
     updateProfile,
     updateUsername,
     updatePassword,
@@ -90,6 +88,8 @@ export default function SettingsProfile() {
   const [exportYear, setExportYear] = useState(defaultYear);
   const [exportFromDate, setExportFromDate] = useState(defaultDate);
   const [exportToDate, setExportToDate] = useState(defaultDate);
+  const [importSpaceTarget, setImportSpaceTarget] = useState('__keep__');
+  const [ownedSpaces, setOwnedSpaces] = useState([]);
   const [dataState, setDataState] = useState({ error: '', success: '', working: false });
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -267,25 +267,22 @@ export default function SettingsProfile() {
     });
   }
 
-  const isLockConfigured = Boolean(profile?.has_app_pin || (biometricAvailable && biometricEnabled));
-
-  async function handleToggleBiometric(checked) {
-    setPinState({ error: '', success: '', saving: true });
-    const { error } = await toggleBiometricLock(checked);
-    if (error) {
-      setPinState({
-        error: error.message || 'Biometric verification cancelled.',
-        success: '',
-        saving: false,
+  useEffect(() => {
+    if (activeTab !== 'data') return;
+    let cancelled = false;
+    apiGetSpaces()
+      .then((res) => {
+        if (!cancelled) setOwnedSpaces(res?.owned || []);
+      })
+      .catch(() => {
+        if (!cancelled) setOwnedSpaces([]);
       });
-      return;
-    }
-    setPinState({
-      error: '',
-      success: checked ? 'Fingerprint / biometric unlock enabled on this device.' : 'Fingerprint / biometric unlock disabled.',
-      saving: false,
-    });
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+  const isLockConfigured = Boolean(profile?.has_app_pin);
 
   async function handleSavePin(e) {
     e.preventDefault();
@@ -491,6 +488,12 @@ export default function SettingsProfile() {
     }
   }
 
+  function resolveImportOptions() {
+    if (importSpaceTarget === '__private__') return { forcePrivate: true };
+    if (importSpaceTarget === '__keep__') return {};
+    return { targetSpaceName: importSpaceTarget };
+  }
+
   async function handleImport() {
     const input = document.createElement('input');
     input.type = 'file';
@@ -501,7 +504,7 @@ export default function SettingsProfile() {
 
       setDataState({ error: '', success: '', working: true });
       try {
-        const result = await importData(file);
+        const result = await importData(file, resolveImportOptions());
         const imported = result?.imported;
         const skipped = result?.skipped;
         const summary = imported
@@ -511,6 +514,32 @@ export default function SettingsProfile() {
         window.dispatchEvent(new Event('arkive:sidebar-refresh'));
       } catch (error) {
         setDataState({ error: `Import failed: ${error.message}`, success: '', working: false });
+      }
+    };
+    input.click();
+  }
+
+  async function handleImportMarkdown() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.md,.txt,text/markdown,text/plain';
+    input.onchange = async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      setDataState({ error: '', success: '', working: true });
+      try {
+        const opts = importSpaceTarget === '__keep__' ? { forcePrivate: true } : resolveImportOptions();
+        const result = await importMarkdownDiary(file, opts);
+        const imported = result?.imported;
+        const skipped = result?.skipped;
+        const summary = imported
+          ? `Imported ${imported.posts} Markdown entries${skipped?.posts ? ` (skipped ${skipped.posts} duplicate${skipped.posts === 1 ? '' : 's'})` : ''}.`
+          : 'Markdown diary imported successfully.';
+        setDataState({ error: '', success: summary, working: false });
+        window.dispatchEvent(new Event('arkive:sidebar-refresh'));
+      } catch (error) {
+        setDataState({ error: `Markdown import failed: ${error.message}`, success: '', working: false });
       }
     };
     input.click();
@@ -874,13 +903,7 @@ export default function SettingsProfile() {
         <h2 className="settings-card-title">App Lock PIN &amp; Sessions</h2>
         <div className="settings-badge-row">
           <span className={`settings-status-badge ${isLockConfigured ? 'active' : ''}`}>
-            {profile?.has_app_pin && biometricEnabled
-              ? 'PIN + Biometric Active'
-              : profile?.has_app_pin
-                ? 'App Lock PIN Active'
-                : biometricEnabled
-                  ? 'Biometric Lock Active'
-                  : 'App Lock Off'}
+            {profile?.has_app_pin ? 'App Lock PIN Active' : 'App Lock Off'}
           </span>
           {isLockConfigured && (
             <button type="button" className="btn btn-ghost" onClick={lockApp}>
@@ -888,18 +911,6 @@ export default function SettingsProfile() {
             </button>
           )}
         </div>
-
-        {biometricAvailable && (
-          <label className="settings-check-row" style={{ marginTop: 0, marginBottom: 14 }}>
-            <input
-              type="checkbox"
-              checked={biometricEnabled}
-              onChange={(e) => handleToggleBiometric(e.target.checked)}
-              disabled={pinState.saving}
-            />
-            <span>Unlock with Fingerprint / Device Biometrics</span>
-          </label>
-        )}
 
         <form onSubmit={handleSavePin}>
           <div className="settings-form-grid">
@@ -1204,6 +1215,25 @@ export default function SettingsProfile() {
           )}
         </div>
 
+        <div className="settings-form-grid" style={{ marginTop: 14 }}>
+          <div className="settings-field">
+            <span className="settings-label">Import target space</span>
+            <ThemedSelect
+              value={importSpaceTarget}
+              ariaLabel="Import target space"
+              onChange={(nextVal) => {
+                setImportSpaceTarget(nextVal);
+                setDataState({ error: '', success: '', working: false });
+              }}
+              options={[
+                { value: '__keep__', label: 'Keep space from JSON file' },
+                { value: '__private__', label: 'Private only (no space)' },
+                ...ownedSpaces.map((sp) => ({ value: sp.name, label: sp.name })),
+              ]}
+            />
+          </div>
+        </div>
+
         <div className="settings-tools">
           <button className="btn btn-ghost" onClick={handleExportJson} disabled={dataState.working}>
             {dataState.working ? 'Working...' : 'Export JSON'}
@@ -1215,6 +1245,7 @@ export default function SettingsProfile() {
             Printable / PDF
           </button>
           <button className="btn btn-ghost" onClick={handleImport} disabled={dataState.working}>Import JSON</button>
+          <button className="btn btn-ghost" onClick={handleImportMarkdown} disabled={dataState.working}>Import Markdown (.md)</button>
           <button className="btn btn-danger" onClick={signOut}>Sign out</button>
         </div>
         {dataState.error && <p className="settings-note error">{dataState.error}</p>}

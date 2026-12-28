@@ -144,38 +144,3 @@
   height: 36px;
   min-height: 36px;
 }
-
-.calendar-mood-filter {
-  width: 134px;
-}
-
-.calendar-mood-filter .themed-select-trigger {
-  height: 36px;
-  min-height: 36px;
-  border-radius: var(--radius-pill);
-  font-size: 12.5px;
-}
-
-.calendar-mood-insights {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-
-.calendar-mood-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  font-size: 12px;
-}
-
-.calendar-mood-chip.active {
-  border-color: var(--accent);
-  background: var(--accent-dim);
-}

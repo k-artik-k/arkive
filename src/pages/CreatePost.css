@@ -167,11 +167,6 @@
   flex-shrink: 0;
 }
 
-.create-post-mood-select {
-  width: 140px;
-  flex-shrink: 0;
-}
-
 .create-post-meta-label {
   display: block;
   font-size: 11px;
@@ -404,8 +399,7 @@
   }
 
   .create-post-space-select,
-  .create-post-date-field,
-  .create-post-mood-select {
+  .create-post-date-field {
     flex: 1 1 140px;
     width: auto;
     min-width: 0;

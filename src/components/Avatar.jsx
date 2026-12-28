@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import Identicon from './Identicon';
-import { resolveMediaUrl } from '../utils/nativeMobile';
 import './Avatar.css';
 
 export default function Avatar({
@@ -11,8 +10,7 @@ export default function Avatar({
   className = '',
 }) {
   const [failedUrl, setFailedUrl] = useState('');
-  const rawUrl = typeof avatarUrl === 'string' ? avatarUrl.trim() : '';
-  const normalizedUrl = resolveMediaUrl(rawUrl);
+  const normalizedUrl = typeof avatarUrl === 'string' ? avatarUrl.trim() : '';
   const showImage = Boolean(normalizedUrl) && failedUrl !== normalizedUrl;
 
   return (

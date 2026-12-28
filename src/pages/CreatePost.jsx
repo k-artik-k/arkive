@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import RichTextEditor from '../components/RichTextEditor';
 import TagPill from '../components/TagPill';
 import PassphraseDialog from '../components/PassphraseDialog';
+import EntrySuggestions from '../components/EntrySuggestions';
 import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
 import { SpaceIcon } from '../components/MetaGlyphs';
@@ -621,6 +622,21 @@ export default function CreatePost() {
             onChange={(e) => setSubtitle(e.target.value)}
           />
         </div>
+
+        <EntrySuggestions
+          body={body}
+          title={title}
+          subtitle={subtitle}
+          onSelectTitle={(nextTitle) => {
+            if (!title.trim()) {
+              setTitle(nextTitle);
+              setSaveError('');
+            }
+          }}
+          onSelectSubtitle={(nextSubtitle) => {
+            if (!subtitle.trim()) setSubtitle(nextSubtitle);
+          }}
+        />
 
         <div className="create-post-toolbar">
           <ThemedSelect

@@ -21,6 +21,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import PassphraseDialog from '../components/PassphraseDialog';
 import PostActionsMenu from '../components/PostActionsMenu';
 import PostOrganizerDialog from '../components/PostOrganizerDialog';
+import EntrySuggestions from '../components/EntrySuggestions';
 import ThemedDatePicker from '../components/ThemedDatePicker';
 import ThemedSelect from '../components/ThemedSelect';
 import {
@@ -942,6 +943,21 @@ export default function ReadPost() {
         <>
           <input className="read-post-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} placeholder="Title" />
           <input className="read-post-subtitle" value={editSubtitle} onChange={(e) => setEditSubtitle(e.target.value)} placeholder="Subtitle (optional)" />
+
+          <EntrySuggestions
+            body={editBody}
+            title={editTitle}
+            subtitle={editSubtitle}
+            onSelectTitle={(nextTitle) => {
+              if (!editTitle.trim()) {
+                setEditTitle(nextTitle);
+                setSaveError('');
+              }
+            }}
+            onSelectSubtitle={(nextSubtitle) => {
+              if (!editSubtitle.trim()) setEditSubtitle(nextSubtitle);
+            }}
+          />
 
           <div className="read-post-edit-meta">
             <div className="read-post-edit-field">
