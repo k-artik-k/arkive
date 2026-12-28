@@ -27,12 +27,6 @@
 .skeleton-block {
   border-radius: 6px;
   background: var(--skeleton-base);
-  animation: skeletonPulse 1.5s ease-in-out infinite;
-}
-
-@keyframes skeletonPulse {
-  0%, 100% { opacity: 0.55; }
-  50% { opacity: 0.92; }
 }
 
 .skeleton-nav {

@@ -37,6 +37,7 @@ supabase-export.json
 supabase-export/
 migration-import.sql
 arkive-export-*.json
+arkive-import-*.json
 pvt-diary-export-*.json
 .tmp-*.sql
 *.sqlite

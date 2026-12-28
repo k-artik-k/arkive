@@ -100,10 +100,8 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const [quickSaving, setQuickSaving] = useState(false);
   const [momentum, setMomentum] = useState(null);
   const [showStreakModal, setShowStreakModal] = useState(false);
-  const [streakCelebrate, setStreakCelebrate] = useState(false);
   const [promptIndex, setPromptIndex] = useState(() => new Date().getDate() % DAILY_PROMPTS.length);
   const quickInputRef = useRef(null);
-  const celebrateTimerRef = useRef(null);
 
   // Bulk select state
   const [selectMode, setSelectMode] = useState(false);
@@ -154,38 +152,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   const processMomentumUpdate = useCallback((momRes) => {
     if (!momRes) return;
     setMomentum(momRes);
-    if (!user?.id) return;
-    const key = `arkive_momentum_seen:${user.id}`;
-    try {
-      const raw = localStorage.getItem(key);
-      const nextBaseline = {
-        date: momRes.today || '',
-        todayCount: Number(momRes.todayCount || 0),
-        currentStreak: Number(momRes.currentStreak || 0),
-      };
-      if (!raw) {
-        localStorage.setItem(key, JSON.stringify(nextBaseline));
-        return;
-      }
-      const prev = JSON.parse(raw);
-      const extendedStreak = Boolean(
-        momRes.postedToday &&
-          ((Number(momRes.currentStreak || 0) > Number(prev.currentStreak || 0)) ||
-            (prev.date !== momRes.today && Number(momRes.todayCount || 0) > 0) ||
-            (prev.date === momRes.today && Number(prev.todayCount || 0) === 0 && Number(momRes.todayCount || 0) > 0))
-      );
-      localStorage.setItem(key, JSON.stringify(nextBaseline));
-      if (extendedStreak) {
-        setStreakCelebrate(true);
-        clearTimeout(celebrateTimerRef.current);
-        celebrateTimerRef.current = setTimeout(() => setStreakCelebrate(false), 2600);
-      }
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [user?.id]);
-
-  useEffect(() => () => clearTimeout(celebrateTimerRef.current), []);
+  }, []);
 
   const loadMomentum = useCallback(async () => {
     if (!user?.id) return;
@@ -594,7 +561,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
   }
 
   const momentumStrip = momentum && !isFiltering && (
-    <div className={`home-momentum-bar ${streakCelebrate ? 'celebrating' : ''}`}>
+    <div className="home-momentum-bar">
       <div className="home-momentum-left">
         <button
           type="button"
@@ -608,7 +575,7 @@ export default function Home({ searchQuery = '', initialTagId = '' }) {
               return (
                 <span
                   key={day.date}
-                  className={`home-streak-day ${cnt > 0 ? 'done' : ''} ${day.isToday ? 'today' : ''} ${day.isToday && cnt > 0 && streakCelebrate ? 'pulse' : ''}`}
+                  className={`home-streak-day ${cnt > 0 ? 'done' : ''} ${day.isToday ? 'today' : ''}`}
                   title={`${day.date}: ${cnt} ${cnt === 1 ? 'entry' : 'entries'}`}
                 >
                   {day.label}

@@ -11,7 +11,6 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [unreadSpacesCount, setUnreadSpacesCount] = useState(0);
   const profileRef = useRef(null);
 
   const identiconSeed = profile?.id || user?.id || profile?.username || 'default';
@@ -28,14 +27,6 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
     }
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
-
-  useEffect(() => {
-    function handleUnread(event) {
-      setUnreadSpacesCount(Number(event.detail?.totalUnread || 0));
-    }
-    window.addEventListener('arkive:unread-spaces', handleUnread);
-    return () => window.removeEventListener('arkive:unread-spaces', handleUnread);
   }, []);
 
   function handleSearch(e) {
@@ -86,7 +77,6 @@ export default function Header({ onSearch, initialSearch = '', showMobileMenuTog
               <line x1="3" y1="12" x2="21" y2="12" />
               <line x1="3" y1="18" x2="21" y2="18" />
             </svg>
-            {unreadSpacesCount > 0 && <span className="header-menu-unread-dot" aria-hidden="true" />}
           </button>
         )}
 

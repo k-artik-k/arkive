@@ -129,7 +129,6 @@ export default function Sidebar({
       >
         <span className="sidebar-item-icon">
           <SpaceIcon icon={space.icon} size={15} />
-          {badgeCount > 0 && <span className="sidebar-item-unread-dot" aria-hidden="true" />}
         </span>
         <span className="sidebar-item-content">
           <span className="sidebar-item-label-group">
