@@ -71,7 +71,5 @@ android/keystore.properties
 *.keystore
 release/
 
-# Film build / temporary QA frames
-film/build/
-film/out/qa/
-film/**/.orig*
+# Remotion film workspace (local production project)
+film/

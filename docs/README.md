@@ -1,10 +1,10 @@
-# arKive Documentation
+Overview of all documentation pages for arKive.
 
-Welcome to the documentation for **arKive** — a quiet, private digital diary and shared reflection space powered by Cloudflare Pages, Hono Workers, Cloudflare D1, an installable React PWA, and a pure native Kotlin + Jetpack Compose Android app.
-
-## Contents
-
-- **[User Manual](user-manual.md)** — Complete walkthrough for Web & Android: username/email login and recovery, rich writing (voice memos, checklists, wikilinks, camera/gallery), scheduled posts, Vanish mode, Future Me time-locks, passphrase encryption (`v3`), shared spaces (roles, co-editing, delete consensus, single reaction + dislike, blocking, shared space Calendar & gallery), streaks & achievements, customizable reminders, App Lock PIN & fingerprint/biometrics, 5 minimal Android widgets, Android Share Sheet & offline cache, power search operators, and JSON/Markdown/HTML exports.
-- **[How It Works](how-it-works.md)** — Technical deep dive into Cloudflare D1 + Hono architecture, JWT `token_version` session revocation, Google OAuth PKCE, client-side AES-GCM encryption & RSA recovery, hardware-encrypted Android offline cache/outbox, PWA shell exclusion rules, media chunking with HTTP Range streaming, and recursive-descent boolean/regex search.
-- **[API Reference](api-reference.md)** — Full REST API specification for `/api/*`.
-- **[Deployment & Operations](deployment.md)** — Local development, D1 migrations (`0001`–`0009`), secrets, Cloudflare Pages deployment, native Kotlin Android APK release signing, and maintenance scripts.
+| Page | What it covers |
+|---|---|
+| [setup.md](setup.md) | Tools to install, local setup commands, environment secrets, Cloudflare deployment, and Android APK builds |
+| [user-manual.md](user-manual.md) | Day-to-day guide for Web and Android features, search operators, shared spaces, and widgets |
+| [how-it-works.md](how-it-works.md) | System diagram and numbered code walkthroughs for auth, encryption, shared delete, search, and mobile sync |
+| [code-map.md](code-map.md) | Quick lookup table mapping tasks to files across Web, API, migrations, scripts, and Android |
+| [api.md](api.md) | Complete REST API reference for `/api/*` |
+| [database.md](database.md) | Cloudflare D1 schema tables and migration history (`0001` to `0009`) |
