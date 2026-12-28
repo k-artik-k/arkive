@@ -32,6 +32,6 @@ Where to look in the codebase when you want to change a screen, API route, secur
 | `api-lib/` | Shared backend JavaScript helpers (`helpers.js`, `searchQuery.js`) imported by both Functions and Vitest |
 | `migrations/` | Numbered SQLite/D1 schema migrations (`0001` to `0009`) |
 | `public/` | Static favicon, app icons, PWA manifest, HTTP `_headers`, and self-purging `sw.js` |
-| `scripts/` | CLI helpers for password resets (`reset-password.mjs`) and legacy Supabase migration |
+| `scripts/` | CLI helper for D1 password resets (`reset-password.mjs`) |
 | `android/` | Native Kotlin + Jetpack Compose Android project (`app/src/main/java/app/arkive/diary/` and `app/src/test/`) |
 | `docs/` | User manual, setup/deploy guide, architecture walkthrough, API spec, and schema reference |

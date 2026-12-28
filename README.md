@@ -4,38 +4,93 @@
 
 # arKive
 
-A quiet, private diary for daily writing, drafts, and selective sharing.
+*a quiet, private corner for your thoughts, drafts, and shared memories.*
 
-[**Live App**](https://arkive-3jb.pages.dev) · [**Android APK Releases**](https://github.com/k-artik-k/arkive/releases) · [**Documentation**](docs/README.md)
+[![Live App](https://img.shields.io/badge/live-arkive--3jb.pages.dev-b94d3f?style=flat-square)](https://arkive-3jb.pages.dev)
+[![Cloudflare](https://img.shields.io/badge/cloudflare-pages%20%2B%20d1-f38020?style=flat-square&logo=cloudflare&logoColor=white)](https://arkive-3jb.pages.dev)
+[![Android](https://img.shields.io/badge/android-kotlin%20%2B%20compose-3ddc84?style=flat-square)](https://github.com/k-artik-k/arkive/releases/latest)
+[![React](https://img.shields.io/badge/react-19-131619?style=flat-square&logo=react)](https://react.dev)
+
+[**Open arKive**](https://arkive-3jb.pages.dev) · [**Android APK Releases**](https://github.com/k-artik-k/arkive/releases) · [**Documentation**](docs/README.md)
 
 </div>
 
 ---
 
-arKive keeps personal entries private by default and lets you invite trusted people into separate shared spaces when you want feedback or collaboration. It runs as a web app on desktop and mobile browsers and as a native Kotlin app on Android (`4.2.1`), sharing one Cloudflare backend.
+Replace messy notes, scattered tabs, and noisy social writing apps with a space that stays calm and belongs to you.
 
-## What it can do
+**arKive** is built around one simple rule: your personal diary stays private by default, while shared spaces stay focused and respectful when writing with others.
 
-- **Accounts and recovery:** Sign up with a username (`2` to `30` characters), email, and password, or continue with Google. Reset forgotten passwords with a generated `ARK-...` backup recovery code, or revoke other sessions from any device.
-- **Private writing and locks:** Write rich text, checklists, voice memos, images, and `[[Entry Title]]` links. Save drafts privately, schedule future publishing, set Vanish mode (moves expired posts to Trash after confirmation), seal Future Me time-locked entries, or encrypt individual entries with client-side AES-256-GCM passphrases.
-- **Calendar, search, and streaks:** Browse personal entries by year (`1970` to the current year), search titles, tags, dates, and unlocked text with boolean (`&&`, `||`, `!`) and `/regex/` filters, and track daily streaks.
-- **Shared spaces:** Invite members by username as **Reader** or **Contributor**, grant per-post edit access, react with one choice (including **Dislike**) and replies, block unwanted users, and toggle a Space **Calendar** and **Gallery**. Space owners can delete or remove posts immediately; other members require group approval before a shared post is deleted.
-- **Android app and widgets:** Lock the app with a PIN or device biometrics, cache the latest feed and queue offline Quick Notes in Android Keystore AES-256-GCM storage, capture shares from other apps, and add 5 home screen widgets (**Quick Note**, **Random Memory**, **Streak**, **On This Day**, and **Daily Prompt**).
-- **Backups:** Export unlocked or locked entries as JSON backups, Markdown (`.md`), or printable HTML across date ranges, and import JSON backups without duplicating existing space names or active entries.
+---
 
-## How it works
+## Screenshots
 
-1. The web client (`src/`) and the native Android app (`android/`) both call the `/api/*` backend served by Cloudflare Pages Functions (`functions/api/[[route]].js`).
-2. User data, entries, permissions, and media under `2 MB` live in Cloudflare D1 (`migrations/0001` through `0009`). Optional R2 object storage handles uploads up to `5 MB`.
-3. Passphrase-locked entries are encrypted in the browser (`src/utils/postCrypto.js`) or on Android (`PostCrypto.kt`) before upload so the server only stores ciphertext.
+![Login](screenshots/login.png)
+
+![Home](screenshots/home.png)
+
+![People](screenshots/people.png)
+
+![Profile Update](screenshots/profile_update.png)
+
+![Profile Menu](screenshots/profile_menu.png)
+
+---
+
+## Key Capabilities
+
+- **Accounts and recovery:** Sign in with email, username (`2` to `30` characters), or Google OAuth. Generate an `ARK-...` recovery code to reset a forgotten password and invalidate other sessions anytime.
+- **Writing, drafts, and locks:** Capture one-liners into **Quick Thoughts**, write formatted entries with checklists, voice memos, inline images, and `[[Entry Title]]` backlinks. Save private drafts, schedule future publish times, set Vanish mode (moves expired entries to Trash with confirmation), seal Future Me letters, or lock entries client-side (`v3` AES-256-GCM + RSA recovery key).
+- **Calendar, search, and momentum:** Browse personal entries across all years (`1970` to present), search with boolean operators (`&&`, `||`, `!`), field filters (`title:`, `date:`, `tag:`, `has:pin`), and `/regex/`, and track daily streaks.
+- **Shared spaces and safety:** Share spaces by username as **Reader** or **Contributor**, grant per-post edit access, react with a single choice (including **Dislike**) and replies, block users, and toggle a Space **Calendar** and **Gallery**. Space owners can delete or remove posts immediately; other members require group approval.
+- **Native Android app (`v4.2.1`) and 5 widgets:** Lock with PIN or fingerprint, read cached entries and capture Quick Notes offline in hardware Keystore AES-256-GCM storage, receive reboot-safe reminders, and add **Quick Note**, **Random Memory**, **Streak**, **On This Day**, and **Daily Prompt** widgets.
+- **Backups:** Export JSON, Markdown (`.md`), or printable HTML backups across date ranges, and import JSON backups without duplicating existing spaces or active posts.
+
+---
+
+## Technology Stack
+
+| Component | Technology |
+|---|---|
+| Web Frontend | React 19, Vite, React Router, TipTap, DOMPurify |
+| Android App | Kotlin, Jetpack Compose, Material 3, Android Keystore, BiometricPrompt |
+| Backend | Cloudflare Pages Functions, Hono |
+| Database & Media | Cloudflare D1 (SQLite), optional Cloudflare R2 |
+| Auth & Crypto | PBKDF2-SHA256, `HttpOnly` JWT cookies / Bearer tokens, Google OAuth PKCE, AES-256-GCM + RSA-OAEP |
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl + K` / `Cmd + K` | New post |
+| `/` | Focus search |
+| `g` then `h` | Go Home |
+| `g` then `c` | Open Calendar |
+| `ArrowLeft` / `ArrowRight` | Previous / next post while reading |
+
+---
 
 ## Documentation
 
-Read [docs/README.md](docs/README.md) or jump straight to a guide:
+Read [docs/README.md](docs/README.md) for guides and reference docs:
 
-- [Setup & Deployment](docs/setup.md) — run locally, apply D1 migrations, deploy to Cloudflare, and build/sign the Android APK
-- [User Manual](docs/user-manual.md) — guide to writing, encryption, calendar, search, shared spaces, and Android widgets
-- [How It Works](docs/how-it-works.md) — walkthroughs of sign-in, saving entries, shared deletion, search, and Android offline sync
-- [Code Map](docs/code-map.md) — where to look when changing a screen, route, widget, or database query
-- [API Reference](docs/api.md) — REST endpoints under `/api/*`
-- [Database Schema](docs/database.md) — Cloudflare D1 tables and migrations
+- [Setup & Deployment](docs/setup.md)
+- [User Manual](docs/user-manual.md)
+- [How It Works](docs/how-it-works.md)
+- [Code Map](docs/code-map.md)
+- [API Reference](docs/api.md)
+- [Database Schema & SQL Practice Queries](docs/database.md)
+
+---
+
+## Live
+
+**[https://arkive-3jb.pages.dev](https://arkive-3jb.pages.dev)**
+
+---
+
+## Author
+
+**Kartikeya** — [GitHub](https://github.com/k-artik-k)

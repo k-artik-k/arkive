@@ -121,13 +121,12 @@ Without `keystore.properties`, Gradle outputs `android/app/build/outputs/apk/rel
 
 ---
 
-## 5. Utility Scripts (`scripts/`)
+## 5. Utility Script (`scripts/`)
 
 - **Reset a user's password in D1:**
   ```powershell
   node scripts/reset-password.mjs user@example.com NewPassword123 --remote
   ```
-- **Legacy Supabase export/import scripts:** `scripts/export-supabase.mjs` exports old Supabase tables/images to `supabase-export.json`, and `scripts/import-to-d1.mjs` converts `supabase-export.json` into `migration-import.sql` (chunked below `100 KB` per SQL statement for D1).
 
 ---
 
