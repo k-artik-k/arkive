@@ -15,9 +15,11 @@ import { getPostShareUrl } from '../utils/appLinks';
 import { formatVanishBadge } from '../utils/vanishHelpers';
 import './PostCard.css';
 
+const EMPTY_TAGS = [];
+
 export default function PostCard({
   post,
-  tags = [],
+  tags = EMPTY_TAGS,
   onDeleted,
   onUpdated,
   onTagClick,
@@ -26,6 +28,7 @@ export default function PostCard({
   onToggleSelect,
   showAuthor = false,
   canEdit: canEditProp = false,
+  isSpaceOwner: isSpaceOwnerProp = false,
 }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -34,16 +37,19 @@ export default function PostCard({
   const [showDelete, setShowDelete] = useState(false);
   const [showOrganizer, setShowOrganizer] = useState(false);
   const canManage = user?.id === currentPost.user_id;
+  const isSpaceOwner = Boolean(
+    isSpaceOwnerProp || (currentPost.space_id && currentPost.spaces?.user_id && user?.id === currentPost.spaces.user_id)
+  );
 
   const canEdit = Boolean(canManage || canEditProp || currentPost.can_edit);
-  const canDelete = Boolean(canManage || canEdit);
+  const canDelete = Boolean(canManage || canEdit || isSpaceOwner);
 
   useEffect(() => {
     setCurrentPost(post);
   }, [post]);
 
   useEffect(() => {
-    setCurrentTags(tags);
+    setCurrentTags(Array.isArray(tags) ? tags : EMPTY_TAGS);
   }, [tags]);
 
   function handlePostUpdated(updatedPost, updatedTags = currentTags) {
@@ -62,6 +68,10 @@ export default function PostCard({
         onUpdated?.({ ...currentPost, delete_request: res.delete_request || null }, currentTags);
         return;
       }
+      if (res?.removed_from_space) {
+        notifyToast('Removed post from space.', 'success');
+      }
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
       onDeleted?.(currentPost.id);
     } catch (err) {
       setShowDelete(false);
@@ -262,11 +272,29 @@ export default function PostCard({
       )}
       {showDelete && (
         <ConfirmDialog
-          title="Move to Trash"
-          message="Move this post to Trash? You can restore it from Trash within 30 days."
+          title={
+            isSpaceOwner && !canManage
+              ? 'Remove from Space'
+              : currentPost.space_id && !currentPost.is_draft && !isSpaceOwner
+                ? 'Delete Shared Post'
+                : 'Move to Trash'
+          }
+          message={
+            isSpaceOwner && !canManage
+              ? 'Remove this entry from your space immediately? The author keeps it privately.'
+              : currentPost.space_id && !currentPost.is_draft && !isSpaceOwner
+                ? 'If this space has other members, a delete request will be sent and all members must accept before the post is deleted.'
+                : 'Move this post to Trash? You can restore it from Trash within 30 days.'
+          }
           onConfirm={handleDelete}
           onCancel={() => setShowDelete(false)}
-          confirmText="Move to Trash"
+          confirmText={
+            isSpaceOwner && !canManage
+              ? 'Remove Post'
+              : currentPost.space_id && !currentPost.is_draft && !isSpaceOwner
+                ? 'Confirm Delete'
+                : 'Move to Trash'
+          }
           danger
         />
       )}

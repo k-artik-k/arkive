@@ -313,8 +313,10 @@ export default function SpacePage() {
   function handlePostDeleted(postId) {
     setPosts((prev) => prev.filter((post) => post.id !== postId));
     setPinnedPosts((prev) => prev.filter((post) => post.id !== postId));
+    setPendingDeleteRequests((prev) => prev.filter((req) => req.post_id !== postId));
     setTotalCount((prev) => Math.max(0, prev - 1));
     removePostFromFeedCache(postId);
+    window.dispatchEvent(new Event('arkive:sidebar-refresh'));
   }
 
   function handlePostUpdated(updatedPost, updatedTags) {
@@ -836,6 +838,7 @@ export default function SpacePage() {
                   onTagClick={(tag) => setSelectedTag((prev) => (prev?.id === tag.id ? null : tag))}
                   showAuthor={!isOwner || post.user_id !== user?.id}
                   canEdit={canWrite && !post.passphrase_hash && !post.is_time_locked}
+                  isSpaceOwner={isOwner}
                 />
                 {index < posts.length - 1 && index + 1 !== firstReadIdx && <hr className="post-separator" />}
               </div>

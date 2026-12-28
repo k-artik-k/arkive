@@ -198,6 +198,7 @@ private fun SinglePostDetailPage(
 
             val p = post
             val isOwner = p != null && p.userId == state.user?.id
+            val isSpaceOwner = p != null && p.spaceId != null && (p.spaceRole == "owner" || p.spaces?.userId == state.user?.id)
             val canEdit = p != null && (isOwner || p.canEdit) && !p.isTimeLocked
             if (canEdit) {
                 TextButton(onClick = onEdit) {
@@ -269,9 +270,18 @@ private fun SinglePostDetailPage(
                                 },
                             )
                         }
-                        if (isOwner || canEdit) {
+                        if (isOwner || canEdit || isSpaceOwner) {
                             DropdownMenuItem(
-                                text = { Text(if (p.spaceId != null && !p.isDraft) "Delete Post" else "Move to Trash", color = c.danger) },
+                                text = {
+                                    Text(
+                                        when {
+                                            isSpaceOwner && !isOwner -> "Remove from Space"
+                                            p.spaceId != null && !p.isDraft && !isSpaceOwner -> "Delete Post"
+                                            else -> "Move to Trash"
+                                        },
+                                        color = c.danger,
+                                    )
+                                },
                                 onClick = {
                                     showMenu = false
                                     confirmDelete = true
@@ -634,17 +644,31 @@ private fun SinglePostDetailPage(
     }
 
     if (confirmDelete && post != null) {
-        val isSharedPublished = post!!.spaceId != null && !post!!.isDraft
+        val isPostOwner = post!!.userId == state.user?.id
+        val isSpaceOwner = post!!.spaceId != null && (post!!.spaceRole == "owner" || post!!.spaces?.userId == state.user?.id)
+        val requiresConsensus = post!!.spaceId != null && !post!!.isDraft && !isSpaceOwner
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             containerColor = c.bgSurface,
-            title = { Text(if (isSharedPublished) "Delete Shared Post" else "Move to Trash", color = c.text) },
+            title = {
+                Text(
+                    when {
+                        isSpaceOwner && !isPostOwner -> "Remove from Space"
+                        requiresConsensus -> "Delete Shared Post"
+                        else -> "Move to Trash"
+                    },
+                    color = c.text,
+                )
+            },
             text = {
                 Text(
-                    if (isSharedPublished) {
-                        "If other members belong to this space, a delete request will be sent and everyone must accept before deletion."
-                    } else {
-                        "Move \"${post!!.title}\" to Trash? You can restore it within 30 days."
+                    when {
+                        isSpaceOwner && !isPostOwner ->
+                            "Remove \"${post!!.title}\" from your space immediately? The author keeps it privately."
+                        requiresConsensus ->
+                            "If other members belong to this space, a delete request will be sent and everyone must accept before deletion."
+                        else ->
+                            "Move \"${post!!.title}\" to Trash? You can restore it within 30 days."
                     },
                     color = c.textMuted,
                 )
@@ -659,7 +683,7 @@ private fun SinglePostDetailPage(
                                     post = post!!.copy(deleteRequest = res.deleteRequest)
                                     vm.showToast("Delete request sent. Other members must accept.")
                                 } else {
-                                    vm.showToast("Moved to Trash.")
+                                    vm.showToast(if (res.removedFromSpace) "Removed from space." else "Moved to Trash.")
                                     vm.refreshHomeAll()
                                     onBack()
                                 }
@@ -667,7 +691,15 @@ private fun SinglePostDetailPage(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
-                ) { Text(if (isSharedPublished) "Confirm Delete" else "Move to Trash") }
+                ) {
+                    Text(
+                        when {
+                            isSpaceOwner && !isPostOwner -> "Remove Post"
+                            requiresConsensus -> "Confirm Delete"
+                            else -> "Move to Trash"
+                        }
+                    )
+                }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = c.textMuted) } },
         )

@@ -147,7 +147,8 @@ export default function ReadPost() {
 
   const canEdit = Boolean(isOwner || post?.can_edit);
   const canManageEditors = Boolean(post?.can_manage_editors);
-  const canInitiateDelete = Boolean(isOwner || (post?.space_id && (canEdit || post?.space_role === 'owner')));
+  const isSpaceOwner = Boolean(post?.space_id && (post?.space_role === 'owner' || post?.spaces?.user_id === user?.id));
+  const canInitiateDelete = Boolean(isOwner || (post?.space_id && (canEdit || isSpaceOwner)));
 
   useEffect(() => {
     if (canEdit && shouldStartEditing && post && !post.is_time_locked && (!post.passphrase_hash || decryptedBody !== null)) {
@@ -417,6 +418,12 @@ export default function ReadPost() {
         window.dispatchEvent(new Event('arkive:sidebar-refresh'));
         return;
       }
+      if (res?.removed_from_space) {
+        notifyToast('Removed post from space.', 'success');
+      } else {
+        notifyToast('Moved post to Trash.', 'success');
+      }
+      window.dispatchEvent(new Event('arkive:sidebar-refresh'));
       removePostFromFeedCache(id);
       navigate(post?.space_id ? `/space/${post.space_id}` : '/');
     } catch (err) {
@@ -1233,15 +1240,29 @@ export default function ReadPost() {
 
       {showDelete && (
         <ConfirmDialog
-          title={post?.space_id && !post?.is_draft ? 'Delete Shared Post' : 'Move to Trash'}
+          title={
+            isSpaceOwner && !isOwner
+              ? 'Remove from Space'
+              : post?.space_id && !post?.is_draft && !isSpaceOwner
+                ? 'Delete Shared Post'
+                : 'Move to Trash'
+          }
           message={
-            post?.space_id && !post?.is_draft
-              ? 'If this space has other members, a delete request will be sent and all members must accept before the post is deleted.'
-              : 'Move this post to Trash? You can restore it from Trash within 30 days.'
+            isSpaceOwner && !isOwner
+              ? 'Remove this entry from your space immediately? The author keeps it privately.'
+              : post?.space_id && !post?.is_draft && !isSpaceOwner
+                ? 'If this space has other members, a delete request will be sent and all members must accept before the post is deleted.'
+                : 'Move this post to Trash? You can restore it from Trash within 30 days.'
           }
           onConfirm={handleDelete}
           onCancel={() => setShowDelete(false)}
-          confirmText={post?.space_id && !post?.is_draft ? 'Confirm Delete' : 'Move to Trash'}
+          confirmText={
+            isSpaceOwner && !isOwner
+              ? 'Remove Post'
+              : post?.space_id && !post?.is_draft && !isSpaceOwner
+                ? 'Confirm Delete'
+                : 'Move to Trash'
+          }
           danger
         />
       )}

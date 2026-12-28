@@ -345,3 +345,14 @@ export function computeCalendarStats(posts) {
     moodCounts,
   };
 }
+
+/**
+ * Determine whether deleting a post requires consensus from other space members.
+ * Space owners may always delete their own entries or detach another user's entry immediately.
+ */
+export function shouldRequireSharedDeleteConsensus(post, space, actingUserId) {
+  if (!post || !space || !post.space_id || post.deleted_at || post.is_draft) {
+    return false;
+  }
+  return Boolean(space.user_id !== actingUserId);
+}

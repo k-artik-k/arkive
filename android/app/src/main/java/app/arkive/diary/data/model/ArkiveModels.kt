@@ -98,6 +98,7 @@ data class SpaceRef(
     val name: String = "",
     val icon: String = "",
     @SerialName("share_link") val shareLink: String? = null,
+    @SerialName("user_id") val userId: String? = null,
 )
 
 @Serializable
@@ -472,6 +473,7 @@ data class DeletePostResponse(
     @SerialName("pending_approval") val pendingApproval: Boolean = false,
     @SerialName("delete_request") val deleteRequest: DeleteRequestSummary? = null,
     val trashed: Boolean = false,
+    @SerialName("removed_from_space") val removedFromSpace: Boolean = false,
     val permanent: Boolean = false,
 )
 

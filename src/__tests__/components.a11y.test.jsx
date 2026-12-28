@@ -214,4 +214,42 @@ describe('accessibility and trust UX components', () => {
       expect(mockApiDeletePost).toHaveBeenCalledWith('vanish-1');
     });
   });
+
+  it('PostCard lets space owners delete or remove posts immediately without consensus prompt', async () => {
+    const user = userEvent.setup();
+    const onDeleted = vi.fn();
+    mockApiDeletePost.mockResolvedValue({ ok: true, removed_from_space: true });
+
+    render(
+      <MemoryRouter>
+        <PostCard
+          post={{
+            id: 'shared-post-1',
+            user_id: 'other-user',
+            space_id: 'space-9',
+            is_draft: false,
+            title: 'Contributor Note',
+            subtitle: '',
+            body: '<p>Shared entry</p>',
+            created_at: '2026-12-20T12:00:00.000Z',
+            spaces: { id: 'space-9', name: 'Dinacharya', user_id: 'user-1' },
+          }}
+          isSpaceOwner
+          onDeleted={onDeleted}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Post actions' }));
+    await user.click(screen.getByRole('button', { name: 'Delete Post' }));
+
+    expect(screen.getByText(/Remove this entry from your space immediately/i)).toBeInTheDocument();
+    expect(screen.queryByText(/all members must accept/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove Post' }));
+    await waitFor(() => {
+      expect(mockApiDeletePost).toHaveBeenCalledWith('shared-post-1');
+      expect(onDeleted).toHaveBeenCalledWith('shared-post-1');
+    });
+  });
 });

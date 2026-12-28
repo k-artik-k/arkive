@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { buildYearOptions } from '../utils/dateHelpers';
-import { computeAchievements, normalizePostRow, validateDiaryDateTag } from '../../api-lib/helpers';
+import {
+  computeAchievements,
+  normalizePostRow,
+  shouldRequireSharedDeleteConsensus,
+  validateDiaryDateTag,
+} from '../../api-lib/helpers';
 import { REACTION_OPTIONS } from '../utils/preferences';
 import { sortPostsByCreatedAt } from '../utils/postOrdering';
 import ThemedDatePicker from '../components/ThemedDatePicker';
@@ -261,5 +266,18 @@ describe('year ordering, future-date blocking, scheduled posts, and auth UX', ()
     expect(manifest.icons.some((ic) => ic.sizes === '512x512')).toBe(true);
     expect(sw).toContain('caches.delete');
     expect(sw).toContain('unregister()');
+  });
+
+  it('allows space owner to delete immediately while requiring consensus for other members', () => {
+    const sharedSpace = { id: 'space-1', user_id: 'owner-1' };
+    const ownersPost = { id: 'p1', user_id: 'owner-1', space_id: 'space-1', is_draft: 0, deleted_at: null };
+    const memberPost = { id: 'p2', user_id: 'member-2', space_id: 'space-1', is_draft: 0, deleted_at: null };
+    const draftPost = { id: 'p3', user_id: 'member-2', space_id: 'space-1', is_draft: 1, deleted_at: null };
+
+    expect(shouldRequireSharedDeleteConsensus(ownersPost, sharedSpace, 'owner-1')).toBe(false);
+    expect(shouldRequireSharedDeleteConsensus(memberPost, sharedSpace, 'owner-1')).toBe(false);
+    expect(shouldRequireSharedDeleteConsensus(memberPost, sharedSpace, 'member-2')).toBe(true);
+    expect(shouldRequireSharedDeleteConsensus(ownersPost, sharedSpace, 'member-2')).toBe(true);
+    expect(shouldRequireSharedDeleteConsensus(draftPost, sharedSpace, 'member-2')).toBe(false);
   });
 });

@@ -251,7 +251,8 @@ fun SpaceDetailScreen(
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     var lightboxPhoto by remember { mutableStateOf<GalleryPhoto?>(null) }
 
-    val canWrite = sp?.userId == state.user?.id || sp?.myRole == "contributor"
+    val isSpaceOwner = sp?.userId == state.user?.id
+    val canWrite = isSpaceOwner || sp?.myRole == "contributor"
 
     Column(
         modifier = Modifier
@@ -379,7 +380,7 @@ fun SpaceDetailScreen(
                             items(state.spacePinned + state.spacePosts, key = { it.id }) { post ->
                                 PostCardItem(
                                     post = post,
-                                    canManage = post.userId == state.user?.id || (canWrite && post.passphraseHash == null && !post.isTimeLocked),
+                                    canManage = isSpaceOwner || post.userId == state.user?.id || (canWrite && post.passphraseHash == null && !post.isTimeLocked),
                                     showAuthor = post.userId != state.user?.id,
                                     onOpen = { onOpenPost(post.id, orderedIds) },
                                     onTogglePin = { vm.togglePin(post) },

@@ -632,10 +632,10 @@ class ArkiveViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val res = api.deletePost(post.id, permanent = false)
-                if (res.pendingApproval) {
-                    showToast("Delete request sent. Other members must accept.")
-                } else {
-                    showToast("Moved to Trash.")
+                when {
+                    res.pendingApproval -> showToast("Delete request sent. Other members must accept.")
+                    res.removedFromSpace -> showToast("Removed from space.")
+                    else -> showToast("Moved to Trash.")
                 }
                 refreshHomeAll()
                 _state.value.activeSpace?.id?.let { openSpace(it) }

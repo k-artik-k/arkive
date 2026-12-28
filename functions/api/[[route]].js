@@ -12,6 +12,7 @@ import {
   parseIsoTimestampInput,
   parsePreferences,
   sanitizePreferences,
+  shouldRequireSharedDeleteConsensus,
   validateDiaryDateTag,
   validateMood,
 } from '../../api-lib/helpers.js';
@@ -579,7 +580,7 @@ async function enrichPosts(db, rawPosts) {
     const chunk = spaceIds.slice(i, i + 50);
     const placeholders = chunk.map(() => '?').join(',');
     const { results } = await db
-      .prepare(`SELECT id, name, icon, share_link FROM spaces WHERE id IN (${placeholders})`)
+      .prepare(`SELECT id, name, icon, share_link, user_id FROM spaces WHERE id IN (${placeholders})`)
       .bind(...chunk)
       .all();
     for (const s of results || []) {
@@ -2525,28 +2526,36 @@ app.post('/posts/bulk', requireAuth, async (c) => {
     } else if (action === 'trash' || action === 'delete') {
       if (!row.deleted_at && !row.is_draft && row.space_id) {
         const space = await db.prepare('SELECT id, user_id FROM spaces WHERE id = ?').bind(row.space_id).first();
-        const approvers = await getSharedPostDeleteApprovers(db, row, space);
-        const others = approvers.filter((a) => a.id !== userId);
-        if (others.length > 0) {
-          const existingReq = await db
-            .prepare("SELECT id FROM post_delete_requests WHERE post_id = ? AND status = 'pending' LIMIT 1")
-            .bind(id)
-            .first();
-          if (!existingReq) {
-            const reqId = crypto.randomUUID();
-            stmts.push(
-              db
-                .prepare(
-                  'INSERT INTO post_delete_requests (id, post_id, space_id, requested_by, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-                )
-                .bind(reqId, id, row.space_id, userId, 'pending', now),
-              db
-                .prepare('INSERT OR REPLACE INTO post_delete_votes (request_id, user_id, decision, created_at) VALUES (?, ?, ?, ?)')
-                .bind(reqId, userId, 'approve', now)
-            );
+        if (!shouldRequireSharedDeleteConsensus(row, space, userId)) {
+          stmts.push(
+            db
+              .prepare("UPDATE post_delete_requests SET status = 'approved', resolved_at = ? WHERE post_id = ? AND status = 'pending'")
+              .bind(now, id)
+          );
+        } else {
+          const approvers = await getSharedPostDeleteApprovers(db, row, space);
+          const others = approvers.filter((a) => a.id !== userId);
+          if (others.length > 0) {
+            const existingReq = await db
+              .prepare("SELECT id FROM post_delete_requests WHERE post_id = ? AND status = 'pending' LIMIT 1")
+              .bind(id)
+              .first();
+            if (!existingReq) {
+              const reqId = crypto.randomUUID();
+              stmts.push(
+                db
+                  .prepare(
+                    'INSERT INTO post_delete_requests (id, post_id, space_id, requested_by, status, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+                  )
+                  .bind(reqId, id, row.space_id, userId, 'pending', now),
+                db
+                  .prepare('INSERT OR REPLACE INTO post_delete_votes (request_id, user_id, decision, created_at) VALUES (?, ?, ?, ?)')
+                  .bind(reqId, userId, 'approve', now)
+              );
+            }
+            pendingApprovalCount += 1;
+            continue;
           }
-          pendingApprovalCount += 1;
-          continue;
         }
       }
       if (action === 'trash') {
@@ -3466,10 +3475,15 @@ app.post('/posts/:id/restore', requireAuth, async (c) => {
     return c.json({ error: 'Trashed post not found' }, 404);
   }
 
-  await db
-    .prepare('UPDATE posts SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ?')
-    .bind(nowIso(), postId, userId)
-    .run();
+  const restoreTs = nowIso();
+  await db.batch([
+    db
+      .prepare('UPDATE posts SET deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ?')
+      .bind(restoreTs, postId, userId),
+    db
+      .prepare("UPDATE post_delete_requests SET status = 'cancelled', resolved_at = ? WHERE post_id = ? AND status = 'pending'")
+      .bind(restoreTs, postId),
+  ]);
 
   const updated = await db.prepare('SELECT * FROM posts WHERE id = ?').bind(postId).first();
   const [enriched] = await enrichPosts(db, [updated]);
@@ -3578,8 +3592,9 @@ app.delete('/posts/:id', requireAuth, async (c) => {
     return c.json({ error: 'Post not found' }, 404);
   }
 
-  // Published posts in multi-user shared spaces require consensus from other users in the space
-  if (!existing.deleted_at && !existing.is_draft && existing.space_id && space) {
+  // Published posts in multi-user shared spaces require consensus from other users in the space,
+  // unless the space owner is deleting or removing the entry.
+  if (shouldRequireSharedDeleteConsensus(existing, space, userId)) {
     const approvers = await getSharedPostDeleteApprovers(db, existing, space);
     const otherApprovers = approvers.filter((a) => a.id !== userId);
     if (otherApprovers.length > 0) {
@@ -3619,24 +3634,41 @@ app.delete('/posts/:id', requireAuth, async (c) => {
     }
   }
 
-  // Space owners removing another user's post when no other users remain detach it cleanly
+  // Space owners removing another user's post detach it immediately without waiting for members
   if (existing.user_id !== userId) {
     if (!space || space.user_id !== userId) {
       return c.json({ error: 'Only the post author can permanently delete this entry' }, 403);
     }
-    await db.prepare('UPDATE posts SET space_id = NULL, is_pinned = 0 WHERE id = ?').bind(postId).run();
+    await db.batch([
+      db
+        .prepare("UPDATE post_delete_requests SET status = 'approved', resolved_at = ? WHERE post_id = ? AND status = 'pending'")
+        .bind(now, postId),
+      db
+        .prepare('UPDATE posts SET space_id = NULL, is_pinned = 0 WHERE id = ?')
+        .bind(postId),
+    ]);
+    await logActivity(db, userId, 'space_post_removed', `Removed shared post "${existing.title}" from space`);
     return c.json({ ok: true, removed_from_space: true });
   }
 
   if (!permanent && !existing.deleted_at) {
-    await db
-      .prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND user_id = ?')
-      .bind(now, postId, userId)
-      .run();
+    await db.batch([
+      db
+        .prepare("UPDATE post_delete_requests SET status = 'approved', resolved_at = ? WHERE post_id = ? AND status = 'pending'")
+        .bind(now, postId),
+      db
+        .prepare('UPDATE posts SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND user_id = ?')
+        .bind(now, postId, userId),
+    ]);
     return c.json({ ok: true, trashed: true });
   }
 
-  await db.prepare('DELETE FROM posts WHERE id = ? AND user_id = ?').bind(postId, userId).run();
+  await db.batch([
+    db
+      .prepare("UPDATE post_delete_requests SET status = 'approved', resolved_at = ? WHERE post_id = ? AND status = 'pending'")
+      .bind(now, postId),
+    db.prepare('DELETE FROM posts WHERE id = ? AND user_id = ?').bind(postId, userId),
+  ]);
 
   const imageKeys = extractOwnedMediaKeys(existing.body, userId);
   for (const key of imageKeys) {
