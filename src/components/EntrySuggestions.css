@@ -54,6 +54,11 @@
   letter-spacing: 0.01em;
 }
 
+.entry-suggestions-meta {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
 .entry-suggestions-actions {
   display: inline-flex;
   align-items: center;

@@ -1,5 +1,6 @@
-// Deterministic stopwords for English, Telugu script, and romanized Telugu (Tenglish).
-// Kept strictly rule-based and local with zero external datasets or models.
+// Deterministic stopwords, edge-word guards, and display-casing maps for English,
+// Telugu script, and romanized Telugu (Tenglish).
+// Strictly rule-based and local: zero external datasets, APIs, or models.
 
 export const ENGLISH_STOPWORDS = new Set([
   'a', 'an', 'the', 'and', 'or', 'but', 'nor', 'so', 'yet', 'for', 'of', 'in', 'on', 'at', 'to',
@@ -13,35 +14,72 @@ export const ENGLISH_STOPWORDS = new Set([
   'ours', 'ourselves', 'you', 'your', 'yours', 'yourself', 'he', 'him', 'his', 'himself', 'she',
   'her', 'hers', 'herself', 'it', 'its', 'itself', 'they', 'them', 'their', 'theirs', 'what',
   'which', 'who', 'whom', 'whose', 'this', 'that', 'these', 'those', 'if', 'else', 'because',
-  'as', 'until', 'while', 'since', 'though', 'although', 'unless', 'whether', 'however',
+  'as', 'until', 'till', 'while', 'since', 'though', 'although', 'unless', 'whether', 'however',
   'anyway', 'still', 'even', 'also', 'already', 'always', 'never', 'ever', 'often', 'sometimes',
-  'almost', 'maybe', 'probably', 'actually', 'basically', 'literally', 'really', 'pretty',
-  'quite', 'rather', 'totally', 'kind', 'sort', 'lot', 'lots', 'much', 'many', 'bit', 'little',
+  'usually', 'almost', 'nearly', 'barely', 'hardly', 'maybe', 'perhaps', 'probably', 'actually',
+  'basically', 'literally', 'really', 'pretty', 'quite', 'rather', 'totally', 'completely',
+  'honestly', 'finally', 'anyways', 'mostly', 'simply', 'directly', 'straight', 'instead',
+  'afterward', 'afterwards', 'meanwhile', 'otherwise', 'besides', 'across', 'along', 'around',
+  'near', 'far', 'behind', 'beside', 'beyond', 'among', 'within', 'without', 'inside', 'outside',
+  'toward', 'towards', 'throughout', 'despite', 'except', 'upon', 'onto', 'via', 'per',
+  'kind', 'sort', 'lot', 'lots', 'much', 'many', 'bit', 'little', 'half', 'full', 'whole',
+  'every', 'several', 'enough', 'less', 'least', 'together', 'alone', 'back', 'away', 'later',
+  'soon', 'early', 'late', 'long', 'short', 'big', 'good', 'bad', 'great', 'nice', 'fine',
+  'well', 'now', 'way', 'day', 'days', 'today', 'yesterday', 'tomorrow', 'tonight', 'time',
+  'times', 'first', 'last', 'next', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
+  'eight', 'nine', 'ten', 'twenty', 'thirty', 'forty', 'fifty', 'hundred',
   'thing', 'things', 'something', 'anything', 'nothing', 'everything', 'someone', 'anyone',
-  'everyone', 'nobody', 'got', 'get', 'gets', 'getting', 'go', 'goes', 'going', 'gone', 'went',
-  'come', 'comes', 'coming', 'came', 'make', 'makes', 'made', 'take', 'takes', 'took', 'put',
-  'keep', 'kept', 'sat', 'sit', 'let', 'say', 'says', 'said', 'tell', 'told', 'ask', 'asked',
-  'try', 'tried', 'see', 'saw', 'seen', 'look', 'looked', 'find', 'found', 'give', 'gave',
+  'everyone', 'nobody', 'people', 'ppl', 'stuff', 'part', 'place', 'right', 'left', 'sure',
+  'got', 'get', 'gets', 'getting', 'go', 'goes', 'going', 'gone', 'went', 'come', 'comes',
+  'coming', 'came', 'make', 'makes', 'made', 'making', 'take', 'takes', 'took', 'taking',
+  'put', 'puts', 'putting', 'keep', 'kept', 'keeping', 'sat', 'sit', 'sitting', 'let', 'lets',
+  'say', 'says', 'said', 'saying', 'tell', 'told', 'ask', 'asked', 'asking', 'try', 'tried',
+  'trying', 'see', 'saw', 'seen', 'look', 'looked', 'looking', 'find', 'found', 'give', 'gave',
   'want', 'wanted', 'need', 'needed', 'know', 'knew', 'think', 'thought', 'feel', 'felt',
-  'like', 'liked', 'yes', 'yeah', 'yep', 'yup', 'nope', 'ok', 'okay', 'oh', 'uh', 'um', 'hmm',
-  'well', 'now', 'back', 'way', 'day', 'days', 'today', 'yesterday', 'tomorrow', 'time', 'times',
-  'first', 'last', 'next', 'one', 'two', 'three', 'half', 'whole', 'big', 'good', 'bad',
-  'idk', 'btw', 'tbh', 'imo', 'ngl', 'etc', 'ig', 'ofc', 'cuz', 'cos', 'bc', 'rn', 'fr', 'af',
-  'lol', 'lmao', 'haha', 'hehe', 'wtf', 'omg', 'hi', 'hey', 'hello', 'bye', 'dont', 'didnt',
-  'doesnt', 'cant', 'wont', 'isnt', 'wasnt', 'werent', 'arent', 'havent', 'hasnt', 'hadnt',
-  'im', 'ive', 'ill', 'id', 'youre', 'youve', 'thats', 'whats', 'heres', 'theres', 'lets',
-  'able', 'around', 'away', 'called', 'ended', 'finally', 'happened', 'hour', 'hours', 'min',
-  'mins', 'minute', 'minutes', 'part', 'place', 'right', 'left', 'sure', 'stuff', 'used', 'using',
-  'within', 'without', 'whole', 'yeah', 'start', 'started', 'woke', 'ate', 'eat', 'slept',
-  'chatted', 'chat', 'scrolled', 'scroll', 'spent', 'spend', 'roamed', 'roam', 'met', 'stay',
-  'stayed', 'ready', 'tried', 'trying', 'kept', 'nothing', 'everyone', 'people', 'ppl',
-  'finished', 'finish', 'changed', 'watched', 'watch', 'bought', 'buy', 'played', 'play',
-  'opened', 'open', 'closed', 'close', 'heard', 'hear', 'turned', 'turn', 'moved', 'move',
-  'worked', 'work', 'fixed', 'fix', 'wrote', 'write', 'read', 'talked', 'talk', 'sat',
+  'feeling', 'like', 'liked', 'seem', 'seemed', 'believe', 'believed', 'remember', 'remembered',
+  'yes', 'yeah', 'yep', 'yup', 'nope', 'ok', 'okay', 'oh', 'uh', 'um', 'hmm', 'hey', 'hi',
+  'hello', 'bye', 'idk', 'btw', 'tbh', 'imo', 'ngl', 'etc', 'ig', 'ofc', 'cuz', 'cos', 'bc',
+  'rn', 'fr', 'af', 'lol', 'lmao', 'haha', 'hehe', 'wtf', 'omg',
+  'dont', 'didnt', 'doesnt', 'cant', 'wont', 'isnt', 'wasnt', 'werent', 'arent', 'havent',
+  'hasnt', 'hadnt', 'couldnt', 'wouldnt', 'shouldnt', 'im', 'ive', 'ill', 'id', 'youre',
+  'youve', 'youll', 'youd', 'hes', 'shes', 'its', 'were', 'weve', 'well', 'theyre', 'theyve',
+  'thats', 'whats', 'heres', 'theres', 'whos', 'wheres',
+  'able', 'called', 'ended', 'happened', 'turned', 'stayed', 'started', 'start', 'woke',
+  'ate', 'eat', 'slept', 'chatted', 'chat', 'scrolled', 'scroll', 'spent', 'spend', 'roamed',
+  'roam', 'met', 'ready', 'used', 'using', 'finished', 'finish', 'changed', 'watched', 'watch',
+  'bought', 'buy', 'played', 'play', 'opened', 'open', 'closed', 'close', 'heard', 'hear',
+  'moved', 'move', 'worked', 'work', 'fixed', 'fix', 'wrote', 'write', 'read', 'talked', 'talk',
+  'drove', 'drive', 'driving', 'laughed', 'laugh', 'laughing', 'pulled', 'pulling', 'washed',
+  'covered', 'dropping', 'dropped', 'checking', 'checked', 'rewriting', 'rewrote', 'saying',
+  'wasted', 'waste', 'submit', 'submitted', 'listened', 'listening', 'paused',
+  'hour', 'hours', 'min', 'mins', 'minute', 'minutes', 'sec', 'secs',
   'fuck', 'fucking', 'fkng', 'fkers', 'shit', 'damn', 'bloody', 'hell', 'bro', 'dude',
 ]);
 
-// Common Telugu script stopwords (pronouns, postpositions, demonstratives, auxiliaries).
+// Prepositions and light connectors allowed *inside* natural multi-word spans
+// (e.g. "Walk Along the Pier", "Coffee After Class", "Sitting by the Window"),
+// while strictly forbidden at the start or end of a title.
+export const SPAN_CONNECTORS = new Set([
+  'of', 'in', 'on', 'at', 'to', 'for', 'with', 'from', 'by', 'about', 'after', 'before',
+  'along', 'near', 'during', 'under', 'over', 'into', 'between', 'without', 'through',
+  'around', 'across', 'behind', 'beyond', 'the', 'a', 'an', 'and',
+]);
+
+// Weak gerunds/participles/adjectives/verbs that read poorly as standalone 1-word titles
+// or as the trailing word of a noun phrase.
+export const WEAK_TITLE_HEADS = new Set([
+  'checked', 'checking', 'covered', 'dropped', 'dropping', 'early', 'late', 'long', 'short',
+  'quiet', 'loud', 'warm', 'cold', 'slow', 'busy', 'weird', 'funny', 'heavy', 'bright', 'dark',
+  'tired', 'exhausted', 'reopened', 'left', 'right', 'straight', 'whole', 'tiny', 'huge',
+  'stable', 'extra', 'final', 'normal', 'weird', 'basic', 'clean', 'quick', 'calm', 'peace',
+  'hurt', 'better', 'worse', 'strong', 'weak', 'alone', 'awake', 'asleep', 'stuck', 'lost',
+  'done', 'gone', 'past', 'real', 'true', 'false', 'hard', 'soft', 'easy', 'tough', 'rough',
+  'fresh', 'empty', 'full', 'open', 'closed', 'free', 'cool', 'sweet', 'deep', 'high', 'low',
+  'old', 'new', 'young', 'wild', 'mild', 'safe', 'fair', 'sure', 'glad', 'sad', 'mad', 'bad',
+  'good', 'nice', 'fine', 'busy', 'lazy', 'crazy', 'dizzy', 'sleepy', 'angry', 'happy', 'sorry',
+]);
+
+// Common Telugu script stopwords (pronouns, postpositions, demonstratives, auxiliaries, verbs).
 export const TELUGU_SCRIPT_STOPWORDS = new Set([
   'నేను', 'నాకు', 'నా', 'నన్ను', 'నువ్వు', 'నీవు', 'నీకు', 'నీ', 'నిన్ను',
   'మేము', 'మనం', 'మాకు', 'మా', 'మన', 'మనకు', 'అతను', 'అతడు', 'అతని', 'అతనికి',
@@ -56,54 +94,73 @@ export const TELUGU_SCRIPT_STOPWORDS = new Set([
   'ఉంది', 'ఉన్నాయి', 'ఉన్నాను', 'ఉన్నాం', 'ఉన్నాడు', 'ఉన్నది', 'ఉండేది', 'ఉంటుంది',
   'లేదు', 'లేవు', 'లేను', 'లేం', 'కాదు', 'కదా', 'అవును', 'సరే', 'అయింది', 'అయ్యాయి', 'అయ్యాను',
   'చేసి', 'చేసాను', 'చేసాం', 'చేశాను', 'చేశాం', 'చేయలేదు', 'చేయాలి', 'చేశారు',
-  'వెళ్ళాను', 'వెళ్ళాం', 'వెళ్లాను', 'వెళ్లాం', 'వచ్చాను', 'వచ్చాడు', 'వచ్చింది', 'వచ్చాం',
-  'చెప్పాడు', 'చెప్పింది', 'చెప్పాను', 'చూసాను', 'చూశాను', 'చూసి', 'తిన్నాను', 'తినలేదు',
-  'పెట్టాను', 'తీసుకున్నాను', 'తీసుకొని', 'అడిగాను', 'పడ్డాను', 'పడుకున్నాను',
+  'వెళ్ళాను', 'వెళ్ళాం', 'వెళ్లాను', 'వెళ్లాం', 'వెళ్ళి', 'వెళ్లి', 'వచ్చాను', 'వచ్చాడు',
+  'వచ్చింది', 'వచ్చాం', 'చెప్పాడు', 'చెప్పింది', 'చెప్పాను', 'చూసాను', 'చూశాను', 'చూసి',
+  'తిన్నాను', 'తినలేదు', 'పెట్టాను', 'తీసుకున్నాను', 'తీసుకొని', 'అడిగాను', 'పడ్డాను',
+  'పడుకున్నాను', 'కూర్చుని', 'కూర్చున్నాను', 'రాసుకున్నాను', 'రాశాను', 'రాసాను', 'చదువుకున్నాను',
   'ఈరోజు', 'ఈ రోజు', 'నిన్న', 'రేపు', 'రోజంతా', 'రోజు', 'కాసేపు', 'ఒక్కసారి', 'మళ్లీ', 'మళ్ళీ',
   'ఇంటికి', 'ఇంట్లో', 'వచ్చాక', 'వెళ్ళాక', 'కొన్నాను', 'కొన్నాం', 'చదివాను', 'తాగుతూ', 'తింటూ',
   'అనిపించింది', 'అనిపించాయి', 'కలిశాను', 'తిరిగాను', 'చేశాక', 'వచ్చిన', 'వెళ్ళిన', 'చెప్పిన',
-  'ఉండడం', 'ఉన్నప్పుడు', 'ప్రశాంతంగా', 'ఆనందంగా', 'బాగుంది', 'బాగున్నాయి',
+  'ఉండడం', 'ఉన్నప్పుడు', 'ప్రశాంతంగా', 'ఆనందంగా', 'బాగుంది', 'బాగున్నాయి', 'అందంగా',
 ]);
 
-// Romanized Telugu (Tenglish) fillers, pronouns, auxiliaries, and common diary connectors.
+// Romanized Telugu (Tenglish) fillers, pronouns, auxiliaries, verbs, and connectors.
 export const TENGLISH_STOPWORDS = new Set([
   'nenu', 'nen', 'naa', 'na', 'naaku', 'naak', 'naku', 'nannu', 'nuvvu', 'nuv', 'nee', 'neeku',
   'memu', 'manam', 'maaku', 'manaku', 'vaadu', 'vadu', 'vaalu', 'vallu', 'aadu', 'aame', 'tana',
   'tanu', 'adi', 'idi', 'avi', 'ivi', 'akkada', 'ikkada', 'ekkada', 'eppudu', 'appudu', 'ippudu',
   'enduku', 'ela', 'emi', 'em', 'enti', 'entoo', 'ento', 'emaina', 'edoti', 'edo', 'evari',
-  'evaru', 'evi', 'evevi', 'evevo', 'inka', 'anthe', 'anthey', 'kuda', 'kani', 'kaani', 'ayite',
-  'aithe', 'led', 'ledu', 'lev', 'levu', 'le', 'lekapothe', 'mari', 'chala', 'chaala', 'konchem',
-  'kunchm', 'baga', 'baaga', 'undi', 'unna', 'unnam', 'unnai', 'unnanu', 'unnaru', 'undhi',
-  'avvale', 'avvaledu', 'avtado', 'avtadi', 'ayyindi', 'aindi', 'aipoindi', 'aipoyindi', 'aipoidn',
-  'aipoidni', 'kaadu', 'kadu', 'ani', 'ante', 'antey', 'anta', 'antunna', 'anukunna', 'anukuntunna',
-  'ala', 'ila', 'oka', 'okati', 'konni', 'anni', 'motham', 'morham', 'asalu', 'asal', 'assal',
-  'assalu', 'asla', 'thokka', 'ponle', 'issok', 'sare', 'ha', 'hmm', 'mm', 'ya', 'ye', 'ayyo',
-  'abbo', 'velli', 'vella', 'vellam', 'vellipoya', 'vellipoyam', 'vellipo', 'veldam', 'vellali',
-  'vachindi', 'vachesai', 'vachai', 'vacha', 'vachesariki', 'vachadu', 'ra', 'raa', 'raale',
-  'rale', 'raledu', 'chesa', 'chesi', 'cheyale', 'cheyaledu', 'cheyali', 'cheyaku', 'chesaru',
-  'cheskunna', 'chesukoni', 'chesthunna', 'chestunna', 'cheppale', 'cheppakunda', 'cheppa',
-  'chusa', 'chusi', 'chudle', 'chuddam', 'chuskunna', 'thinesi', 'thinale', 'thinna', 'petti',
-  'petta', 'pettesa', 'pettinchukunna', 'theesa', 'thesa', 'theeseyali', 'teskella',
-  'teskellamante', 'teskellipoyam', 'teskuni', 'teskunnam', 'theskunna', 'lecha', 'legale',
-  'padukunna', 'padukuntunna', 'undadam', 'undi', 'kurchunna', 'nunchunna', 'thiriga', 'tiriga',
-  'tirigam', 'tirigesi', 'tudicha', 'sardhukunna', 'kalisi', 'dorakale', 'vadhilesa', 'vadhilesi',
-  'apudu', 'appude', 'eppuduuu', 'eroju', 'eeroju', 'ninna', 'repu', 'rojantha', 'roju', 'kasepu',
-  'daggaraki', 'daggara', 'pakka', 'pakkane', 'mundu', 'mundhu', 'venaka', 'venakki', 'lopala',
-  'lopaliki', 'baita', 'baitiki', 'meeda', 'meedha', 'kindha', 'kinda', 'gurinchi', 'kosam',
-  'valla', 'nunchi', 'nundi', 'ki', 'ku', 'lo', 'tho', 'ga', 'ey', 'ai', 'ni', 'dhi', 'di',
-  'okkadne', 'okkadine', 'andari', 'andarini', 'malli', 'mallii', 'ayya', 'ayyam', 'evadu',
-  'evariki', 'ekkado', 'akkade', 'ikkade', 'indaka', 'manchi', 'thappakunda', 'entha', 'enthala',
-  'anthala', 'pedda', 'chinna', 'kotha', 'paatha', 'intha', 'anthamandi', 'kadalale',
-  'thelele', 'thelekunda', 'telusu', 'undali', 'ayina', 'aina', 'kavali', 'kavalani', 'vaddhu',
-  'vaddu', 'aapesi', 'adigi', 'ichina', 'ichi', 'ochindi', 'ochai', 'ochadu', 'velthunna',
-  'ekkuva', 'ekkuve', 'thakkuva', 'emaindiiiiii', 'emaindi', 'indulo', 'akkada', 'dhaniki',
-  'diniki', 'veedu', 'veellu', 'vadu', 'mama', 'anna', 'akka', 'mami', 'ammaki', 'naa', 'nee',
-  'tammudni', 'dabba', 'self', 'sodhi', 'anipichihi', 'anipinchindi', 'estundiiii', 'estundi',
-  'eskovalo', 'esesi', 'eskuni', 'pettina', 'chese', 'chuse', 'vellaka', 'vacchaka', 'bale',
-  'dini', 'kani', 'loni', 'lonchi', 'unchesta', 'vachesa', 'kuda', 'smthing', 'smthng',
-  'intiki', 'intlo', 'tagi', 'thaagi', 'thagi', 'tini', 'thinni', 'chadiva', 'chaduvukunna',
-  'konna', 'konnam', 'cheyadam', 'velladam', 'ravadam', 'undadam', 'avvadam', 'degree',
+  'evaru', 'evi', 'evevi', 'evevo', 'inka', 'anthe', 'anthey', 'kuda', 'kooda', 'kani', 'kaani',
+  'ayite', 'aithe', 'ayithe', 'led', 'ledu', 'lev', 'levu', 'le', 'lekapothe', 'mari', 'chala',
+  'chaala', 'konchem', 'kunchm', 'baga', 'baaga', 'bagundi', 'baagundi', 'bagundhi', 'baagundhi',
+  'undi', 'unna', 'unnam', 'unnai', 'unnanu', 'unnaru', 'undhi', 'avvale', 'avvaledu', 'avtado',
+  'avtadi', 'ayyindi', 'aindi', 'aipoindi', 'aipoyindi', 'aipoidn', 'aipoidni', 'kaadu', 'kadu',
+  'ani', 'ante', 'antey', 'anta', 'antunna', 'anukunna', 'anukunnam', 'anukuntunna',
+  'ala', 'ila', 'oka', 'okati', 'rendu', 'moodu', 'konni', 'anni', 'motham', 'morham', 'asalu',
+  'asal', 'assal', 'assalu', 'asla', 'thokka', 'ponle', 'issok', 'sare', 'ha', 'hmm', 'mm',
+  'ya', 'ye', 'ayyo', 'abbo', 'taruvatha', 'tarvata', 'tharuvatha', 'madhyahnam', 'madhyanam',
+  'sayantram', 'saayantram', 'udayam', 'ratri', 'raatri', 'ardham', 'ardam', 'kaale', 'kaledu',
+  'kaledhu', 'cheyyalo', 'cheyalo', 'cheyyali', 'cheyali', 'cheyyadam', 'cheyadam',
+  'velli', 'vella', 'vellam', 'vellanu', 'vellipoya', 'vellipoyam', 'vellipo', 'veldam', 'vellali',
+  'velthunna', 'veltunna', 'vachindi', 'vachesai', 'vachai', 'vacha', 'vacham', 'vachanu',
+  'vaccha', 'vaccham', 'vacchindi', 'vachesariki', 'vachadu', 'vachesa', 'ochindi', 'ochai',
+  'ochadu', 'ra', 'raa', 'raale', 'rale', 'raledu', 'chesa', 'chesam', 'chesanu', 'chesi',
+  'cheyale', 'cheyaledu', 'cheyaku', 'chesaru', 'chesesa', 'chesesam', 'cheskunna', 'chesukoni',
+  'chesthunna', 'chestunna', 'cheppale', 'cheppakunda', 'cheppa', 'cheppanu', 'cheppam',
+  'chusa', 'chusam', 'chusanu', 'chusi', 'chudle', 'chuddam', 'chuskunna', 'chusthunna',
+  'chustunna', 'thinesi', 'thinale', 'thinna', 'thinnam', 'thinnanu', 'tini', 'thinni',
+  'petti', 'petta', 'pettanu', 'pettam', 'pettesa', 'pettinchukunna', 'theesa', 'thesa',
+  'theesam', 'theeseyali', 'teskella', 'teskellamante', 'teskellipoyam', 'teskuni', 'teskunnam',
+  'theskunna', 'teskunna', 'lecha', 'legale', 'padukunna', 'padukuntunna', 'undadam',
+  'kurchunna', 'kurchuni', 'kurchunnanu', 'nunchunna', 'thiriga', 'tiriga', 'tirigam', 'tirigesi',
+  'tudicha', 'sardhukunna', 'kalisi', 'kalisa', 'kalisam', 'kalisanu', 'dorakale', 'vadhilesa',
+  'vadhilesi', 'apudu', 'appude', 'eppuduuu', 'eroju', 'eeroju', 'ninna', 'repu', 'rojantha',
+  'roju', 'kasepu', 'daggaraki', 'daggara', 'pakka', 'pakkana', 'pakkane', 'mundu', 'mundhu',
+  'venaka', 'venakki', 'lopala', 'lopaliki', 'baita', 'baitiki', 'meeda', 'meedha', 'kindha',
+  'kinda', 'gurinchi', 'kosam', 'valla', 'nunchi', 'nundi', 'ki', 'ku', 'lo', 'tho', 'ga',
+  'ey', 'ai', 'ni', 'dhi', 'di', 'okkadne', 'okkadine', 'andari', 'andarini', 'malli', 'mallii',
+  'ayya', 'ayyam', 'evadu', 'evariki', 'ekkado', 'akkade', 'ikkade', 'indaka', 'manchi',
+  'thappakunda', 'entha', 'enthala', 'anthala', 'pedda', 'chinna', 'kotha', 'paatha', 'intha',
+  'anthamandi', 'kadalale', 'thelele', 'thelekunda', 'telusu', 'undali', 'ayina', 'aina',
+  'kavali', 'kavalani', 'vaddhu', 'vaddu', 'aapesi', 'adigi', 'adiga', 'adigam', 'ichina',
+  'ichi', 'ichanu', 'icham', 'ekkuva', 'ekkuve', 'thakkuva', 'emaindi', 'indulo', 'dhaniki',
+  'diniki', 'veedu', 'veellu', 'mama', 'mami', 'ammaki', 'dabba', 'self', 'sodhi',
+  'anipichihi', 'anipinchindi', 'anipichindi', 'estundi', 'eskovalo', 'esesi', 'eskuni',
+  'pettina', 'chese', 'chuse', 'vellaka', 'vacchaka', 'bale', 'dini', 'loni', 'lonchi',
+  'unchesta', 'smthing', 'smthng', 'intiki', 'intlo', 'tagi', 'thaagi', 'thagi', 'taagi',
+  'taaganu', 'taagam', 'chadiva', 'chaduvukunna', 'chaduvukunnanu', 'rasukunna', 'rasukunnanu',
+  'raasukunnanu', 'raasanu', 'rasanu', 'matladi', 'matladanu', 'matladam', 'matladuthunna',
+  'konna', 'konnam', 'konnanu', 'cheyadam', 'velladam', 'ravadam', 'avvadam', 'degree',
+  'kaabatti', 'kabatti', 'endukante', 'vesanu', 'vesam', 'vesa', 'chesthu', 'chestu', 'taaguthu',
 ]);
+
+// High-confidence inflected Tenglish verb suffixes (safe against English words).
+const TENGLISH_VERB_SUFFIX_RE =
+  /(?:thunna|tunna|thunnanu|tunnanu|thundi|tundi|thundhi|tundhi|kunnanu|kunnam|poyanu|poyam|poyindi|poindi|chesa|chesam|chesanu|chesesa|chesesam|aledu|aledhu|eyyalo|ayyalo|inchindi|unnanu|unnaru|unnai|avtundi|avtadi|avtado|aipoyindi|aipoindi|ayyindi|anipinchindi|anipichindi|anukunna|anukunnam|vellanu|vellam|vellipoya|vachanu|vacham|vachindi|vacchindi|chusanu|chusam|taaganu|taagam|thinnanu|thinnam|matladanu|matladam|kalisanu|kalisam|konnanu|konnam|cheppanu|cheppam|ichanu|icham|pettanu|pettam|pettesa|rasukunnanu|raasukunnanu|kurchuni|kurchunna)$/;
+
+// High-confidence inflected Telugu script verb endings (length >= 4 avoids short nouns).
+const TELUGU_VERB_SUFFIX_RE =
+  /(?:ాను|ాము|ారు|ాక|కుని|కొని|ున్నాను|ున్నాం|ున్నాయి|తున్నాను|తున్నా|తోంది|తుంది|తారు|తాను|తాం|ేసాను|ేసి|ేసాం|కూడదు|వద్దు|లేదు|లేను|లేవు)$/;
 
 // Observed time-of-day words used only when actually present in the entry.
 export const TIME_OF_DAY_TERMS = new Set([
@@ -128,7 +185,7 @@ export const DATE_WORDS = new Set([
   'సెప్టెంబర్', 'అక్టోబర్', 'నవంబర్', 'డిసెంబర్',
 ]);
 
-// Common adjectives safe for reflective framing (only used when actually present in the entry).
+// Common descriptive tone words (paired only when adjacent or in the same clause).
 export const MOOD_TONE_WORDS = new Set([
   'quiet', 'calm', 'loud', 'busy', 'slow', 'long', 'short', 'cold', 'warm', 'rainy',
   'late', 'early', 'lazy', 'tired', 'dizzy', 'peaceful', 'chaotic', 'crowded', 'empty',
@@ -136,30 +193,50 @@ export const MOOD_TONE_WORDS = new Set([
   'నిశ్శబ్ద', 'ప్రశాంత', 'చల్లని', 'అలసిపోయిన', 'సంతోషం', 'అందమైన',
 ]);
 
-// Small dictionary of known acronyms/brands to keep nicely cased when extracted.
+// Known acronyms, tech words, and clean expansions for readable titles.
 export const KNOWN_DISPLAY_CASE = {
   arkive: 'arKive',
   api: 'API',
+  apk: 'APK',
+  cli: 'CLI',
   cpu: 'CPU',
-  gpu: 'GPU',
-  ml: 'ML',
-  sql: 'SQL',
   css: 'CSS',
+  diy: 'DIY',
+  dns: 'DNS',
+  faq: 'FAQ',
+  git: 'Git',
+  github: 'GitHub',
+  gps: 'GPS',
+  gpu: 'GPU',
   html: 'HTML',
-  js: 'JS',
-  pdf: 'PDF',
-  ui: 'UI',
-  ux: 'UX',
-  dj: 'DJ',
-  ac: 'AC',
-  tv: 'TV',
+  http: 'HTTP',
+  https: 'HTTPS',
   id: 'ID',
-  cb: 'CB',
-  rc: 'RC',
-  ict: 'ICT',
-  crl: 'CRL',
+  ios: 'iOS',
+  js: 'JS',
+  json: 'JSON',
+  llm: 'LLM',
+  ml: 'ML',
+  os: 'OS',
+  otp: 'OTP',
+  pdf: 'PDF',
+  pwa: 'PWA',
+  ram: 'RAM',
+  sql: 'SQL',
+  ssd: 'SSD',
+  tv: 'TV',
+  ui: 'UI',
+  url: 'URL',
+  usb: 'USB',
+  ux: 'UX',
+  vpn: 'VPN',
+  wifi: 'Wi-Fi',
+  'wi-fi': 'Wi-Fi',
+  ac: 'AC',
+  dj: 'DJ',
   og: 'OG',
   yt: 'YouTube',
+  youtube: 'YouTube',
   clg: 'College',
   proj: 'Project',
   projs: 'Projects',
@@ -171,11 +248,37 @@ export const KNOWN_DISPLAY_CASE = {
   audi: 'Auditorium',
 };
 
+export function isTenglishOrTeluguVerb(normalizedToken) {
+  if (!normalizedToken) return false;
+  if (/[\u0C00-\u0C7F]/.test(normalizedToken)) {
+    return normalizedToken.length >= 4 && TELUGU_VERB_SUFFIX_RE.test(normalizedToken);
+  }
+  if (/^[a-z]{5,}$/.test(normalizedToken)) {
+    return TENGLISH_VERB_SUFFIX_RE.test(normalizedToken);
+  }
+  return false;
+}
+
 export function isStopword(normalizedToken) {
   if (!normalizedToken) return true;
   if (ENGLISH_STOPWORDS.has(normalizedToken)) return true;
   if (TELUGU_SCRIPT_STOPWORDS.has(normalizedToken)) return true;
   if (TENGLISH_STOPWORDS.has(normalizedToken)) return true;
   if (DATE_WORDS.has(normalizedToken)) return true;
+  if (isTenglishOrTeluguVerb(normalizedToken)) return true;
+  return false;
+}
+
+export function isSpanConnector(normalizedToken) {
+  return SPAN_CONNECTORS.has(normalizedToken);
+}
+
+export function isWeakTitleHead(normalizedToken) {
+  if (!normalizedToken) return true;
+  if (WEAK_TITLE_HEADS.has(normalizedToken)) return true;
+  // Common adverbs like "honestly", "slowly", "finally" make awkward standalone/edge titles
+  if (/^[a-z]{5,}ly$/.test(normalizedToken) && !/^(?:family|belly|jelly|rally|reply|supply|assembly|ally|monopoly|butterfly|dragonfly|firefly)$/.test(normalizedToken)) {
+    return true;
+  }
   return false;
 }

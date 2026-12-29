@@ -185,4 +185,38 @@ describe('local deterministic Title & Subtitle suggestion engine', () => {
     expect(payload.posts[1].subtitle).toBe('Cool breeze and lighthouse photos');
     expect(payload.posts.every((p) => p.space_id === payload.spaces[0].id)).toBe(true);
   });
+
+  it('blocks contractions, Tenglish verb leaks, standalone adjectives, and dangling subtitle fragments', () => {
+    const englishRant =
+      `Can't believe how exhausted I am after that three-hour group meeting. Nobody read the notes, everyone talked in circles, and I still ended up rewriting half the slides before midnight. Honestly don't know why I keep saying yes.`;
+    const rantRes = suggestEntryMeta({ body: englishRant });
+    const rantTitles = rantRes.titles.map((t) => t.text.toLowerCase());
+    expect(rantTitles.every((t) => !/\b(?:can't|don't|didn't)\b/.test(t))).toBe(true);
+    expect(rantTitles.some((t) => t === 'group meeting')).toBe(true);
+    expect(rantRes.subtitles.every((s) => !/^(?:and|but|or|so|yet)\s/i.test(s.text))).toBe(true);
+    expect(rantRes.subtitles.every((s) => !s.text.endsWith('...'))).toBe(true);
+
+    const stretched =
+      `That movie was sooooo goood and the ending felt totally freeee and coool. Met my friends at the food court afterwards and laughed till my stomach hurt.`;
+    const stretchedRes = suggestEntryMeta({ body: stretched });
+    const stretchedSub = stretchedRes.subtitles.map((s) => s.text.toLowerCase()).join(' ');
+    expect(stretchedSub).toContain('so good');
+    expect(stretchedSub).toContain('free and cool');
+    expect(stretchedRes.titles.some((t) => t.text.toLowerCase() === 'court')).toBe(false);
+
+    const rareValid = `Worked on my presentation strengths and saw a gorgeous spontaneous sunset near the lake.`;
+    const rareRes = suggestEntryMeta({ body: rareValid });
+    expect(rareRes.titles.some((t) => t.text === 'Sunset Near the Lake')).toBe(true);
+    expect(rareRes.titles.some((t) => t.text === 'Presentation Strengths')).toBe(true);
+    expect(rareRes.titles.some((t) => t.text === 'Gorgeous')).toBe(false);
+
+    const tenglish =
+      `Eeroju em cheyyalo ardham kaale, phone scroll chesthu morning motham waste chesesa. Madhyahnam nanna tho matladi konchem clarity vachindi. Evening guitar practice chesanu and new chord progression try chesa.`;
+    const tengRes = suggestEntryMeta({ body: tenglish });
+    const tengTitles = tengRes.titles.map((t) => t.text.toLowerCase());
+    for (const leaked of ['chesanu', 'chesesa', 'ardham', 'kaale', 'taruvatha', 'guitar']) {
+      expect(tengTitles).not.toContain(leaked);
+    }
+    expect(tengTitles).toContain('guitar practice');
+  });
 });

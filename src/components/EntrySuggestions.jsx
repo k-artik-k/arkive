@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { suggestEntryMeta } from '../utils/suggestions';
+import { recordSuggestionChoice, suggestEntryMeta } from '../utils/suggestions';
 import './EntrySuggestions.css';
 
 export default function EntrySuggestions({
   body = '',
   title = '',
   subtitle = '',
+  userId = '',
   onSelectTitle,
   onSelectSubtitle,
 }) {
@@ -22,6 +23,7 @@ export default function EntrySuggestions({
       title,
       subtitle,
       offset: nextOffset,
+      userId,
     });
     setOffset(nextOffset);
     setResult(next);
@@ -56,7 +58,16 @@ export default function EntrySuggestions({
     <div className="entry-suggestions">
       <div className="entry-suggestions-panel" role="region" aria-label="Title and subtitle suggestions">
         <div className="entry-suggestions-header">
-          <span className="entry-suggestions-label">Local suggestions</span>
+          <span className="entry-suggestions-label">
+            Local suggestions
+            {result?.meta?.personalized && (
+              <span className="entry-suggestions-meta">
+                {result.meta.trainedEntries > 0
+                  ? ` · trained on ${result.meta.trainedEntries}`
+                  : ' · personalized'}
+              </span>
+            )}
+          </span>
           <div className="entry-suggestions-actions">
             {result?.meta?.canRegenerate && (
               <button
@@ -98,7 +109,12 @@ export default function EntrySuggestions({
                       disabled={hasExistingTitle}
                       title={hasExistingTitle ? 'Clear the existing title before applying a suggestion' : item.style}
                       onClick={() => {
-                        if (!hasExistingTitle) onSelectTitle?.(item.text);
+                        if (!hasExistingTitle) {
+                          if (userId) {
+                            recordSuggestionChoice(userId, { kind: 'title', chosen: item, shown: titles });
+                          }
+                          onSelectTitle?.(item.text);
+                        }
                       }}
                     >
                       {item.text}
@@ -123,7 +139,12 @@ export default function EntrySuggestions({
                       disabled={hasExistingSubtitle}
                       title={hasExistingSubtitle ? 'Clear the existing subtitle before applying a suggestion' : item.style}
                       onClick={() => {
-                        if (!hasExistingSubtitle) onSelectSubtitle?.(item.text);
+                        if (!hasExistingSubtitle) {
+                          if (userId) {
+                            recordSuggestionChoice(userId, { kind: 'subtitle', chosen: item, shown: subtitles });
+                          }
+                          onSelectSubtitle?.(item.text);
+                        }
                       }}
                     >
                       {item.text}

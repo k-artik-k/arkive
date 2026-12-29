@@ -40,6 +40,7 @@ import { notifyError, notifyToast } from '../utils/toast';
 import { getPostShareUrl } from '../utils/appLinks';
 import { removePostFromFeedCache, updatePostInFeedCache } from '../utils/scrollAndCache';
 import { lockPostBody, unlockPostBody, unlockPostBodyWithCek } from '../utils/postCrypto';
+import { trainFromEntry } from '../utils/suggestions';
 import { formatVanishBadge, resolveVanishAt, toLocalDateTimeInput, VANISH_PRESETS } from '../utils/vanishHelpers';
 import './ReadPost.css';
 
@@ -386,6 +387,16 @@ export default function ReadPost() {
           } else {
             setDecryptedBody(null);
             setUnlockedPassphrase(null);
+            if (!data.is_draft && !data.passphrase_hash && sanitized) {
+              trainFromEntry(user?.id, {
+                id: data.id || id,
+                title: editTitle.trim(),
+                subtitle: editSubtitle.trim(),
+                body: sanitized,
+                passphrase_hash: null,
+                is_draft: false,
+              });
+            }
           }
           setRecoveredViaAccount(false);
           setNextPassphrase(undefined);
@@ -948,6 +959,7 @@ export default function ReadPost() {
             body={editBody}
             title={editTitle}
             subtitle={editSubtitle}
+            userId={user?.id || ''}
             onSelectTitle={(nextTitle) => {
               if (!editTitle.trim()) {
                 setEditTitle(nextTitle);

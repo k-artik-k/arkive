@@ -18,6 +18,7 @@ import { SpaceIcon } from '../components/MetaGlyphs';
 import { sanitizeHTML } from '../utils/sanitize';
 import { formatLocalDateTag, parseDiaryDate } from '../utils/dateHelpers';
 import { lockPostBody } from '../utils/postCrypto';
+import { trainFromEntry } from '../utils/suggestions';
 import { formatSpaceOptionLabel } from '../utils/preferences';
 import { invalidateFeedCache } from '../utils/scrollAndCache';
 import { BUILTIN_TEMPLATES } from '../utils/postTemplates';
@@ -309,7 +310,7 @@ export default function CreatePost() {
         recoveryKeyWrap = locked.recoveryKeyWrap;
       }
 
-      await apiCreatePost({
+      const created = await apiCreatePost({
         title: title.trim(),
         subtitle: subtitle.trim(),
         body: passphraseHash ? '' : sanitizedBody,
@@ -326,6 +327,17 @@ export default function CreatePost() {
         space_id: selectedSpaceId || null,
         tag_ids: selectedTags.map((tag) => tag.id),
       });
+
+      if (!isDraft && !passphraseHash && sanitizedBody) {
+        trainFromEntry(user?.id, {
+          id: created?.post?.id || created?.id,
+          title: title.trim(),
+          subtitle: subtitle.trim(),
+          body: sanitizedBody,
+          passphrase_hash: null,
+          is_draft: false,
+        });
+      }
 
       discardLocalDraft();
       invalidateFeedCache();
@@ -627,6 +639,7 @@ export default function CreatePost() {
           body={body}
           title={title}
           subtitle={subtitle}
+          userId={user?.id || ''}
           onSelectTitle={(nextTitle) => {
             if (!title.trim()) {
               setTitle(nextTitle);

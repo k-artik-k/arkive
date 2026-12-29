@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { apiGetActivityLogs, apiGetSpaces } from '../api';
+import { apiExportData, apiGetActivityLogs, apiGetSpaces } from '../api';
 import { AVATAR_ACCEPT, uploadProfilePhoto } from '../utils/avatarUpload';
 import { buildYearOptions } from '../utils/dateHelpers';
 import {
@@ -18,6 +18,11 @@ import {
   mergePreferences,
   THEME_OPTIONS,
 } from '../utils/preferences';
+import {
+  getPersonalModelSummary,
+  resetPersonalModel,
+  trainFromEntriesBatch,
+} from '../utils/suggestions';
 import Avatar from '../components/Avatar';
 import AvatarPreviewModal from '../components/AvatarPreviewModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -91,6 +96,8 @@ export default function SettingsProfile() {
   const [importSpaceTarget, setImportSpaceTarget] = useState('__keep__');
   const [ownedSpaces, setOwnedSpaces] = useState([]);
   const [dataState, setDataState] = useState({ error: '', success: '', working: false });
+  const [modelSummary, setModelSummary] = useState(() => getPersonalModelSummary(user?.id));
+  const [modelState, setModelState] = useState({ error: '', success: '', working: false });
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteInput, setDeleteInput] = useState('');
@@ -270,6 +277,7 @@ export default function SettingsProfile() {
   useEffect(() => {
     if (activeTab !== 'data') return;
     let cancelled = false;
+    setModelSummary(getPersonalModelSummary(user?.id));
     apiGetSpaces()
       .then((res) => {
         if (!cancelled) setOwnedSpaces(res?.owned || []);
@@ -280,7 +288,7 @@ export default function SettingsProfile() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab]);
+  }, [activeTab, user?.id]);
 
   const isLockConfigured = Boolean(profile?.has_app_pin);
 
@@ -578,6 +586,32 @@ export default function SettingsProfile() {
       e.preventDefault();
       setActiveTab(profileTabs[(index - 1 + profileTabs.length) % profileTabs.length].id);
     }
+  }
+
+  async function handleTrainSuggestionModel() {
+    if (!user?.id) return;
+    setModelState({ error: '', success: '', working: true });
+    try {
+      const exported = await apiExportData();
+      const { trainedCount, skippedCount } = trainFromEntriesBatch(user.id, exported?.posts || []);
+      setModelSummary(getPersonalModelSummary(user.id));
+      setModelState({
+        error: '',
+        success:
+          trainedCount > 0
+            ? `Trained locally on ${trainedCount} new ${trainedCount === 1 ? 'entry' : 'entries'}${skippedCount ? ` (${skippedCount} skipped or already seen)` : ''}. Only anonymous weights are stored.`
+            : 'No new eligible entries to learn from right now.',
+        working: false,
+      });
+    } catch (err) {
+      setModelState({ error: err?.message || 'Unable to train local suggestion model.', success: '', working: false });
+    }
+  }
+
+  function handleResetSuggestionModel() {
+    resetPersonalModel(user?.id);
+    setModelSummary(getPersonalModelSummary(user?.id));
+    setModelState({ error: '', success: 'Personal suggestion weights cleared from this browser.', working: false });
   }
 
   return (
@@ -1250,6 +1284,40 @@ export default function SettingsProfile() {
         </div>
         {dataState.error && <p className="settings-note error">{dataState.error}</p>}
         {dataState.success && <p className="settings-note success">{dataState.success}</p>}
+      </section>
+
+      <section className="settings-card">
+        <h2 className="settings-card-title">Personal Suggestion Model</h2>
+        <p className="settings-note" style={{ marginTop: 0, marginBottom: 12 }}>
+          Learns your preferred title and subtitle styles on this device using a small local ranking model.
+          Only anonymous hashed feature weights and counts are stored in this browser — no diary text leaves
+          your device, and no external models or servers are used.
+        </p>
+        <p className="settings-note" style={{ marginTop: 0, marginBottom: 12 }}>
+          {modelSummary.isActive
+            ? `Trained on ${modelSummary.trainedEntries} ${modelSummary.trainedEntries === 1 ? 'entry' : 'entries'} · ${modelSummary.titleAccepted + modelSummary.subtitleAccepted} accepted picks${modelSummary.topTitleStyle ? ` · top style: ${modelSummary.topTitleStyle}` : ''}${modelSummary.avgTitleWords ? ` · avg title: ${modelSummary.avgTitleWords} words` : ''}.`
+            : 'Not trained yet. Click Learn from my entries, or simply keep using suggestions and saving posts.'}
+        </p>
+        <div className="settings-inline-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleTrainSuggestionModel}
+            disabled={modelState.working}
+          >
+            {modelState.working ? 'Learning...' : 'Learn from my entries'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleResetSuggestionModel}
+            disabled={modelState.working || !modelSummary.isActive}
+          >
+            Reset model
+          </button>
+        </div>
+        {modelState.error && <p className="settings-note error">{modelState.error}</p>}
+        {modelState.success && <p className="settings-note success">{modelState.success}</p>}
       </section>
 
       <section className="settings-card settings-danger-card">

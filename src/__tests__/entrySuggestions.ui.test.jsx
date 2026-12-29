@@ -1,12 +1,17 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import EntrySuggestions from '../components/EntrySuggestions';
+import { getPersonalModelSummary, resetPersonalModel } from '../utils/suggestions';
 
 const SAMPLE_BODY =
   'Visited the science museum after lunch and saw the astronomy dome show. Later bought filter coffee near the railway station and finished reading two chapters on SQLite indexing.';
 
 describe('EntrySuggestions component', () => {
+  beforeEach(() => {
+    resetPersonalModel('ui-user-1');
+  });
+
   it('stays collapsed until requested, lets user pick title/subtitle, regenerate, and dismiss', async () => {
     const user = userEvent.setup();
     const onSelectTitle = vi.fn();
@@ -17,6 +22,7 @@ describe('EntrySuggestions component', () => {
         body={SAMPLE_BODY}
         title=""
         subtitle=""
+        userId="ui-user-1"
         onSelectTitle={onSelectTitle}
         onSelectSubtitle={onSelectSubtitle}
       />
@@ -38,6 +44,11 @@ describe('EntrySuggestions component', () => {
     expect(firstSubBtn).not.toBeDisabled();
     await user.click(firstSubBtn);
     expect(onSelectSubtitle).toHaveBeenCalledWith(firstSubBtn.textContent);
+
+    const summary = getPersonalModelSummary('ui-user-1');
+    expect(summary.titleAccepted).toBe(1);
+    expect(summary.subtitleAccepted).toBe(1);
+    expect(summary.isActive).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('region', { name: 'Title and subtitle suggestions' })).not.toBeInTheDocument();
