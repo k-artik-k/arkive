@@ -414,6 +414,8 @@ function formatSpace(row) {
     my_role: row.my_role || 'owner',
     hidden: Boolean(row.hidden),
     muted: Boolean(row.muted),
+    ...(row.owner_username ? { owner_username: row.owner_username } : {}),
+    ...(row.owner_display_name ? { owner_display_name: row.owner_display_name } : {}),
     ...(row.tag_name ? { tags: { name: row.tag_name } } : {}),
   };
 }
@@ -3869,6 +3871,8 @@ app.get('/spaces', requireAuth, async (c) => {
     const { results } = await db
       .prepare(
         `SELECT s.*, t.name AS tag_name,
+           op.username AS owner_username,
+           op.display_name AS owner_display_name,
            COALESCE(sm.role, 'reader') AS my_role,
            COALESCE(sr.hidden, 0) AS hidden,
            COALESCE(sr.muted, 0) AS muted,
@@ -3899,6 +3903,7 @@ app.get('/spaces', requireAuth, async (c) => {
            ) AS pending_delete_count
          FROM spaces s
          LEFT JOIN tags t ON t.id = s.tag_id
+         LEFT JOIN profiles op ON op.id = s.user_id
          JOIN space_members sm ON sm.space_id = s.id
          LEFT JOIN space_reads sr ON sr.space_id = s.id AND sr.user_id = ?
          WHERE LOWER(sm.member_username) = LOWER(?) AND s.user_id != ?

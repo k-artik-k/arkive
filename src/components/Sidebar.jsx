@@ -116,6 +116,9 @@ export default function Sidebar({
     const unreadCount = isShared ? Number(space.unread_count || 0) : 0;
     const pendingDel = Number(space.pending_delete_count || 0);
     const badgeCount = unreadCount + pendingDel;
+    const ownerLabel = isShared
+      ? String(space.owner_display_name || space.owner_username || '').trim()
+      : '';
     return (
       <button
         key={space.id}
@@ -123,7 +126,7 @@ export default function Sidebar({
         onClick={() => navigateTo(`/space/${space.id}`)}
         title={
           isShared
-            ? `${space.name}${unreadCount > 0 ? ` (${unreadCount} new)` : ''}${pendingDel > 0 ? ` (${pendingDel} delete request)` : ''} (shared with you)`
+            ? `${space.name}${unreadCount > 0 ? ` (${unreadCount} new)` : ''}${pendingDel > 0 ? ` (${pendingDel} delete request)` : ''}${ownerLabel ? ` (shared by ${ownerLabel})` : ' (shared with you)'}`
             : `${space.name}${pendingDel > 0 ? ` (${pendingDel} delete request)` : ''}`
         }
       >
@@ -139,7 +142,11 @@ export default function Sidebar({
               </span>
             )}
           </span>
-          {isShared && <span className="sidebar-item-badge">shared</span>}
+          {isShared && (
+            <span className={`sidebar-item-badge ${ownerLabel ? 'sidebar-item-owner' : ''}`}>
+              {ownerLabel || 'shared'}
+            </span>
+          )}
         </span>
       </button>
     );

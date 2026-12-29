@@ -155,6 +155,15 @@
   letter-spacing: 0;
 }
 
+.sidebar-item-owner {
+  text-transform: none;
+  letter-spacing: 0;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sidebar.collapsed .sidebar-item-label {
   display: none;
 }
